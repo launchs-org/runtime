@@ -18,8 +18,8 @@ import (
 type DeploymentStore interface {
 	// CreateInTransaction は登録と apply をまとめて行い、apply が失敗したら登録を取り消す。
 	CreateInTransaction(ctx context.Context, deployment *model.Deployment, apply func() error) error
-	// UpdateReplicasInTransaction は行ロックをかけて change で値を変更し、apply まで成功したら確定する。
-	UpdateReplicasInTransaction(
+	// UpdateInTransaction は行ロックをかけて change で値を変更し、apply まで成功したら確定する。
+	UpdateInTransaction(
 		ctx context.Context,
 		id uuid.UUID,
 		namespace string,
@@ -32,9 +32,10 @@ type DeploymentStore interface {
 type Cluster interface {
 	CreateDeployment(ctx context.Context, deployment *model.Deployment) error
 	UpdateDeployment(ctx context.Context, deployment *model.Deployment) error
+	DeleteDeployment(ctx context.Context, deployment *model.Deployment) error
 }
 
-// DeploymentService はコンテナの起動とスケーリングを行う。
+// DeploymentService はコンテナの起動、スケーリング、削除を行う。
 type DeploymentService struct {
 	store       DeploymentStore // デプロイ情報の保存先
 	cluster     Cluster         // コンテナの実行先
@@ -86,7 +87,7 @@ func (svc *DeploymentService) Scale(ctx context.Context, id uuid.UUID, req model
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
 
-	deployment, err := svc.store.UpdateReplicasInTransaction(ctx, id, svc.namespace,
+	deployment, err := svc.store.UpdateInTransaction(ctx, id, svc.namespace,
 		// 値の検証と変更は Deployment 自身が行う
 		func(deployment *model.Deployment) error {
 			return deployment.Scale(*req.Replicas, svc.maxReplicas)
@@ -101,6 +102,29 @@ func (svc *DeploymentService) Scale(ctx context.Context, id uuid.UUID, req model
 	}
 	if err != nil {
 		return model.Deployment{}, fmt.Errorf("スケーリング: %w", err)
+	}
+	return deployment, nil
+}
+
+// Delete はコンテナの削除を指示する。
+// 状態を deleting にして返す。行はここでは消さない(削除し終わった確認は watcher の担当。未作成)。
+// 行が残る間は同じ名前で起動できない。削除中にもう一度呼ぶと、削除の指示を再送する。
+func (svc *DeploymentService) Delete(ctx context.Context, id uuid.UUID) (model.Deployment, error) {
+	// 作成と同じく、途中でクライアントが切断しても最後まで実行する
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+
+	deployment, err := svc.store.UpdateInTransaction(ctx, id, svc.namespace,
+		func(deployment *model.Deployment) error {
+			deployment.MarkDeleting()
+			return nil
+		},
+		func(deployment *model.Deployment) error {
+			return svc.cluster.DeleteDeployment(ctx, deployment)
+		},
+	)
+	if err != nil {
+		return model.Deployment{}, fmt.Errorf("削除: %w", err)
 	}
 	return deployment, nil
 }

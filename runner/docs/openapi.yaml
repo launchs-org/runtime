@@ -95,6 +95,33 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+    delete:
+      summary: コンテナを削除する
+      description: |
+        状態を deleting にして、クラスタに削除を指示します。
+        DB の情報は残ります(削除完了の確認は watcher の予定で、未実装)。残っている間は同じ名前を使えません。
+        削除中にもう一度呼ぶと、削除の指示を再送します。
+      operationId: deleteDeployment
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "202":
+          description: 削除を受け付けた(status は deleting)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deployment"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
 
 components:
   schemas:
@@ -158,8 +185,8 @@ components:
           example: 2
         status:
           type: string
-          description: created は Kubernetes に作成済み
-          enum: [created]
+          description: created は Kubernetes に作成済み、deleting は削除中
+          enum: [created, deleting]
           example: created
         createdAt:
           type: string
@@ -175,7 +202,7 @@ components:
 
   responses:
     Error:
-      description: エラー(400 入力不正 / 404 対象なし / 409 名前の重複やクラスタとの不一致 / 415 Content-Type 不正 / 500 内部エラー)
+      description: エラー(400 入力不正 / 404 対象なし / 409 名前の重複、クラスタとの不一致、削除中の変更 / 415 Content-Type 不正 / 500 内部エラー)
       content:
         application/json:
           schema:

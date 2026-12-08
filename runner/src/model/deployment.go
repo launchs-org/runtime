@@ -24,7 +24,8 @@ var namePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
 // デプロイの状態。DB の status カラムに保存する値。
 const (
-	StatusCreated = "created" // Kubernetes に Deployment を作成済み
+	StatusCreated  = "created"  // Kubernetes に Deployment を作成済み
+	StatusDeleting = "deleting" // 削除中(削除し終わった行を消すのは watcher の担当。未作成)
 )
 
 // 層をまたいで判定するエラー。controller はこれを見て HTTP ステータスを決める。
@@ -37,6 +38,8 @@ var (
 	ErrNotFound = errors.New("デプロイが見つかりません")
 	// ErrNotInCluster は DB にはあるのに、対応する Deployment がクラスタに無い場合のエラー(409 になる)。
 	ErrNotInCluster = errors.New("クラスタに対応する Deployment がありません")
+	// ErrDeleting は削除中のデプロイを変更しようとした場合のエラー(409 になる)。
+	ErrDeleting = errors.New("削除中のデプロイは変更できません")
 )
 
 // Deployment は起動を指示したコンテナの情報。deployments テーブルの定義も兼ねる。
@@ -49,7 +52,7 @@ type Deployment struct {
 	Namespace string    `json:"namespace" gorm:"not null;uniqueIndex:idx_deployments_namespace_name,priority:1"` // 作成先の namespace
 	Image     string    `json:"image" gorm:"not null"`                                                           // 起動するコンテナイメージ
 	Replicas  int32     `json:"replicas" gorm:"not null"`                                                        // 起動する Pod の数
-	Status    string    `json:"status" gorm:"not null"`                                                          // StatusCreated
+	Status    string    `json:"status" gorm:"not null"`                                                          // StatusCreated か StatusDeleting
 	CreatedAt time.Time `json:"createdAt" gorm:"not null"`                                                       // 受付日時(GORM が自動で設定する)
 }
 
@@ -80,11 +83,19 @@ func NewDeployment(name, namespace, image string, replicas, maxReplicas int32) (
 // Scale はレプリカ数を変更する。0 を指定すると Pod をすべて停止する(Deployment は残る)。
 // 値が不正な場合は ErrInvalidInput を包んだエラーを返し、レプリカ数は変えない。
 func (deployment *Deployment) Scale(replicas, maxReplicas int32) error {
+	if deployment.Status == StatusDeleting {
+		return ErrDeleting
+	}
 	if err := validateReplicas(replicas, 0, maxReplicas); err != nil {
 		return err
 	}
 	deployment.Replicas = replicas
 	return nil
+}
+
+// MarkDeleting は削除中にする。既に削除中でも成功する(削除の指示は再送できる)。
+func (deployment *Deployment) MarkDeleting() {
+	deployment.Status = StatusDeleting
 }
 
 // validate は自分の持つ値がすべて正しいかを確認する。
