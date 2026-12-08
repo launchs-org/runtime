@@ -7,11 +7,14 @@
 - コメントは日本語で細かく書く。何をするかに加えて、なぜそうするかも書く。
 - 言語は Go、DB は PostgreSQL、実行環境は Docker。
 - 層は controller / service / model / repository に分ける。
+- オブジェクト指向で書く。値の検証などのルールは `model` のコンストラクタとメソッドに持たせ、`service` は手順の組み立てに集中する。
+- `repository` は DB だけを扱う。Kubernetes の操作は `cluster` に置く。
+- DB の操作は GORM を使う。
 
 ## ディレクトリ
 
 - `compose.yaml` と `Taskfile.yml` はルートに置く。
-- 各サービスの中は `Dockerfile`、`docs/`、`src/` にする。
+- 各サービスの中は `Dockerfile`、`docs/`、`src/` にする。DB を使うサービスは `migration/` も置く。
 - `src/` の中に `internal/` は作らない。
 - エントリーポイントは `src/main.go`。
 - API を追加・変更したら `docs/openapi.yaml` と `docs/api.http` も直す。

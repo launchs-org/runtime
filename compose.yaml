@@ -2,18 +2,58 @@
 name: launchs
 
 services:
-  # Kubernetes を操作する API サーバー
+  # runner のデータを保存する DB
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: runner
+      POSTGRES_PASSWORD: runner # ローカル開発専用
+      POSTGRES_DB: runner
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    # 接続を受け付けられる状態かを確認する(runner はこれが成功してから起動する)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U runner -d runner"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # テーブルを作成・更新して終了する(runner より先に1回だけ実行する)
+  migrate:
+    build: ./runner
+    entrypoint: ["/migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://runner:runner@postgres:5432/runner?sslmode=disable
+
+  # コンテナを起動する API サーバー
   runner:
     build: ./runner
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # マイグレーションが成功してから起動する
+      migrate:
+        condition: service_completed_successfully
     environment:
       # コンテナの外から届くように全インターフェースで待ち受ける
       ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://runner:runner@postgres:5432/runner?sslmode=disable
       KUBECONFIG: /kube/config
       KUBE_CONTEXT: ${KUBE_CONTEXT:-}
       K8S_NAMESPACE: ${K8S_NAMESPACE:-default}
+      MAX_REPLICAS: ${MAX_REPLICAS:-10}
     volumes:
       # ホストの kubeconfig を読み取り専用で渡す
       - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/kube/config:ro
     ports:
-      # API の認証が無いので、ホストからのみアクセスできるようにする
+      # 認証が無いので、ホストからのみアクセスできるようにする
       - "127.0.0.1:${RUNNER_PORT:-8080}:8080"
+
+# DB のデータはコンテナを消しても残る
+volumes:
+  postgres-data:

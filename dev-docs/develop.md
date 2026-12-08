@@ -1,0 +1,94 @@
+# 開発と検証の手順
+
+コマンドはリポジトリ直下で実行する。Docker を起動しておくこと。
+
+## 必要なもの
+
+- Docker
+- [Task](https://taskfile.dev)
+- Go(テストやホストでの直接実行に使う)
+- VS Code の [REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) 拡張(任意)
+
+## 1. 単体テスト
+
+```sh
+task runner:test
+```
+
+## 2. 検証環境を起動する
+
+```sh
+task k3s:up
+```
+
+手元の Docker に k3s、PostgreSQL、runner が立つ。実クラスタには触れない。
+runner は `http://127.0.0.1:18080` で待ち受ける。
+
+## 3. API を叩く
+
+[api.http](../runner/docs/api.http) を開いて、上から順に「Send Request」を押す。
+
+| リクエスト | 期待する結果 |
+|---|---|
+| 接続認証の確認 | 200 |
+| コンテナを起動 | 201(`id` が UUID) |
+| 同じ名前でもう一度 | 409 |
+| 名前が不正 | 400 |
+| レプリカ数が上限超え | 400 |
+| JSON ではない | 415 |
+
+もう一度起動するときは、ファイル上部の `@name = web` を別の名前に変える。
+
+curl を使う場合:
+
+```sh
+curl -i -X POST http://127.0.0.1:18080/api/v1/deployments \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"web","image":"nginx:1.27-alpine","replicas":2}'
+```
+
+## 4. Kubernetes 側を確認する
+
+```sh
+task k3s:kubectl -- get deploy,pods --show-labels
+```
+
+- `web` が `2/2` になる(最初はイメージの取得で少し待つ)
+- `launchs.org/deployment-id` が、レスポンスの `id` と同じ
+
+ID で絞り込む場合:
+
+```sh
+task k3s:kubectl -- get pods -l launchs.org/deployment-id=<ID>
+```
+
+## 5. DB を確認する
+
+```sh
+docker compose -f compose.yaml -f compose.k3s.yaml exec postgres \
+  psql -U runner -d runner -c 'select id, name, replicas, status from deployments'
+```
+
+`task db:psql` は普段用の DB に接続するので、検証環境では上のコマンドを使う。
+
+## 6. ロールバックを確認する(任意)
+
+```sh
+docker compose -f compose.yaml -f compose.k3s.yaml stop k3s
+```
+
+この状態で別の名前を起動すると 500 になる。手順 5 のコマンドで、その行が増えていないことを確認する。
+
+## 7. 片付ける
+
+```sh
+task k3s:down
+```
+
+クラスタと DB のデータも消える。
+
+## うまく動かないとき
+
+```sh
+task k3s:logs
+```

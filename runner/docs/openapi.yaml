@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Runner API
   version: 0.1.0
-  description: Kubernetes を操作する runner の API
+  description: Kubernetes 上でコンテナを起動する runner の API
 servers:
   - url: http://localhost:8080
     description: ローカル開発環境
@@ -33,8 +33,90 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/v1/deployments:
+    post:
+      summary: コンテナを起動する
+      description: 指定したイメージを指定したレプリカ数で起動する Kubernetes Deployment を作成します。
+      operationId: createDeployment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDeploymentRequest"
+      responses:
+        "201":
+          description: 作成成功(Pod が起動完了したことは保証しません)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deployment"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+
 components:
   schemas:
+    CreateDeploymentRequest:
+      type: object
+      additionalProperties: false
+      required: [name, image, replicas]
+      properties:
+        name:
+          type: string
+          description: Deployment の名前(namespace 内で一意)
+          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+          maxLength: 63
+          example: web
+        image:
+          type: string
+          description: 起動するコンテナイメージ
+          minLength: 1
+          maxLength: 255
+          example: nginx:1.27-alpine
+        replicas:
+          type: integer
+          format: int32
+          description: レプリカ数(上限は環境変数 MAX_REPLICAS、デフォルト 10)
+          minimum: 1
+          example: 2
+
+    Deployment:
+      type: object
+      required: [id, name, namespace, image, replicas, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Kubernetes のラベル launchs.org/deployment-id にも同じ値が付く
+          example: 01997a3e-7c1b-7d2a-9f10-3b6c1e5a8d42
+        name:
+          type: string
+          example: web
+        namespace:
+          type: string
+          example: default
+        image:
+          type: string
+          example: nginx:1.27-alpine
+        replicas:
+          type: integer
+          format: int32
+          example: 2
+        status:
+          type: string
+          description: created は Kubernetes に作成済み
+          enum: [created]
+          example: created
+        createdAt:
+          type: string
+          format: date-time
+
     Error:
       type: object
       required: [error]
@@ -42,3 +124,11 @@ components:
         error:
           type: string
           description: エラーメッセージ
+
+  responses:
+    Error:
+      description: エラー(400 入力不正 / 409 名前の重複 / 415 Content-Type 不正 / 500 内部エラー)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
