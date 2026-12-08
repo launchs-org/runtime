@@ -4,7 +4,7 @@
 
 | サービス | 役割 | 状態 |
 |---|---|---|
-| runner | コンテナの実行とスケーリングの指示 | Kubernetes への接続認証のみ実装 |
+| runner | コンテナの実行とスケーリングの指示 | 起動 API のみ実装 |
 | watcher | 未定 | 未着手 |
 | backend | 未定 | 未着手 |
 
@@ -19,20 +19,51 @@ runner/
   Dockerfile
   docs/openapi.yaml   API 仕様
   docs/api.http       REST Client 用リクエスト
+  migration/          DB マイグレーション(GORM)
   src/
     main.go           エントリーポイント
     config/           環境変数の読み込み
     controller/       HTTP の入出力
-    repository/       Kubernetes へのアクセス
+    service/          業務ロジック
+    model/            データ構造とエラー
+    repository/       PostgreSQL へのアクセス
+    cluster/          Kubernetes の操作
 ```
 
 ## 層の依存
 
-`controller` -> `service` -> `repository`(`model` はどの層からも使う)
+`controller` -> `service` -> `repository`(DB)と `cluster`(Kubernetes)。`model` はどの層からも使う。
 
-呼び出し先は interface で受け取る。`/healthz` は業務ロジックが無いので `controller` から `repository` を呼ぶ。
+呼び出し先は interface で受け取る。`/healthz` は業務ロジックが無いので `controller` から `cluster` を呼ぶ。
 
 ## Kubernetes への接続認証
 
 - kubeconfig があればそれを、無ければ Pod の ServiceAccount を使う。
 - 起動時に Deployment の一覧取得で認証と権限を確認し、失敗したら終了する。
+
+## ID とラベル
+
+- ID は UUID v7。`model.NewDeployment` が発行する。
+- Deployment と Pod に次のラベルを付ける。
+
+| ラベル | 値 |
+|---|---|
+| `launchs.org/deployment-id` | DB の `deployments.id` |
+| `app.kubernetes.io/name` | Deployment 名 |
+| `app.kubernetes.io/managed-by` | `runner` |
+
+## DB マイグレーション
+
+- テーブル定義は `src/model` の struct(gorm タグ)に書く。
+- `runner/migration` はそれを `AutoMigrate` する別モジュールで、runner の起動前に実行する。
+
+## runner の起動処理(POST /api/v1/deployments)
+
+1. `model.NewDeployment` で Deployment を作る(入力はここで検証される)
+2. トランザクションを開始して DB に登録する(名前の重複は一意制約で弾く)
+3. Kubernetes に Deployment を作成する
+4. 成功したらコミット、失敗したらロールバックする
+
+行ロックは使わない。同じ名前の同時リクエストは、先のトランザクションが終わるまで INSERT で待たされる。
+
+`created` は Kubernetes に作成を指示できたという意味で、Pod の起動完了ではない。

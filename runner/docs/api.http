@@ -2,8 +2,56 @@
 # 先に task k3s:up で検証用の環境を起動しておくこと。
 
 # 検証用クラスタの runner。
-# task up の runner は 8080 番で、そちらは kubeconfig の実クラスタに接続するので注意。
+# task up の runner は 8080 番だが、そちらは kubeconfig の実クラスタにコンテナが作られるので注意。
 @baseUrl = http://127.0.0.1:18080
+# 起動する名前。作成済みの名前は使えないので、もう一度作るときは変える。
+@name = web
 
 ### Kubernetes への接続認証を確認する(200)
 GET {{baseUrl}}/healthz
+
+### コンテナを起動する(201)
+POST {{baseUrl}}/api/v1/deployments
+Content-Type: application/json
+
+{
+  "name": "{{name}}",
+  "image": "nginx:1.27-alpine",
+  "replicas": 2
+}
+
+### 同じ名前でもう一度(409)
+POST {{baseUrl}}/api/v1/deployments
+Content-Type: application/json
+
+{
+  "name": "{{name}}",
+  "image": "nginx:1.27-alpine",
+  "replicas": 2
+}
+
+### 名前が不正(400)
+POST {{baseUrl}}/api/v1/deployments
+Content-Type: application/json
+
+{
+  "name": "Bad_Name",
+  "image": "nginx:1.27-alpine",
+  "replicas": 1
+}
+
+### レプリカ数が上限超え(400)
+POST {{baseUrl}}/api/v1/deployments
+Content-Type: application/json
+
+{
+  "name": "too-many",
+  "image": "nginx:1.27-alpine",
+  "replicas": 100
+}
+
+### Content-Type が JSON ではない(415)
+POST {{baseUrl}}/api/v1/deployments
+Content-Type: text/plain
+
+hello

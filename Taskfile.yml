@@ -4,6 +4,8 @@ version: "3"
 dotenv: [".env"]
 
 vars:
+  # ホストから接続するときの DB(DATABASE_URL があればそれを優先する)
+  LOCAL_DATABASE_URL: '{{.DATABASE_URL | default (printf "postgres://runner:runner@127.0.0.1:%s/runner?sslmode=disable" (.POSTGRES_PORT | default "5433"))}}'
   # 検証用の環境は compose.k3s.yaml を重ねて操作する
   K3S_COMPOSE: docker compose -f compose.yaml -f compose.k3s.yaml
 
@@ -23,7 +25,7 @@ tasks:
       - docker compose logs runner
 
   down:
-    desc: すべてのサービスを停止
+    desc: すべてのサービスを停止(データは残る)
     cmds:
       - docker compose down
 
@@ -32,24 +34,48 @@ tasks:
     cmds:
       - docker compose logs -f
 
+  db:up:
+    desc: PostgreSQL だけを起動
+    cmds:
+      # --wait で接続できる状態になるまで待つ
+      - docker compose up -d --wait postgres
+
+  db:psql:
+    desc: psql で接続
+    interactive: true
+    cmds:
+      - docker compose exec postgres psql -U runner -d runner
+
+  runner:migrate:
+    desc: PostgreSQL を起動してマイグレーションを実行
+    deps: [db:up]
+    dir: runner/migration
+    env:
+      # ホストから実行するので、compose が公開している 127.0.0.1 のポートに接続する
+      DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
+    cmds:
+      - go run .
+
   runner:run:
     desc: runner をホスト上で直接実行(開発用)
+    deps: [runner:migrate]
     dir: runner/src
+    env:
+      DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
     cmds:
       - go run .
 
   runner:test:
     desc: runner のテストを実行
-    dir: runner/src
     cmds:
-      - go vet ./...
-      - go test ./...
+      - cd runner/src && go vet ./... && go test ./...
+      - cd runner/migration && go vet ./...
 
   k3s:up:
-    desc: 検証用の k3s と runner をまとめて起動
+    desc: 検証用の k3s と PostgreSQL と runner をまとめて起動
     cmds:
-      # 先にクラスタを起動して、使える状態になるまで待つ
-      - "{{.K3S_COMPOSE}} up -d --wait k3s"
+      # 先にクラスタと DB を起動して、使える状態になるまで待つ
+      - "{{.K3S_COMPOSE}} up -d --wait k3s postgres"
       # k3s の kubeconfig を取り出し、接続先を runner から届くホスト名に書き換える
       - mkdir -p .k3s
       - "{{.K3S_COMPOSE}} exec -T k3s cat /etc/rancher/k3s/k3s.yaml | sed 's/127.0.0.1/k3s/' > .k3s/kubeconfig"
@@ -61,7 +87,7 @@ tasks:
       - echo "起動しました http://127.0.0.1:18080(リクエストは runner/docs/api.http)"
 
   k3s:down:
-    desc: 検証用の環境を削除(クラスタの中身も消える)
+    desc: 検証用の環境を削除(クラスタと DB のデータも消える)
     cmds:
       - "{{.K3S_COMPOSE}} down --volumes"
       - rm -rf .k3s

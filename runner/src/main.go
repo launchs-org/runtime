@@ -1,10 +1,10 @@
 // runner のエントリーポイント。
 //
-// runner は Kubernetes を操作する API サーバーです。
+// runner は Kubernetes 上でコンテナを起動する API サーバーです。
 // このファイルでは次のことだけを行い、業務ロジックは持ちません。
 //   - 設定の読み込み
-//   - Kubernetes への接続と認証の確認
-//   - repository -> controller の組み立て
+//   - PostgreSQL と Kubernetes への接続(認証の確認)
+//   - repository / cluster -> service -> controller の組み立て
 //   - HTTP サーバーの起動と停止
 package main
 
@@ -19,9 +19,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/launchs-org/runner/cluster"
 	"github.com/launchs-org/runner/config"
 	"github.com/launchs-org/runner/controller"
 	"github.com/launchs-org/runner/repository"
+	"github.com/launchs-org/runner/service"
 )
 
 // main はプログラムの開始地点。
@@ -47,27 +49,49 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// PostgreSQL に接続する(テーブルは事前に runner/migration が作成する)
+	db, err := repository.NewDatabase(cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("データベース接続: %w", err)
+	}
+	// 接続を閉じるために、GORM の内側にあるコネクションプールを取り出す
+	sqlDB, err := db.DB()
+	if err != nil {
+		return fmt.Errorf("コネクションプールの取得: %w", err)
+	}
+	// run を抜けるときにコネクションをすべて閉じる
+	defer sqlDB.Close()
+
 	// Kubernetes クライアントを作成する(この時点ではまだクラスタと通信しない)
-	clientset, host, err := repository.NewKubernetesClient(cfg.KubeContext)
+	clusterClient, err := cluster.NewClient(cfg.KubeContext, cfg.Namespace)
 	if err != nil {
 		return fmt.Errorf("Kubernetes クライアント作成: %w", err)
 	}
 	// 意図しないクラスタに向いていないか確認できるように接続先を出力する
-	slog.Info("Kubernetes 接続先", "host", host, "namespace", cfg.Namespace)
-
-	kubernetesRepository := repository.NewKubernetesRepository(clientset, cfg.Namespace)
+	slog.Info("Kubernetes 接続先", "host", clusterClient.Host(), "namespace", cfg.Namespace)
 
 	// 認証情報や権限の間違いにすぐ気づけるように、起動時に一度確認する
 	checkCtx, cancelCheck := context.WithTimeout(ctx, 10*time.Second)
 	defer cancelCheck()
-	if err := kubernetesRepository.CheckAccess(checkCtx); err != nil {
+	if err := clusterClient.CheckAccess(checkCtx); err != nil {
 		return fmt.Errorf("Kubernetes の認証確認: %w", err)
 	}
 	slog.Info("Kubernetes の認証に成功しました")
 
+	// 下の層から順に依存を組み立てる
+	deploymentRepository := repository.NewDeploymentRepository(db) // DB の操作
+	deploymentService := service.NewDeploymentService(             // 業務ロジック
+		deploymentRepository,
+		clusterClient,
+		cfg.Namespace,
+		cfg.MaxReplicas,
+	)
+	deploymentController := controller.NewDeploymentController(deploymentService) // HTTP の入出力
+
 	// URL とハンドラーの対応表(ルーター)を作る
 	mux := http.NewServeMux()
-	controller.NewHealthController(kubernetesRepository).Register(mux)
+	deploymentController.Register(mux)
+	controller.NewHealthController(clusterClient).Register(mux)
 
 	// タイムアウトを設定して、遅いクライアントに接続を占有されないようにする
 	server := &http.Server{

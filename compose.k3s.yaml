@@ -1,7 +1,7 @@
 # 検証用の構成。compose.yaml に重ねて使う(task k3s:up で起動する)。
 # 手元の Docker 上の使い捨て k3s にだけ接続し、実クラスタには触れない。
 
-# 普段の環境とコンテナが混ざらないように、別のプロジェクトにする
+# 普段の環境と DB やコンテナが混ざらないように、別のプロジェクトにする
 name: launchs-k3s
 
 services:
@@ -18,6 +18,11 @@ services:
       interval: 2s
       timeout: 5s
       retries: 60
+
+  postgres:
+    # !override で compose.yaml のポート設定を置き換える
+    ports: !override
+      - "127.0.0.1:15433:5432"
 
   runner:
     depends_on:

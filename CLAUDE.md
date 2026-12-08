@@ -8,13 +8,16 @@ Kubernetes 上でコンテナを簡単に実行するシステム。
 @dev-docs/architecture.md
 @dev-docs/memory.md
 
+動作確認の手順は `dev-docs/develop.md` にある。
+
 ## よく使うコマンド
 
 ```sh
-task up            # runner を Docker で起動
+task up            # PostgreSQL と runner を Docker で起動
 task down          # 停止
 task runner:run    # runner をホストで直接実行
 task runner:test   # go vet と go test
+task runner:migrate  # DB マイグレーション
 task k3s:up        # 検証用クラスタで起動(動作確認はこれを使う)
 task k3s:down      # 検証用クラスタを削除
 ```
