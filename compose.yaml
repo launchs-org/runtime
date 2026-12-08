@@ -1,0 +1,19 @@
+# ローカル開発用の構成(watcher や backend はここにサービスを追加する)
+name: launchs
+
+services:
+  # Kubernetes を操作する API サーバー
+  runner:
+    build: ./runner
+    environment:
+      # コンテナの外から届くように全インターフェースで待ち受ける
+      ADDR: 0.0.0.0:8080
+      KUBECONFIG: /kube/config
+      KUBE_CONTEXT: ${KUBE_CONTEXT:-}
+      K8S_NAMESPACE: ${K8S_NAMESPACE:-default}
+    volumes:
+      # ホストの kubeconfig を読み取り専用で渡す
+      - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/kube/config:ro
+    ports:
+      # API の認証が無いので、ホストからのみアクセスできるようにする
+      - "127.0.0.1:${RUNNER_PORT:-8080}:8080"

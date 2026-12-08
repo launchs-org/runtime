@@ -1,0 +1,9 @@
+# VS Code の REST Client 拡張で使う。各リクエストの上の「Send Request」で送信する。
+# 先に task k3s:up で検証用の環境を起動しておくこと。
+
+# 検証用クラスタの runner。
+# task up の runner は 8080 番で、そちらは kubeconfig の実クラスタに接続するので注意。
+@baseUrl = http://127.0.0.1:18080
+
+### Kubernetes への接続認証を確認する(200)
+GET {{baseUrl}}/healthz
