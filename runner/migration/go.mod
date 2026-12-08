@@ -3,7 +3,7 @@ module github.com/launchs-org/runner/migration
 go 1.27.4
 
 require (
-	github.com/launchs-org/runner v0.0.0
+	github.com/launchs-org/shared v0.0.0
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
 )
@@ -20,5 +20,4 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 )
 
-// model は同じリポジトリの src を参照する
-replace github.com/launchs-org/runner => ../src
+replace github.com/launchs-org/shared => ../../shared

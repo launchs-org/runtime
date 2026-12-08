@@ -1,5 +1,5 @@
-// Package model は runner で扱うデータ構造とエラーを定義する。
-// どの層からも参照されるので、他の層には依存しない。
+// Package model は各サービスで共有するデータ構造とエラーを定義する。
+// runner、migration、watcher が参照するので、他のパッケージには依存しない。
 package model
 
 import (
@@ -13,6 +13,10 @@ import (
 	"github.com/google/uuid"
 )
 
+// LabelDeploymentID は Kubernetes のリソースに付けるラベルのキー。
+// 値は deployments.id で、クラスタと DB の突き合わせに使う。
+const LabelDeploymentID = "launchs.org/deployment-id"
+
 // 入力値の上限。
 const (
 	maxNameLength  = 63  // Kubernetes のラベルに使える長さ
@@ -25,7 +29,7 @@ var namePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 // デプロイの状態。DB の status カラムに保存する値。
 const (
 	StatusCreated  = "created"  // Kubernetes に Deployment を作成済み
-	StatusDeleting = "deleting" // 削除中(削除し終わった行を消すのは watcher の担当。未作成)
+	StatusDeleting = "deleting" // 削除中(削除し終わると watcher が行を消す)
 )
 
 // 層をまたいで判定するエラー。controller はこれを見て HTTP ステータスを決める。

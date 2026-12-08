@@ -99,7 +99,7 @@ paths:
       summary: コンテナを削除する
       description: |
         状態を deleting にして、クラスタに削除を指示します。
-        DB の情報は残ります(削除完了の確認は watcher の予定で、未実装)。残っている間は同じ名前を使えません。
+        DB の情報は、削除し終わったことを確認した watcher が消します。それまで同じ名前は使えません。
         削除中にもう一度呼ぶと、削除の指示を再送します。
       operationId: deleteDeployment
       parameters:

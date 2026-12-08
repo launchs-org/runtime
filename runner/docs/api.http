@@ -94,5 +94,5 @@ Content-Type: application/json
 # 先に「コンテナを起動する」を送っておくこと
 DELETE {{baseUrl}}/api/v1/deployments/{{create.response.body.id}}
 
-### もう一度削除する(202)
+### もう一度削除する(削除中なら 202、消え終わっていれば 404)
 DELETE {{baseUrl}}/api/v1/deployments/{{create.response.body.id}}
