@@ -1,0 +1,77 @@
+version: "3"
+
+# .env があれば環境変数として読み込む
+dotenv: [".env"]
+
+vars:
+  # 検証用の環境は compose.k3s.yaml を重ねて操作する
+  K3S_COMPOSE: docker compose -f compose.yaml -f compose.k3s.yaml
+
+# task <タスク名> で実行する。タスク一覧は task だけで表示される。
+tasks:
+  default:
+    desc: タスク一覧を表示
+    cmds:
+      - task --list
+
+  up:
+    desc: すべてのサービスをビルドして起動
+    cmds:
+      # コードの変更が反映されるように毎回ビルドする
+      - docker compose up -d --build
+      # 接続先クラスタを確認できるように起動ログを表示する
+      - docker compose logs runner
+
+  down:
+    desc: すべてのサービスを停止
+    cmds:
+      - docker compose down
+
+  logs:
+    desc: ログを表示し続ける
+    cmds:
+      - docker compose logs -f
+
+  runner:run:
+    desc: runner をホスト上で直接実行(開発用)
+    dir: runner/src
+    cmds:
+      - go run .
+
+  runner:test:
+    desc: runner のテストを実行
+    dir: runner/src
+    cmds:
+      - go vet ./...
+      - go test ./...
+
+  k3s:up:
+    desc: 検証用の k3s と runner をまとめて起動
+    cmds:
+      # 先にクラスタを起動して、使える状態になるまで待つ
+      - "{{.K3S_COMPOSE}} up -d --wait k3s"
+      # k3s の kubeconfig を取り出し、接続先を runner から届くホスト名に書き換える
+      - mkdir -p .k3s
+      - "{{.K3S_COMPOSE}} exec -T k3s cat /etc/rancher/k3s/k3s.yaml | sed 's/127.0.0.1/k3s/' > .k3s/kubeconfig"
+      - chmod 600 .k3s/kubeconfig
+      # クラスタを作り直すと証明書が変わるので、runner は必ず作り直す
+      - "{{.K3S_COMPOSE}} up -d --build --force-recreate runner"
+      # API が応答するまで待つ
+      - curl -s -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors --fail http://127.0.0.1:18080/healthz
+      - echo "起動しました http://127.0.0.1:18080(リクエストは runner/docs/api.http)"
+
+  k3s:down:
+    desc: 検証用の環境を削除(クラスタの中身も消える)
+    cmds:
+      - "{{.K3S_COMPOSE}} down --volumes"
+      - rm -rf .k3s
+
+  k3s:kubectl:
+    desc: "検証用クラスタで kubectl を実行(例: task k3s:kubectl -- get pods)"
+    cmds:
+      - "{{.K3S_COMPOSE}} exec -T k3s kubectl {{.CLI_ARGS}}"
+
+  k3s:logs:
+    desc: 検証用の runner のログを表示し続ける
+    cmds:
+      - "{{.K3S_COMPOSE}} logs -f runner"

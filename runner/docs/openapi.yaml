@@ -1,0 +1,44 @@
+openapi: 3.0.3
+info:
+  title: Runner API
+  version: 0.1.0
+  description: Kubernetes を操作する runner の API
+servers:
+  - url: http://localhost:8080
+    description: ローカル開発環境
+  - url: http://localhost:18080
+    description: 検証用クラスタ(task k3s:up)
+
+paths:
+  /healthz:
+    get:
+      summary: Kubernetes への接続認証を確認する
+      operationId: getHealth
+      responses:
+        "200":
+          description: 認証できて Deployment を参照できる
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        "503":
+          description: Kubernetes にアクセスできない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+components:
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: エラーメッセージ
