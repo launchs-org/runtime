@@ -35,7 +35,7 @@ func Load() (Config, error) {
 	}
 
 	// 環境変数は文字列なので、10進数の 32bit 整数に変換する
-	maxReplicas, err := strconv.ParseInt(getEnv("MAX_REPLICAS", "10"), 10, 32)
+	maxReplicas, err := strconv.ParseInt(getEnv("MAX_REPLICAS", "100"), 10, 32)
 	if err != nil || maxReplicas < 1 {
 		return Config{}, fmt.Errorf("MAX_REPLICAS は 1 以上の整数にしてください: %q", os.Getenv("MAX_REPLICAS"))
 	}

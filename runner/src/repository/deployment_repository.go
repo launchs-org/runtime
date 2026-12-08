@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/launchs-org/runner/model"
 )
@@ -37,4 +39,50 @@ func (repo *DeploymentRepository) CreateInTransaction(ctx context.Context, deplo
 		}
 		return apply()
 	})
+}
+
+// UpdateReplicasInTransaction は行ロックをかけてレプリカ数を変更する。処理の順番は次のとおり。
+//  1. 対象の行をロックして読み込む(SELECT ... FOR UPDATE)
+//  2. change で値を変更して保存する
+//  3. apply を実行する
+//
+// change か apply が失敗すれば、変更は取り消される。
+// 同じ行への同時の変更は、先のトランザクションが終わるまで 1 で待たされる。
+func (repo *DeploymentRepository) UpdateReplicasInTransaction(
+	ctx context.Context,
+	id uuid.UUID,
+	namespace string,
+	change func(*model.Deployment) error,
+	apply func(*model.Deployment) error,
+) (model.Deployment, error) {
+	var deployment model.Deployment
+
+	err := repo.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
+		// 1. 他の namespace のデプロイは操作できないようにする
+		err := transaction.
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND namespace = ?", id, namespace).
+			First(&deployment).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		// 2. DB のエラーはクラスタを変更する前に分かるように、先に保存する
+		if err := change(&deployment); err != nil {
+			return err
+		}
+		if err := transaction.Model(&deployment).Update("replicas", deployment.Replicas).Error; err != nil {
+			return err
+		}
+
+		// 3. クラスタに反映する
+		return apply(&deployment)
+	})
+	if err != nil {
+		return model.Deployment{}, err
+	}
+	return deployment, nil
 }

@@ -5,17 +5,19 @@
 # task up の runner は 8080 番だが、そちらは kubeconfig の実クラスタにコンテナが作られるので注意。
 @baseUrl = http://127.0.0.1:18080
 # 起動する名前。作成済みの名前は使えないので、もう一度作るときは変える。
-@name = web
+@deploymentName = web
 
 ### Kubernetes への接続認証を確認する(200)
 GET {{baseUrl}}/healthz
 
 ### コンテナを起動する(201)
+# 名前を付けると、下のスケーリングでレスポンスの id を使える
+# @name create
 POST {{baseUrl}}/api/v1/deployments
 Content-Type: application/json
 
 {
-  "name": "{{name}}",
+  "name": "{{deploymentName}}",
   "image": "nginx:1.27-alpine",
   "replicas": 2
 }
@@ -25,7 +27,7 @@ POST {{baseUrl}}/api/v1/deployments
 Content-Type: application/json
 
 {
-  "name": "{{name}}",
+  "name": "{{deploymentName}}",
   "image": "nginx:1.27-alpine",
   "replicas": 2
 }
@@ -47,7 +49,7 @@ Content-Type: application/json
 {
   "name": "too-many",
   "image": "nginx:1.27-alpine",
-  "replicas": 100
+  "replicas": 101
 }
 
 ### Content-Type が JSON ではない(415)
@@ -55,3 +57,35 @@ POST {{baseUrl}}/api/v1/deployments
 Content-Type: text/plain
 
 hello
+
+### レプリカ数を変更する(200)
+# 先に「コンテナを起動する」を送っておくこと
+PATCH {{baseUrl}}/api/v1/deployments/{{create.response.body.id}}
+Content-Type: application/json
+
+{
+  "replicas": 4
+}
+
+### 停止する(200)
+# 0 にすると Pod が無くなる。上の「レプリカ数を変更する」で元に戻せる
+PATCH {{baseUrl}}/api/v1/deployments/{{create.response.body.id}}
+Content-Type: application/json
+
+{
+  "replicas": 0
+}
+
+### replicas の指定が無い(400)
+PATCH {{baseUrl}}/api/v1/deployments/{{create.response.body.id}}
+Content-Type: application/json
+
+{}
+
+### 存在しない ID(404)
+PATCH {{baseUrl}}/api/v1/deployments/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+
+{
+  "replicas": 2
+}

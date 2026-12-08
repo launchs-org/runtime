@@ -60,6 +60,42 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
 
+  /api/v1/deployments/{id}:
+    patch:
+      summary: レプリカ数を変更する
+      description: 同じ ID への同時のリクエストは順番に処理されます。
+      operationId: scaleDeployment
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScaleDeploymentRequest"
+      responses:
+        "200":
+          description: 変更成功(Pod の増減が終わったことは保証しません)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deployment"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+
 components:
   schemas:
     CreateDeploymentRequest:
@@ -82,9 +118,21 @@ components:
         replicas:
           type: integer
           format: int32
-          description: レプリカ数(上限は環境変数 MAX_REPLICAS、デフォルト 10)
+          description: レプリカ数(上限は環境変数 MAX_REPLICAS、デフォルト 100)
           minimum: 1
           example: 2
+
+    ScaleDeploymentRequest:
+      type: object
+      additionalProperties: false
+      required: [replicas]
+      properties:
+        replicas:
+          type: integer
+          format: int32
+          description: 変更後のレプリカ数。0 で停止します(上限は環境変数 MAX_REPLICAS、デフォルト 100)
+          minimum: 0
+          example: 3
 
     Deployment:
       type: object
@@ -127,7 +175,7 @@ components:
 
   responses:
     Error:
-      description: エラー(400 入力不正 / 409 名前の重複 / 415 Content-Type 不正 / 500 内部エラー)
+      description: エラー(400 入力不正 / 404 対象なし / 409 名前の重複やクラスタとの不一致 / 415 Content-Type 不正 / 500 内部エラー)
       content:
         application/json:
           schema:
