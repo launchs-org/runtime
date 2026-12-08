@@ -22,6 +22,7 @@ const maxBodyBytes = 1 << 20
 type DeploymentService interface {
 	Create(ctx context.Context, req model.CreateDeploymentRequest) (model.Deployment, error)
 	Scale(ctx context.Context, id uuid.UUID, req model.ScaleDeploymentRequest) (model.Deployment, error)
+	Delete(ctx context.Context, id uuid.UUID) (model.Deployment, error)
 }
 
 // DeploymentController はデプロイ API のハンドラー。
@@ -39,6 +40,7 @@ func (ctrl *DeploymentController) Register(mux *http.ServeMux) {
 	// メソッドも指定しているので、違うメソッドは自動で 405 になる
 	mux.HandleFunc("POST /api/v1/deployments", ctrl.Create)
 	mux.HandleFunc("PATCH /api/v1/deployments/{id}", ctrl.Scale)
+	mux.HandleFunc("DELETE /api/v1/deployments/{id}", ctrl.Delete)
 }
 
 // Create は POST /api/v1/deployments を処理する。
@@ -58,10 +60,8 @@ func (ctrl *DeploymentController) Create(writer http.ResponseWriter, request *ht
 
 // Scale は PATCH /api/v1/deployments/{id} を処理する。
 func (ctrl *DeploymentController) Scale(writer http.ResponseWriter, request *http.Request) {
-	// URL の {id} を取り出す
-	id, err := uuid.Parse(request.PathValue("id"))
-	if err != nil {
-		writeError(writer, http.StatusBadRequest, "id は UUID で指定してください")
+	id, ok := parseID(writer, request)
+	if !ok {
 		return
 	}
 
@@ -76,6 +76,33 @@ func (ctrl *DeploymentController) Scale(writer http.ResponseWriter, request *htt
 		return
 	}
 	writeJSON(writer, http.StatusOK, deployment)
+}
+
+// Delete は DELETE /api/v1/deployments/{id} を処理する。
+func (ctrl *DeploymentController) Delete(writer http.ResponseWriter, request *http.Request) {
+	id, ok := parseID(writer, request)
+	if !ok {
+		return
+	}
+
+	deployment, err := ctrl.service.Delete(request.Context(), id)
+	if err != nil {
+		writeServiceError(writer, err)
+		return
+	}
+	// 削除はまだ終わっていないので 202(受け付けた)にする
+	writeJSON(writer, http.StatusAccepted, deployment)
+}
+
+// parseID は URL の {id} を取り出す。
+// UUID でない場合はエラーのレスポンスを返して false になる。
+func parseID(writer http.ResponseWriter, request *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(request.PathValue("id"))
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "id は UUID で指定してください")
+		return uuid.Nil, false
+	}
+	return id, true
 }
 
 // decodeJSON はリクエストボディを target に読み込む。
@@ -111,6 +138,8 @@ func writeServiceError(writer http.ResponseWriter, err error) {
 		writeError(writer, http.StatusConflict, model.ErrAlreadyExists.Error())
 	case errors.Is(err, model.ErrNotInCluster):
 		writeError(writer, http.StatusConflict, model.ErrNotInCluster.Error())
+	case errors.Is(err, model.ErrDeleting):
+		writeError(writer, http.StatusConflict, model.ErrDeleting.Error())
 	default:
 		// 内部のエラー内容はログにだけ残し、クライアントには返さない
 		slog.Error("デプロイの操作に失敗しました", "error", err)

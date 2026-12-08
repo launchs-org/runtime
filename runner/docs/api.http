@@ -89,3 +89,10 @@ Content-Type: application/json
 {
   "replicas": 2
 }
+
+### 削除する(202)
+# 先に「コンテナを起動する」を送っておくこと
+DELETE {{baseUrl}}/api/v1/deployments/{{create.response.body.id}}
+
+### もう一度削除する(202)
+DELETE {{baseUrl}}/api/v1/deployments/{{create.response.body.id}}

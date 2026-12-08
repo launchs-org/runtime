@@ -16,8 +16,8 @@ type fakeStore struct {
 	existing  model.Deployment // 保存済みの Deployment
 }
 
-// UpdateReplicasInTransaction は change と apply が成功した場合だけ確定したことにする。
-func (store *fakeStore) UpdateReplicasInTransaction(
+// UpdateInTransaction は change と apply が成功した場合だけ確定したことにする。
+func (store *fakeStore) UpdateInTransaction(
 	_ context.Context,
 	_ uuid.UUID,
 	_ string,
@@ -56,6 +56,11 @@ func (cluster fakeCluster) CreateDeployment(context.Context, *model.Deployment) 
 
 // UpdateDeployment は何も変更せず、設定されたエラーを返す。
 func (cluster fakeCluster) UpdateDeployment(context.Context, *model.Deployment) error {
+	return cluster.err
+}
+
+// DeleteDeployment は何も削除せず、設定されたエラーを返す。
+func (cluster fakeCluster) DeleteDeployment(context.Context, *model.Deployment) error {
 	return cluster.err
 }
 
@@ -123,6 +128,34 @@ func TestServiceScale(test *testing.T) {
 
 			if !errors.Is(err, testCase.wantErr) || store.existing.Replicas != testCase.wantReplicas {
 				subTest.Fatalf("err = %v, replicas = %d", err, store.existing.Replicas)
+			}
+		})
+	}
+}
+
+// TestServiceDelete は Delete の正常系と異常系を確認する。
+func TestServiceDelete(test *testing.T) {
+	clusterErr := errors.New("cluster error")
+
+	// テストケースの一覧
+	testCases := []struct {
+		name       string // ケース名
+		clusterErr error  // クラスタに返させるエラー
+		wantStatus string // 保存されている状態
+	}{
+		{name: "削除中になる", wantStatus: model.StatusDeleting},
+		{name: "クラスタ失敗時は変えない", clusterErr: clusterErr, wantStatus: model.StatusCreated},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(subTest *testing.T) {
+			store := &fakeStore{existing: model.Deployment{Status: model.StatusCreated}}
+			svc := NewDeploymentService(store, fakeCluster{err: testCase.clusterErr}, "default", 10)
+
+			_, err := svc.Delete(context.Background(), uuid.New())
+
+			if !errors.Is(err, testCase.clusterErr) || store.existing.Status != testCase.wantStatus {
+				subTest.Fatalf("err = %v, status = %q", err, store.existing.Status)
 			}
 		})
 	}

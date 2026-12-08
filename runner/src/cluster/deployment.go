@@ -60,6 +60,36 @@ func (client *Client) UpdateDeployment(ctx context.Context, deployment *model.De
 	})
 }
 
+// DeleteDeployment は Deployment の削除を指示する。削除し終わるのは待たない。
+// 対応する Deployment が既に無い場合は、削除済みとして成功を返す。
+func (client *Client) DeleteDeployment(ctx context.Context, deployment *model.Deployment) error {
+	deployments := client.clientset.AppsV1().Deployments(client.namespace)
+
+	current, err := deployments.Get(ctx, deployment.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// 同じ名前でも ID が違えば別物なので、削除しない
+	if current.Labels[LabelDeploymentID] != deployment.ID.String() {
+		return nil
+	}
+
+	// Foreground は Pod などが消え終わるまで Deployment を残す方式
+	propagation := metav1.DeletePropagationForeground
+	err = deployments.Delete(ctx, deployment.Name, metav1.DeleteOptions{
+		PropagationPolicy: &propagation,
+		// 確認した後に同じ名前で作り直された場合は、削除しないようにする
+		Preconditions: &metav1.Preconditions{UID: &current.UID},
+	})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
 // deploymentManifest は作成や置き換えに使う Deployment の定義(YAML の manifest に相当する)を組み立てる。
 func (client *Client) deploymentManifest(deployment *model.Deployment) *appsv1.Deployment {
 	// Deployment と Pod を紐づけるためのラベル

@@ -86,3 +86,15 @@ func TestScale(test *testing.T) {
 		})
 	}
 }
+
+// TestScaleWhileDeleting は削除中の Deployment をスケーリングできないことを確認する。
+func TestScaleWhileDeleting(test *testing.T) {
+	deployment := &Deployment{Replicas: 2, Status: StatusCreated}
+	deployment.MarkDeleting()
+
+	err := deployment.Scale(3, 10)
+
+	if !errors.Is(err, ErrDeleting) || deployment.Replicas != 2 {
+		test.Fatalf("err = %v, replicas = %d", err, deployment.Replicas)
+	}
+}

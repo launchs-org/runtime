@@ -40,6 +40,8 @@ runner は `http://127.0.0.1:18080` で待ち受ける。
 | 停止(0 にする) | 200(Pod が無くなる) |
 | `replicas` の指定が無い | 400 |
 | 存在しない ID | 404 |
+| 削除 | 202(`status` が `deleting`) |
+| もう一度削除 | 202 |
 
 もう一度起動するときは、ファイル上部の `@deploymentName = web` を別の名前に変える。
 
@@ -73,6 +75,14 @@ curl -i -X PATCH http://127.0.0.1:18080/api/v1/deployments/<ID> \
   -H 'Content-Type: application/json' \
   -d '{"replicas":4}'
 ```
+
+curl で削除する場合:
+
+```sh
+curl -i -X DELETE http://127.0.0.1:18080/api/v1/deployments/<ID>
+```
+
+Deployment と Pod は消えるが、DB の行は `deleting` のまま残る。
 
 ## 5. DB を確認する
 

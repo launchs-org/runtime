@@ -1,6 +1,6 @@
 # launchs
 
-Kubernetes 上でコンテナを簡単に実行するシステムです。今あるのは、コンテナを起動する API サーバー `runner` です。
+Kubernetes 上でコンテナを簡単に実行するシステムです。今あるのは、コンテナを操作する API サーバー `runner` です。
 
 ## 必要なもの
 
@@ -54,6 +54,14 @@ curl -X PATCH http://localhost:8080/api/v1/deployments/<ID> \
 ```
 
 `0` にすると停止します。
+
+削除:
+
+```sh
+curl -X DELETE http://localhost:8080/api/v1/deployments/<ID>
+```
+
+クラスタから削除され、DB の状態は `deleting` になります。行は残るので、同じ名前はまだ使えません。
 
 API の仕様は [openapi.yaml](runner/docs/openapi.yaml) にあります。
 
