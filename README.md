@@ -45,6 +45,16 @@ curl -X POST http://localhost:8080/api/v1/deployments \
   -d '{"name":"web","image":"nginx:1.27-alpine","replicas":2}'
 ```
 
+レプリカ数の変更(`<ID>` は起動時のレスポンスの `id`):
+
+```sh
+curl -X PATCH http://localhost:8080/api/v1/deployments/<ID> \
+  -H 'Content-Type: application/json' \
+  -d '{"replicas":4}'
+```
+
+`0` にすると停止します。
+
 API の仕様は [openapi.yaml](runner/docs/openapi.yaml) にあります。
 
 ## 環境変数
@@ -57,7 +67,7 @@ API の仕様は [openapi.yaml](runner/docs/openapi.yaml) にあります。
 | `KUBECONFIG` | `~/.kube/config` | `task runner:run` で使う kubeconfig |
 | `KUBE_CONTEXT` | current-context | 使用するコンテキスト |
 | `K8S_NAMESPACE` | `default` | コンテナを起動する namespace(事前に作成が必要) |
-| `MAX_REPLICAS` | `10` | レプリカ数の上限 |
+| `MAX_REPLICAS` | `100` | レプリカ数の上限 |
 
 ## 構成
 

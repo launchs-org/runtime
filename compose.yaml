@@ -46,7 +46,7 @@ services:
       KUBECONFIG: /kube/config
       KUBE_CONTEXT: ${KUBE_CONTEXT:-}
       K8S_NAMESPACE: ${K8S_NAMESPACE:-default}
-      MAX_REPLICAS: ${MAX_REPLICAS:-10}
+      MAX_REPLICAS: ${MAX_REPLICAS:-100}
     volumes:
       # ホストの kubeconfig を読み取り専用で渡す
       - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/kube/config:ro

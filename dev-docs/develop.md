@@ -36,8 +36,12 @@ runner は `http://127.0.0.1:18080` で待ち受ける。
 | 名前が不正 | 400 |
 | レプリカ数が上限超え | 400 |
 | JSON ではない | 415 |
+| レプリカ数を変更 | 200 |
+| 停止(0 にする) | 200(Pod が無くなる) |
+| `replicas` の指定が無い | 400 |
+| 存在しない ID | 404 |
 
-もう一度起動するときは、ファイル上部の `@name = web` を別の名前に変える。
+もう一度起動するときは、ファイル上部の `@deploymentName = web` を別の名前に変える。
 
 curl を使う場合:
 
@@ -60,6 +64,14 @@ ID で絞り込む場合:
 
 ```sh
 task k3s:kubectl -- get pods -l launchs.org/deployment-id=<ID>
+```
+
+curl でレプリカ数を変える場合(`<ID>` は起動時のレスポンスの `id`):
+
+```sh
+curl -i -X PATCH http://127.0.0.1:18080/api/v1/deployments/<ID> \
+  -H 'Content-Type: application/json' \
+  -d '{"replicas":4}'
 ```
 
 ## 5. DB を確認する

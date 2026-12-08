@@ -33,6 +33,10 @@ var (
 	ErrInvalidInput = errors.New("入力値が不正です")
 	// ErrAlreadyExists は同じ名前のデプロイが既に存在する場合のエラー(409 になる)。
 	ErrAlreadyExists = errors.New("同じ名前のデプロイが既に存在します")
+	// ErrNotFound は指定されたデプロイが無い場合のエラー(404 になる)。
+	ErrNotFound = errors.New("デプロイが見つかりません")
+	// ErrNotInCluster は DB にはあるのに、対応する Deployment がクラスタに無い場合のエラー(409 になる)。
+	ErrNotInCluster = errors.New("クラスタに対応する Deployment がありません")
 )
 
 // Deployment は起動を指示したコンテナの情報。deployments テーブルの定義も兼ねる。
@@ -73,6 +77,16 @@ func NewDeployment(name, namespace, image string, replicas, maxReplicas int32) (
 	return deployment, nil
 }
 
+// Scale はレプリカ数を変更する。0 を指定すると Pod をすべて停止する(Deployment は残る)。
+// 値が不正な場合は ErrInvalidInput を包んだエラーを返し、レプリカ数は変えない。
+func (deployment *Deployment) Scale(replicas, maxReplicas int32) error {
+	if err := validateReplicas(replicas, 0, maxReplicas); err != nil {
+		return err
+	}
+	deployment.Replicas = replicas
+	return nil
+}
+
 // validate は自分の持つ値がすべて正しいかを確認する。
 func (deployment *Deployment) validate(maxReplicas int32) error {
 	if err := deployment.validateName(); err != nil {
@@ -81,7 +95,8 @@ func (deployment *Deployment) validate(maxReplicas int32) error {
 	if err := deployment.validateImage(); err != nil {
 		return err
 	}
-	return deployment.validateReplicas(maxReplicas)
+	// 起動するときは 1 個以上必要
+	return validateReplicas(deployment.Replicas, 1, maxReplicas)
 }
 
 // validateName は名前を確認する。
@@ -104,9 +119,9 @@ func (deployment *Deployment) validateImage() error {
 
 // validateReplicas はレプリカ数を確認する。
 // 指定ミスでクラスタのリソースを使い切らないように上限を設ける。
-func (deployment *Deployment) validateReplicas(maxReplicas int32) error {
-	if deployment.Replicas < 1 || deployment.Replicas > maxReplicas {
-		return fmt.Errorf("%w: replicas は 1 から %d の範囲で指定してください", ErrInvalidInput, maxReplicas)
+func validateReplicas(replicas, minReplicas, maxReplicas int32) error {
+	if replicas < minReplicas || replicas > maxReplicas {
+		return fmt.Errorf("%w: replicas は %d から %d の範囲で指定してください", ErrInvalidInput, minReplicas, maxReplicas)
 	}
 	return nil
 }
@@ -116,4 +131,11 @@ type CreateDeploymentRequest struct {
 	Name     string `json:"name"`     // Deployment 名
 	Image    string `json:"image"`    // コンテナイメージ
 	Replicas int32  `json:"replicas"` // レプリカ数
+}
+
+// ScaleDeploymentRequest はスケーリング API のリクエストボディ。
+type ScaleDeploymentRequest struct {
+	// 変更後のレプリカ数。
+	// 未指定と 0(停止)を区別するためにポインタにしている。
+	Replicas *int32 `json:"replicas"`
 }

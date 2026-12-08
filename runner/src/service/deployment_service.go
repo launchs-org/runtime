@@ -4,8 +4,11 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/launchs-org/runner/model"
 )
@@ -15,14 +18,23 @@ import (
 type DeploymentStore interface {
 	// CreateInTransaction は登録と apply をまとめて行い、apply が失敗したら登録を取り消す。
 	CreateInTransaction(ctx context.Context, deployment *model.Deployment, apply func() error) error
+	// UpdateReplicasInTransaction は行ロックをかけて change で値を変更し、apply まで成功したら確定する。
+	UpdateReplicasInTransaction(
+		ctx context.Context,
+		id uuid.UUID,
+		namespace string,
+		change func(*model.Deployment) error,
+		apply func(*model.Deployment) error,
+	) (model.Deployment, error)
 }
 
 // Cluster はコンテナを実行するクラスタ。
 type Cluster interface {
 	CreateDeployment(ctx context.Context, deployment *model.Deployment) error
+	UpdateDeployment(ctx context.Context, deployment *model.Deployment) error
 }
 
-// DeploymentService はコンテナの起動を行う。
+// DeploymentService はコンテナの起動とスケーリングを行う。
 type DeploymentService struct {
 	store       DeploymentStore // デプロイ情報の保存先
 	cluster     Cluster         // コンテナの実行先
@@ -60,4 +72,35 @@ func (svc *DeploymentService) Create(ctx context.Context, req model.CreateDeploy
 		return model.Deployment{}, fmt.Errorf("デプロイの作成: %w", err)
 	}
 	return *deployment, nil
+}
+
+// Scale は起動中のコンテナのレプリカ数を変更する。
+// 同じ ID への同時の指示は、行ロックによって 1 件ずつ順番に処理される。
+func (svc *DeploymentService) Scale(ctx context.Context, id uuid.UUID, req model.ScaleDeploymentRequest) (model.Deployment, error) {
+	// 書き忘れで停止しないように、未指定はエラーにする
+	if req.Replicas == nil {
+		return model.Deployment{}, fmt.Errorf("%w: replicas を指定してください", model.ErrInvalidInput)
+	}
+
+	// 作成と同じく、途中でクライアントが切断しても最後まで実行する
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+
+	deployment, err := svc.store.UpdateReplicasInTransaction(ctx, id, svc.namespace,
+		// 値の検証と変更は Deployment 自身が行う
+		func(deployment *model.Deployment) error {
+			return deployment.Scale(*req.Replicas, svc.maxReplicas)
+		},
+		func(deployment *model.Deployment) error {
+			return svc.cluster.UpdateDeployment(ctx, deployment)
+		},
+	)
+	// 入力エラーのメッセージは利用者にそのまま返すので、前置きを付けない
+	if errors.Is(err, model.ErrInvalidInput) {
+		return model.Deployment{}, err
+	}
+	if err != nil {
+		return model.Deployment{}, fmt.Errorf("スケーリング: %w", err)
+	}
+	return deployment, nil
 }

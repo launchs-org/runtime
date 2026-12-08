@@ -57,3 +57,32 @@ func TestNewDeploymentID(test *testing.T) {
 		test.Fatalf("first = %v, second = %v", first.ID, second.ID)
 	}
 }
+
+// TestScale は Scale がレプリカ数を変更し、不正な値では変えないことを確認する。
+func TestScale(test *testing.T) {
+	// テストケースの一覧
+	testCases := []struct {
+		name         string // ケース名
+		replicas     int32  // 変更後に指定する値
+		wantReplicas int32  // 期待するレプリカ数
+		wantErr      error  // 期待するエラー
+	}{
+		{name: "増やす", replicas: 5, wantReplicas: 5},
+		{name: "上限", replicas: 10, wantReplicas: 10},
+		{name: "0で停止", replicas: 0, wantReplicas: 0},
+		{name: "負の数", replicas: -1, wantReplicas: 2, wantErr: ErrInvalidInput},
+		{name: "上限超え", replicas: 11, wantReplicas: 2, wantErr: ErrInvalidInput},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(subTest *testing.T) {
+			deployment := &Deployment{Replicas: 2}
+
+			err := deployment.Scale(testCase.replicas, 10)
+
+			if !errors.Is(err, testCase.wantErr) || deployment.Replicas != testCase.wantReplicas {
+				subTest.Fatalf("err = %v, replicas = %d", err, deployment.Replicas)
+			}
+		})
+	}
+}
