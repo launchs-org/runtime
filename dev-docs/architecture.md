@@ -5,7 +5,7 @@
 | サービス | 役割 | 状態 |
 |---|---|---|
 | runner | コンテナの実行とスケーリングの指示 | 起動、スケーリング、削除を実装 |
-| watcher | クラスタの監視と DB への反映 | 未着手 |
+| watcher | クラスタの監視と DB への反映 | 削除完了の確認を実装 |
 | backend | 未定 | 未着手 |
 
 ## ディレクトリ
@@ -13,6 +13,8 @@
 ```
 CLAUDE.md
 compose.yaml / Taskfile.yml / README.md
+shared/model/         サービスで共有するモデル
+shared/kube/          サービスで共有する Kubernetes への接続
 compose.k3s.yaml      検証用クラスタ
 dev-docs/             開発者向けドキュメント
 runner/
@@ -25,9 +27,11 @@ runner/
     config/           環境変数の読み込み
     controller/       HTTP の入出力
     service/          業務ロジック
-    model/            データ構造とエラー
     repository/       PostgreSQL へのアクセス
     cluster/          Kubernetes の操作
+watcher/
+  Dockerfile
+  src/                main.go / repository / cluster / service
 ```
 
 ## 層の依存
@@ -38,8 +42,9 @@ runner/
 
 ## Kubernetes への接続認証
 
+- 接続の処理は `shared/kube` にあり、各サービスの `cluster` が埋め込んで使う。
 - kubeconfig があればそれを、無ければ Pod の ServiceAccount を使う。
-- 起動時に Deployment の一覧取得で認証と権限を確認し、失敗したら終了する。
+- runner は起動時に Deployment の一覧取得で認証と権限を確認し、失敗したら終了する。
 
 ## ID とラベル
 
@@ -54,7 +59,7 @@ runner/
 
 ## DB マイグレーション
 
-- テーブル定義は `src/model` の struct(gorm タグ)に書く。
+- テーブル定義は `shared/model` の struct(gorm タグ)に書く。
 - `runner/migration` はそれを `AutoMigrate` する別モジュールで、runner の起動前に実行する。
 
 ## runner の起動処理(POST /api/v1/deployments)
@@ -84,7 +89,13 @@ runner(DELETE /api/v1/deployments/{id}):
 3. クラスタに削除を指示する(Foreground。既に無い場合や ID ラベルが違う場合は何もしない)
 4. 成功したらコミット、失敗したらロールバックする
 
-`deleting` の行はまだ消えない。watcher で次を作る予定。
+watcher(3 秒ごと):
 
-- 対応する Deployment と Pod が無くなっていることを確認して、行を削除する
-- runner と同じクラスタ・namespace を見る(違う場所を見ると削除済みと誤認する)
+1. `deleting` の行を取得する
+2. 対応する Deployment が無くなっていれば、行を削除する
+3. 残っている場合や確認できない場合は、行を残して次の回でやり直す
+
+- watcher は全 namespace が対象で、各行の `namespace` を確認する。
+- watcher は runner と同じクラスタを見ること。違うクラスタを見ると削除済みと誤認する。
+- テーブル定義、status、ラベル名は `shared/model` を runner と共有する。
+- Pod は直接確認しない。Foreground 削除では、Pod が消えるまで Deployment が残る。

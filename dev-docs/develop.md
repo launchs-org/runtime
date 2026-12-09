@@ -12,7 +12,7 @@
 ## 1. 単体テスト
 
 ```sh
-task runner:test
+task test
 ```
 
 ## 2. 検証環境を起動する
@@ -21,7 +21,7 @@ task runner:test
 task k3s:up
 ```
 
-手元の Docker に k3s、PostgreSQL、runner が立つ。実クラスタには触れない。
+手元の Docker に k3s、PostgreSQL、runner、watcher が立つ。実クラスタには触れない。
 runner は `http://127.0.0.1:18080` で待ち受ける。
 
 ## 3. API を叩く
@@ -41,7 +41,7 @@ runner は `http://127.0.0.1:18080` で待ち受ける。
 | `replicas` の指定が無い | 400 |
 | 存在しない ID | 404 |
 | 削除 | 202(`status` が `deleting`) |
-| もう一度削除 | 202 |
+| もう一度削除 | 202。消え終わった後なら 404 |
 
 もう一度起動するときは、ファイル上部の `@deploymentName = web` を別の名前に変える。
 
@@ -82,7 +82,7 @@ curl で削除する場合:
 curl -i -X DELETE http://127.0.0.1:18080/api/v1/deployments/<ID>
 ```
 
-Deployment と Pod は消えるが、DB の行は `deleting` のまま残る。
+削除し終わると watcher のログ(`task k3s:logs`)に「削除が完了しました」と出て、DB の行が消える。
 
 ## 5. DB を確認する
 

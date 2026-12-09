@@ -8,6 +8,8 @@
 - 言語は Go、DB は PostgreSQL、実行環境は Docker。
 - 層は controller / service / model / repository に分ける。
 - オブジェクト指向で書く。値の検証などのルールは `model` のコンストラクタとメソッドに持たせ、`service` は手順の組み立てに集中する。
+- 複数のサービスで使うモデルは `shared/model`、Kubernetes への接続は `shared/kube` に置き、サービスごとに写さない。
+- ファイルは操作ごとに分ける(`create.go` / `scale.go` / `delete.go` など)。
 - `repository` は DB だけを扱う。Kubernetes の操作は `cluster` に置く。
 - DB の操作は GORM を使う。
 

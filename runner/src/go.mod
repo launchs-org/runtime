@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/google/uuid v1.6.0
+	github.com/launchs-org/shared v0.0.0
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
 	k8s.io/api v0.37.3
@@ -63,3 +64,5 @@ require (
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
+
+replace github.com/launchs-org/shared => ../../shared

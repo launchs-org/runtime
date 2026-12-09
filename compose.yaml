@@ -22,7 +22,10 @@ services:
 
   # テーブルを作成・更新して終了する(runner より先に1回だけ実行する)
   migrate:
-    build: ./runner
+    build:
+      # shared/ も使うので、リポジトリ直下を基準にビルドする
+      context: .
+      dockerfile: runner/Dockerfile
     entrypoint: ["/migrate"]
     depends_on:
       postgres:
@@ -32,7 +35,10 @@ services:
 
   # コンテナを起動する API サーバー
   runner:
-    build: ./runner
+    build:
+      # shared/ も使うので、リポジトリ直下を基準にビルドする
+      context: .
+      dockerfile: runner/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy
@@ -53,6 +59,26 @@ services:
     ports:
       # 認証が無いので、ホストからのみアクセスできるようにする
       - "127.0.0.1:${RUNNER_PORT:-8080}:8080"
+
+  # 削除し終わったデプロイの行を DB から消す
+  watcher:
+    build:
+      context: .
+      dockerfile: watcher/Dockerfile
+    # 監視が止まったままにならないように、落ちたら再起動する
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://runner:runner@postgres:5432/runner?sslmode=disable
+      KUBECONFIG: /kube/config
+      # runner と違うクラスタを見ると「削除済み」と誤認するので、同じ値にする
+      KUBE_CONTEXT: ${KUBE_CONTEXT:-}
+    volumes:
+      - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/kube/config:ro
 
 # DB のデータはコンテナを消しても残る
 volumes:

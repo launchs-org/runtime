@@ -37,3 +37,13 @@ services:
       - ./.k3s/kubeconfig:/kube/config:ro
     ports: !override
       - "127.0.0.1:18080:8080"
+
+  # runner と必ず同じ検証用クラスタを見る
+  watcher:
+    depends_on:
+      k3s:
+        condition: service_healthy
+    environment:
+      KUBE_CONTEXT: ""
+    volumes:
+      - ./.k3s/kubeconfig:/kube/config:ro

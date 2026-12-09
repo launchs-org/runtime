@@ -1,6 +1,6 @@
 // runner の DB マイグレーション。
 //
-// src/model の定義に合わせて、テーブル・カラム・インデックスを作成する。
+// shared/model の定義に合わせて、テーブル・カラム・インデックスを作成する。
 // 何度実行しても問題ない。列の削除や名前変更は行わない。
 package main
 
@@ -11,7 +11,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/shared/model"
 )
 
 // main はマイグレーションを実行し、失敗した場合は終了コード 1 で終わる。

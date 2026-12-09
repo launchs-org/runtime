@@ -14,12 +14,13 @@
 
 - 2026-12-08: クラスタの更新はパッチではなく、manifest を作り直して置き換える。DB の内容を正とする。
 
-- 2026-12-09: 削除は status を `deleting` にする。消え終わったことを確認して行を消すのは watcher の担当で、別ブランチで作る(履歴は残さない)。
+- 2026-12-09: 削除は status を `deleting` にする。消え終わったことを watcher が確認して行を消す(履歴は残さない)。
+
+- 2026-12-09: watcher は全 namespace を対象にする。クラスタ内で動かすときは、Deployment の get を ClusterRole で許可する。
 
 ## まだ無いもの
 
 - 一覧と詳細の取得
-- watcher(`deleting` の行の後片付け)。試作は git stash の「watcher 込みの削除実装」にある
 - Pod の起動状態の確認
 - API の認証
 - クラスタ内で動かすための manifest(ServiceAccount / RBAC)

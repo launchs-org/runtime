@@ -1,6 +1,6 @@
 # launchs
 
-Kubernetes 上でコンテナを簡単に実行するシステムです。今あるのは、コンテナを操作する API サーバー `runner` です。
+Kubernetes 上でコンテナを簡単に実行するシステムです。コンテナを操作する API サーバー `runner` と、削除の完了を監視する `watcher` があります。
 
 ## 必要なもの
 
@@ -61,7 +61,7 @@ curl -X PATCH http://localhost:8080/api/v1/deployments/<ID> \
 curl -X DELETE http://localhost:8080/api/v1/deployments/<ID>
 ```
 
-クラスタから削除され、DB の状態は `deleting` になります。行は残るので、同じ名前はまだ使えません。
+状態が `deleting` になり、クラスタから消え終わると `watcher` が DB の行を消します。
 
 API の仕様は [openapi.yaml](runner/docs/openapi.yaml) にあります。
 
@@ -81,6 +81,7 @@ API の仕様は [openapi.yaml](runner/docs/openapi.yaml) にあります。
 
 ```
 compose.yaml / Taskfile.yml
+shared/model/         サービスで共有するモデル
 compose.k3s.yaml      検証用クラスタ
 dev-docs/             決まり事・設計・メモ・開発手順
 runner/
@@ -93,9 +94,11 @@ runner/
     config/           設定
     controller/       HTTP の入出力
     service/          業務ロジック
-    model/            データ構造
     repository/       PostgreSQL へのアクセス
     cluster/          Kubernetes の操作
+watcher/
+  Dockerfile
+  src/                削除の完了を監視する
 ```
 
 ## 注意
