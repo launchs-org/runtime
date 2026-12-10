@@ -34,6 +34,21 @@ paths:
                 $ref: "#/components/schemas/Error"
 
   /api/v1/deployments:
+    get:
+      summary: デプロイの一覧を取得する
+      description: |
+        runner の namespace のデプロイを、作成が古い順に返します。削除中(deleting)のものも含みます。
+        返すのは DB の内容で、Pod の起動状態は含みません。
+      operationId: listDeployments
+      responses:
+        "200":
+          description: 取得成功(0 件なら items は空の配列)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentList"
+        "500":
+          $ref: "#/components/responses/Error"
     post:
       summary: コンテナを起動する
       description: 指定したイメージを指定したレプリカ数で起動する Kubernetes Deployment を作成します。
@@ -61,6 +76,30 @@ paths:
           $ref: "#/components/responses/Error"
 
   /api/v1/deployments/{id}:
+    get:
+      summary: デプロイの詳細を取得する
+      description: 返すのは DB の内容で、Pod の起動状態は含みません。
+      operationId: getDeployment
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 取得成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deployment"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
     patch:
       summary: レプリカ数を変更する
       description: 同じ ID への同時のリクエストは順番に処理されます。
@@ -191,6 +230,16 @@ components:
         createdAt:
           type: string
           format: date-time
+
+    DeploymentList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: デプロイの一覧(作成が古い順)
+          items:
+            $ref: "#/components/schemas/Deployment"
 
     Error:
       type: object

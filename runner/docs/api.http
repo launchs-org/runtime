@@ -58,6 +58,19 @@ Content-Type: text/plain
 
 hello
 
+### 一覧を取得する(200)
+GET {{baseUrl}}/api/v1/deployments
+
+### 詳細を取得する(200)
+# 先に「コンテナを起動する」を送っておくこと
+GET {{baseUrl}}/api/v1/deployments/{{create.response.body.id}}
+
+### 詳細: 存在しない ID(404)
+GET {{baseUrl}}/api/v1/deployments/00000000-0000-0000-0000-000000000000
+
+### 詳細: ID が UUID ではない(400)
+GET {{baseUrl}}/api/v1/deployments/not-a-uuid
+
 ### レプリカ数を変更する(200)
 # 先に「コンテナを起動する」を送っておくこと
 PATCH {{baseUrl}}/api/v1/deployments/{{create.response.body.id}}
