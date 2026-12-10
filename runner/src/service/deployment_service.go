@@ -1,7 +1,7 @@
 // Package service は runner の業務ロジックを担当する。
 // HTTP や SQL のことは知らず、interface を通して保存先とクラスタを操作する。
 //
-// 操作ごとにファイルを分けている(create.go / scale.go / delete.go)。
+// 操作ごとにファイルを分けている(create.go / list.go / get.go / scale.go / delete.go)。
 package service
 
 import (
@@ -17,6 +17,10 @@ import (
 type DeploymentStore interface {
 	// CreateInTransaction は登録と apply をまとめて行い、apply が失敗したら登録を取り消す。
 	CreateInTransaction(ctx context.Context, deployment *model.Deployment, apply func() error) error
+	// List は namespace のデプロイを作成が古い順に返す。
+	List(ctx context.Context, namespace string) ([]model.Deployment, error)
+	// Find は ID と namespace が一致するデプロイを返す。無ければ model.ErrNotFound を返す。
+	Find(ctx context.Context, id uuid.UUID, namespace string) (model.Deployment, error)
 	// UpdateInTransaction は行ロックをかけて change で値を変更し、apply まで成功したら確定する。
 	UpdateInTransaction(
 		ctx context.Context,
@@ -34,7 +38,7 @@ type Cluster interface {
 	DeleteDeployment(ctx context.Context, deployment *model.Deployment) error
 }
 
-// DeploymentService はコンテナの起動、スケーリング、削除を行う。
+// DeploymentService はコンテナの起動、一覧と詳細の取得、スケーリング、削除を行う。
 type DeploymentService struct {
 	store       DeploymentStore // デプロイ情報の保存先
 	cluster     Cluster         // コンテナの実行先

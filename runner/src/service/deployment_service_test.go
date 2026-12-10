@@ -14,6 +14,7 @@ import (
 type fakeStore struct {
 	committed bool             // 登録や変更が確定したか
 	existing  model.Deployment // 保存済みの Deployment
+	namespace string           // 取得時に指定された namespace
 }
 
 // CreateInTransaction は apply が成功した場合だけ確定したことにする。
@@ -23,6 +24,21 @@ func (store *fakeStore) CreateInTransaction(_ context.Context, _ *model.Deployme
 	}
 	store.committed = true
 	return nil
+}
+
+// List は保存済みの Deployment を 1 件返す。
+func (store *fakeStore) List(_ context.Context, namespace string) ([]model.Deployment, error) {
+	store.namespace = namespace
+	return []model.Deployment{store.existing}, nil
+}
+
+// Find は ID が一致すれば保存済みの Deployment を返し、違えば model.ErrNotFound を返す。
+func (store *fakeStore) Find(_ context.Context, id uuid.UUID, namespace string) (model.Deployment, error) {
+	store.namespace = namespace
+	if id != store.existing.ID {
+		return model.Deployment{}, model.ErrNotFound
+	}
+	return store.existing, nil
 }
 
 // UpdateInTransaction は change と apply が成功した場合だけ確定したことにする。
