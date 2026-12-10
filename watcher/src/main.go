@@ -1,7 +1,8 @@
 // watcher のエントリーポイント。
 //
-// runner が deleting にしたデプロイを監視し、
-// クラスタから消え終わったら DB の行を削除する。
+// 一定の間隔でクラスタを確認して、DB に反映する。
+//   - runner が deleting にしたデプロイが消え終わったら、行を削除する
+//   - 削除中でないデプロイの Pod の起動状態を記録する
 package main
 
 import (
@@ -51,7 +52,19 @@ func run() error {
 	// runner と違うクラスタを見ると「削除済み」と誤認するので、接続先を確認できるように出力する
 	slog.Info("watcher を起動しました", "host", clusterClient.Host())
 
+	// Deployment と Pod のキャッシュを読み込む。読み込む前に確認すると、全部「無い」と誤認してしまう
+	slog.Info("クラスタのキャッシュを読み込んでいます")
+	if err := clusterClient.Start(ctx); err != nil {
+		// 停止シグナルで待つのをやめた場合は、正常な終了とする
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
+	slog.Info("クラスタのキャッシュを読み込みました")
+
 	deletionService := service.NewDeletionService(deploymentRepository, clusterClient)
+	podStatusService := service.NewPodStatusService(deploymentRepository, clusterClient)
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -59,6 +72,9 @@ func run() error {
 		// 失敗してもログに残して、次の回でやり直す
 		if err := deletionService.CompleteDeletions(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("削除の確認に失敗しました", "error", err)
+		}
+		if err := podStatusService.Refresh(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("Pod の起動状態の確認に失敗しました", "error", err)
 		}
 
 		// 停止シグナルが来るか、次の監視の時間になるまで待つ

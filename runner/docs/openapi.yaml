@@ -202,7 +202,7 @@ components:
 
     Deployment:
       type: object
-      required: [id, name, namespace, image, replicas, status, createdAt]
+      required: [id, name, namespace, image, replicas, status, pods, createdAt]
       properties:
         id:
           type: string
@@ -227,9 +227,40 @@ components:
           description: created は Kubernetes に作成済み、deleting は削除中
           enum: [created, deleting]
           example: created
+        pods:
+          $ref: "#/components/schemas/PodStatus"
         createdAt:
           type: string
           format: date-time
+
+    PodStatus:
+      type: object
+      description: |
+        Pod の起動状態。watcher が起動時に全件を、その後は変わったときに記録します。数秒遅れることがあります。
+        削除中(deleting)になった後は更新されません。
+      required: [ready, state]
+      properties:
+        ready:
+          type: integer
+          format: int32
+          description: 準備できた Pod の数(指定したレプリカ数は replicas)
+          example: 2
+        state:
+          type: string
+          description: |
+            unknown: まだ確認していない / starting: 起動中 / running: 指定数が準備できた /
+            stopping: 0 にしたが Pod が残っている / stopped: 0 にして Pod が無くなった /
+            failed: 起動に失敗している Pod がある / missing: クラスタに Deployment が無い
+          enum: [unknown, starting, running, stopping, stopped, failed, missing]
+          example: running
+        reason:
+          type: string
+          description: failed や missing の理由
+          example: ImagePullBackOff
+        checkedAt:
+          type: string
+          format: date-time
+          description: watcher が記録した日時(状態が変わったときと、watcher の起動時に更新。未確認なら無し)
 
     DeploymentList:
       type: object
