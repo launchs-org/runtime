@@ -1,6 +1,6 @@
 # launchs
 
-Kubernetes 上でコンテナを簡単に実行するシステムです。コンテナを操作する API サーバー `runner` と、削除の完了を監視する `watcher` があります。
+Kubernetes 上でコンテナを簡単に実行するシステムです。コンテナを操作する API サーバー `runner` と、クラスタを監視して DB に反映する `watcher`(Pod の起動状態の記録と、削除の完了の確認)があります。
 
 ## 必要なもの
 
@@ -9,7 +9,7 @@ Docker / Go(ホストで直接実行・テストする場合) / [Task](https://t
 ## 起動
 
 ```sh
-task up            # PostgreSQL と runner を Docker で起動
+task up            # PostgreSQL と runner と watcher を Docker で起動
 task runner:run    # runner だけホストで直接実行(task up と同時には使えません)
 task down          # 停止
 ```
@@ -24,7 +24,7 @@ task down          # 停止
 手元の Docker に使い捨ての k3s を立てます。実クラスタには触れません。
 
 ```sh
-task k3s:up                        # k3s / PostgreSQL / runner を起動(http://127.0.0.1:18080)
+task k3s:up                        # k3s / PostgreSQL / runner / watcher を起動(http://127.0.0.1:18080)
 task k3s:kubectl -- get pods       # 起動した Pod を確認
 task k3s:down                      # まるごと削除
 ```
@@ -55,6 +55,24 @@ curl -X PATCH http://localhost:8080/api/v1/deployments/<ID> \
 
 `0` にすると停止します。
 
+一覧と詳細:
+
+```sh
+curl http://localhost:8080/api/v1/deployments
+curl http://localhost:8080/api/v1/deployments/<ID>
+```
+
+レスポンスの `pods` に Pod の起動状態が入ります。`watcher` が記録するので、数秒遅れることがあります。
+
+| `pods.state` | 意味 |
+|---|---|
+| `unknown` | まだ確認していない(作成直後) |
+| `starting` | 起動中 |
+| `running` | 指定した数の Pod が準備できた |
+| `stopping` / `stopped` | 0 にして、Pod が残っている / 無くなった |
+| `failed` | 起動に失敗している(理由は `pods.reason`。例: `ImagePullBackOff`、`CrashLoopBackOff`、`Unschedulable`) |
+| `missing` | クラスタに Deployment が無い |
+
 削除:
 
 ```sh
@@ -74,7 +92,7 @@ API の仕様は [openapi.yaml](runner/docs/openapi.yaml) にあります。
 | `KUBECONFIG_PATH` | `~/.kube/config` | `task up` でコンテナに渡す kubeconfig |
 | `KUBECONFIG` | `~/.kube/config` | `task runner:run` で使う kubeconfig |
 | `KUBE_CONTEXT` | current-context | 使用するコンテキスト |
-| `K8S_NAMESPACE` | `default` | コンテナを起動する namespace(事前に作成が必要) |
+| `K8S_NAMESPACE` | `default` | runner がコンテナを起動する namespace(事前に作成が必要)。watcher は全 namespace を見る |
 | `MAX_REPLICAS` | `100` | レプリカ数の上限 |
 
 ## 構成
@@ -82,6 +100,7 @@ API の仕様は [openapi.yaml](runner/docs/openapi.yaml) にあります。
 ```
 compose.yaml / Taskfile.yml
 shared/model/         サービスで共有するモデル
+shared/kube/          サービスで共有する Kubernetes への接続
 compose.k3s.yaml      検証用クラスタ
 dev-docs/             決まり事・設計・メモ・開発手順
 runner/
@@ -98,9 +117,11 @@ runner/
     cluster/          Kubernetes の操作
 watcher/
   Dockerfile
-  src/                削除の完了を監視する
+  src/                Pod の起動状態の記録と、削除の完了の確認
 ```
 
 ## 注意
 
 API に認証はありません。外部に公開する前に追加してください。
+
+watcher は全 namespace の Deployment と Pod を読みます(informer で変更を受け取る)。クラスタ内で動かす場合は、Deployment と Pod の get / list / watch を ClusterRole で許可してください。

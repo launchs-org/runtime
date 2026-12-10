@@ -4,10 +4,13 @@ package kube
 
 import (
 	"context"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	appsclient "k8s.io/client-go/kubernetes/typed/apps/v1"
+	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/tools/clientcmd"
 )
 
@@ -38,6 +41,12 @@ func NewClient(kubeContext string) (*Client, error) {
 	return &Client{clientset: clientset, host: restConfig.Host}, nil
 }
 
+// NewClientFromClientset は作成済みの API クライアントから Client を作る。
+// テストで偽のクラスタ(k8s.io/client-go/kubernetes/fake)を渡すために使う。
+func NewClientFromClientset(clientset kubernetes.Interface, host string) *Client {
+	return &Client{clientset: clientset, host: host}
+}
+
 // Host は接続先の API サーバーを返す。
 func (client *Client) Host() string {
 	return client.host
@@ -46,6 +55,25 @@ func (client *Client) Host() string {
 // Deployments は指定した namespace の Deployment を操作する窓口を返す。
 func (client *Client) Deployments(namespace string) appsclient.DeploymentInterface {
 	return client.clientset.AppsV1().Deployments(namespace)
+}
+
+// Pods は指定した namespace の Pod を操作する窓口を返す。
+func (client *Client) Pods(namespace string) coreclient.PodInterface {
+	return client.clientset.CoreV1().Pods(namespace)
+}
+
+// NewInformerFactory は、全 namespace のリソースをキャッシュする informer の作成元を返す。
+// labelSelector に一致するものだけを受け取るので、関係のないリソースでメモリを使わない。
+// informer は変更の通知を受け取ってキャッシュを更新するので、読むたびに API を呼ばなくてよい。
+func (client *Client) NewInformerFactory(labelSelector string) informers.SharedInformerFactory {
+	return informers.NewSharedInformerFactoryWithOptions(
+		client.clientset,
+		// 定期的な全件の再通知は使わない(キャッシュは通知だけで最新に保たれる)
+		time.Duration(0),
+		informers.WithTweakListOptions(func(options *metav1.ListOptions) {
+			options.LabelSelector = labelSelector
+		}),
+	)
 }
 
 // CheckAccess は認証が通り、指定した namespace の Deployment を参照できるかを確認する。

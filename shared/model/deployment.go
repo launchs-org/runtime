@@ -57,6 +57,7 @@ type Deployment struct {
 	Image     string    `json:"image" gorm:"not null"`                                                           // 起動するコンテナイメージ
 	Replicas  int32     `json:"replicas" gorm:"not null"`                                                        // 起動する Pod の数
 	Status    string    `json:"status" gorm:"not null"`                                                          // StatusCreated か StatusDeleting
+	Pods      PodStatus `json:"pods" gorm:"embedded;embeddedPrefix:pod_"`                                        // Pod の起動状態(watcher が更新する)
 	CreatedAt time.Time `json:"createdAt" gorm:"not null"`                                                       // 受付日時(GORM が自動で設定する)
 }
 
@@ -77,6 +78,8 @@ func NewDeployment(name, namespace, image string, replicas, maxReplicas int32) (
 		Image:     image,
 		Replicas:  replicas,
 		Status:    StatusCreated,
+		// 起動の指示を出しただけなので、Pod の状態はまだ分からない
+		Pods: PodStatus{State: PodStateUnknown},
 	}
 	if err := deployment.validate(maxReplicas); err != nil {
 		return nil, err

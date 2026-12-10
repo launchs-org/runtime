@@ -13,7 +13,7 @@ Kubernetes 上でコンテナを簡単に実行するシステム。
 ## よく使うコマンド
 
 ```sh
-task up            # PostgreSQL と runner を Docker で起動
+task up            # PostgreSQL と runner と watcher を Docker で起動
 task down          # 停止
 task runner:run    # runner をホストで直接実行
 task test          # すべての go vet と go test

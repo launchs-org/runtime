@@ -52,6 +52,23 @@ Content-Type: application/json
   "replicas": 101
 }
 
+### 存在しないイメージ(201。数秒後に詳細の pods.state が failed になる)
+# @name badImage
+POST {{baseUrl}}/api/v1/deployments
+Content-Type: application/json
+
+{
+  "name": "bad-image",
+  "image": "launchs-org/does-not-exist:latest",
+  "replicas": 1
+}
+
+### 存在しないイメージの詳細(pods.reason が ErrImagePull か ImagePullBackOff)
+GET {{baseUrl}}/api/v1/deployments/{{badImage.response.body.id}}
+
+### 存在しないイメージを削除する(202)
+DELETE {{baseUrl}}/api/v1/deployments/{{badImage.response.body.id}}
+
 ### Content-Type が JSON ではない(415)
 POST {{baseUrl}}/api/v1/deployments
 Content-Type: text/plain
@@ -63,6 +80,7 @@ GET {{baseUrl}}/api/v1/deployments
 
 ### 詳細を取得する(200)
 # 先に「コンテナを起動する」を送っておくこと
+# pods.state は数秒後に unknown -> starting -> running と変わる
 GET {{baseUrl}}/api/v1/deployments/{{create.response.body.id}}
 
 ### 詳細: 存在しない ID(404)
