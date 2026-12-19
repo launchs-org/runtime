@@ -163,7 +163,7 @@ paths:
           $ref: "#/components/responses/Error"
     patch:
       tags: [tenants]
-      summary: Tenant の上限やログの保存期間を変える
+      summary: Tenant の name や上限を変える
       description: |
         送った項目だけを変える。`quota` は中の項目ごとに変えられる。
         上限を今使っている量より下げても、動いているものは止めない。新しく作るものや増やすものが断られる。
@@ -199,7 +199,7 @@ paths:
       description: |
         中の Workload、Volume、Route もすべて消す(namespace ごと消す)。Volume のデータも消え、取り返しはつかない。
         個別に削除するときの 409 のルール(Route が向いている Workload、マウント中の Volume)は適用しない。
-        ログもすぐ消す。
+        ログも 1 時間以内に消す。
       operationId: deleteTenant
       responses:
         "202":
@@ -587,7 +587,7 @@ paths:
       tags: [logs]
       summary: Workload のログを取得する
       description: |
-        コンテナの標準出力と標準エラー。保存期間(Tenant の `log_retention_days`)を過ぎたものは無い。
+        コンテナの標準出力と標準エラー。保存期間(実行基盤の全体で1つ。既定 7 日)を過ぎたものは無い。
 
         - `follow=false`(既定): JSON で返す。`since` を省くと、新しい方から `limit` 件を古い順に並べて返す。
         - `follow=true`: Server-Sent Events(`text/event-stream`)で、新しいログを流し続ける。
@@ -1100,10 +1100,6 @@ components:
           example: org-1234
         quota:
           $ref: "#/components/schemas/Quota"
-        log_retention_days:
-          type: integer
-          minimum: 1
-          default: 7
 
     UpdateTenantRequest:
       type: object
@@ -1116,13 +1112,10 @@ components:
           maxLength: 255
         quota:
           $ref: "#/components/schemas/Quota"
-        log_retention_days:
-          type: integer
-          minimum: 1
 
     Tenant:
       type: object
-      required: [id, name, status, reason, quota, log_retention_days, created_at]
+      required: [id, name, status, reason, quota, created_at]
       properties:
         id:
           type: string
@@ -1136,8 +1129,6 @@ components:
           nullable: true
         quota:
           $ref: "#/components/schemas/Quota"
-        log_retention_days:
-          type: integer
         created_at:
           type: string
           format: date-time

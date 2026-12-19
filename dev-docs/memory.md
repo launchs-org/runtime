@@ -62,6 +62,8 @@
 - 2026-12-19: 作り方の移行は、置き換えがすべて終わってから runner などを起動する。失敗した Workload は degraded にして次へ進む。
 - 2026-12-19: API は作成と一覧だけ Tenant の下で、他は ID で指す。巻き戻しは専用の API。同時の更新は後から書いた方が勝つ。数は単位つきの整数。追尾するログは SSE。新しい API は runner/docs/openapi.yaml に書く。
 - 2026-12-19: 消した Volume を使う版への巻き戻しは常に 409。PaaS が同じ name の Volume を先に作る。Tenant の name は表示用で重複してよい。
+- 2026-12-19: ログの保存期間は全体で1つにする(Tenant ごとに変える決定をやめた)。ログは Fluent Bit から新しいサービス logger が受け取って DB に書く。
+- 2026-12-19: DB の設計は dev-docs/database.md。削除の受け付け(delete_requested_at、runner)と状態(status、watcher)を別の列にする。Workload の鍵は reconciler が作り、watcher が使えなくする。
 
 ## まだ無いもの
 

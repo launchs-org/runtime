@@ -70,7 +70,6 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | 項目 | 内容 |
 |---|---|
 | `id` / `name` | namespace 名は ID から作る。name は表示用で、重複してよい(作成を送り直すと Tenant が2つできるので、PaaS が気を付ける) |
-| `log_retention_days` | ログの保存期間。既定 7 日 |
 | `status` / `reason` | `creating` / `ready` / `deleting` と、その理由 |
 | `quota` | 使える上限(CPU、メモリ、一時的なディスク、Volume の合計容量、Workload の数)。作成時と後からの変更で PaaS が指定する。省略したら環境変数の既定値を使う |
 
@@ -262,12 +261,15 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 
 - ログの収集、保存、古いものの削除(ローテーション)、取得の API は実行基盤が受け持つ。PaaS は API を呼ぶだけでログを見られる。
 - 終わって Pod を消した `job` のログも、保存期間の間は見られるようにする。
-- 削除した Workload のログも、保存期間が過ぎるまで残す。止めた(削除した)job のログを後で調べられるようにするため。削除した Workload のログは `GET /tenants/{id}/logs?workload_id=...` で取得する。Tenant を削除したときは、ログもすぐ消す。
+- 削除した Workload のログも、保存期間が過ぎるまで残す。止めた(削除した)job のログを後で調べられるようにするため。削除した Workload のログは `GET /tenants/{id}/logs?workload_id=...` で取得する。Tenant を削除したときは、ログも 1 時間以内に消す(logger が消す)。
 - 集めるのは、コンテナの標準出力と標準エラーだけ。ファイルにログを書くアプリは、標準出力に出すように設定してもらう。
-- 保存先は PostgreSQL で、実行基盤の「あるべき状態」を持つ DB と同じものを使う。各ノードで動く収集役(Fluent Bit など)が集めて、まとめて書き込む。
+- 保存先は PostgreSQL で、実行基盤の「あるべき状態」を持つ DB と同じものを使う。各ノードで動く Fluent Bit が集めて HTTP で logger(ログを受け取るサービス)に送り、logger が Tenant、Workload、Instance ごとの列に分けてまとめて書き込む。
+  - Fluent Bit から直接 DB に書かないのは、Fluent Bit が決まった形(tag、時刻、JSON)のテーブルにしか書けないことと、受け取り方(長すぎる行を切る、後で量の上限を足すなど)を Go で制御したいため。Fluent Bit に DB の接続先を渡さずにも済む。
+  - logger は Kubernetes の権限を持たない。どのログがどの Workload のものかは、Fluent Bit が付ける Pod のラベル(`launchs.org/tenant-id` など)で分ける。
+  - logger は、ログの古いパーティションの削除と、消した Tenant のログの削除も行う。テーブルの形は `dev-docs/database.md` にある。
   - 日ごとのパーティションに分けて保存する。古い日の分は行を1つずつ消さずに丸ごと捨てられるので、ローテーションが軽く済む。
   - ログの量が多いと DB が重くなり、他の処理に影響する。Tenant ごとのログの量の上限は今は設けない(2026-12-19 に判断)。多くなったら、上限を設けるか保存先を分けることを考える。
-- 保存期間は既定 7 日で、Tenant ごとに PaaS が指定できる(Tenant の `log_retention_days`)。ノードの上のログファイルは kubelet が切り替える(既定 10MiB × 5 ファイル)。
+- 保存期間は実行基盤の全体で1つ(環境変数、既定 7 日)。Tenant ごとには変えない。日ごとのパーティションを丸ごと捨てるには、どの Tenant のログも同じ日に期限が来る必要があるため。ノードの上のログファイルは kubelet が切り替える(既定 10MiB × 5 ファイル)。
 - 取得は `GET /workloads/{id}/logs`。期間、Instance、件数を指定でき、`follow=true` で新しいログを Server-Sent Events で流し続ける。切れたら `Last-Event-ID` で続きから受け取れる。
 
 ## ポートと公開
@@ -308,7 +310,8 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | reconciler | DB → Kubernetes | 作る、変える、消すよう指示する、DB に無いものを消す | ほぼ書かない(作ったものの記録だけ) | 書き込み |
 | watcher | Kubernetes → DB | `ready_count`、`status`、`reason`、`observed_spec_version` の書き戻し、失敗の判断、job の結果の記録、削除の完了の確認 | 状態の列 | 読むだけ |
 
-- 同じ列を2つのサービスが書かないようにする。競合を起こさないため。
+- ログは別の流れで、logger が Fluent Bit から受け取って `logs` テーブルに書く(書くのは logger だけ)。
+- 同じ列を2つのサービスが書かないようにする。競合を起こさないため。どの列を誰が書くかは `dev-docs/database.md` にある。
 - 順番が要る処理は、DB の状態を経由してつなぐ(例: watcher が job の結果を記録 → reconciler がそれを見て Job を消す)。
 - 分けるのは、watcher を読むだけの権限にできることと、片方が止まってももう片方が動き続けるため。
 - クラスタにあって DB に行が無いもの(runner の印 `app.kubernetes.io/managed-by=runner` が付いたもの)は、Volume も含めて消す。
@@ -342,7 +345,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 利用者のコンテナを隔離するための RuntimeClass(gVisor など)がある。
 - NetworkPolicy が効く CNI を使っている(k3s の標準構成は対応している)。
 - 実行基盤の PostgreSQL のバックアップは、実行基盤の外(運用)で取る。DB が常に正なので、古いバックアップから戻すと、その後に作ったものはクラスタから消える。
-- runner、reconciler、watcher、migrate の権限は、上の表のとおり分けたうえで、使う種類(Namespace、Deployment、Job、Pod、Service、Ingress、PVC、ConfigMap、Secret、NetworkPolicy、ResourceQuota、Event)と操作だけを ClusterRole で許す。migrate は作り方の移行で置き換えを行うので、reconciler と同じ書き込みの権限が要る。watcher は失敗の理由(空きノードが無い、上限超過など)を Event から読む。cluster-admin は使わない。乗っ取られたときの被害を小さくするため。
+- runner、reconciler、watcher、migrate の権限は(logger は Kubernetes の権限を持たない。Fluent Bit は Pod のラベルを読む権限だけ)、上の表のとおり分けたうえで、使う種類(Namespace、Deployment、Job、Pod、Service、Ingress、PVC、ConfigMap、Secret、NetworkPolicy、ResourceQuota、Event)と操作だけを ClusterRole で許す。migrate は作り方の移行で置き換えを行うので、reconciler と同じ書き込みの権限が要る。watcher は失敗の理由(空きノードが無い、上限超過など)を Event から読む。cluster-admin は使わない。乗っ取られたときの被害を小さくするため。
 
 ## 検証用の環境(task k3s:up)
 
@@ -378,7 +381,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - Volume と Route を追加する。
 - watcher を reconciler と watcher に分け、reconciler を新しいサービスとして `compose.yaml` と `Taskfile.yml` に足す。
 - 実行基盤の API に、PaaS の鍵と Workload の鍵による認証を足す。
-- ログの収集(Fluent Bit など)と、PostgreSQL への保存、取得の API を足す。
+- ログの収集(Fluent Bit)と、受け取って PostgreSQL に保存する logger(新しいサービス)、取得の API を足す。logger も `compose.yaml` と `Taskfile.yml` に足す。
 - タグで指定されたイメージを、受け取ったときに digest に固定する処理を足す(レジストリへの問い合わせが要る)。
 - 今の runner は API の中で Kubernetes を直接操作している(命令型)。これを reconcile に変える。
 - DB のマイグレーションを、`AutoMigrate` から番号付きの SQL を順に適用するマイグレーションツールに変える(ツールは実装のときに選ぶ。候補は goose)。今の `deployments` の行は動作確認のものだけなので、新しい形へは変換せずに捨てる。

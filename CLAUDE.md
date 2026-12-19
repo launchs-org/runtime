@@ -7,6 +7,7 @@ Kubernetes 上でコンテナを簡単に実行するシステム。
 @dev-docs/rules.md
 @dev-docs/architecture.md
 @dev-docs/concepts.md
+@dev-docs/database.md
 @dev-docs/memory.md
 
 動作確認の手順は `dev-docs/develop.md` にある。
