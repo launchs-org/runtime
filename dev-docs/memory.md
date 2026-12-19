@@ -60,6 +60,8 @@
 - 2026-12-19: 削除した Workload のログは保存期間まで残す。Tenant ごとのログの量の上限は今は設けない。
 - 2026-12-19: long_running は count 0 でも作れる。Volume の k8s 側の名前は name のまま(Workload と同じ制約)。Ingress の名前は Route の ID から作る。
 - 2026-12-19: 作り方の移行は、置き換えがすべて終わってから runner などを起動する。失敗した Workload は degraded にして次へ進む。
+- 2026-12-19: API は作成と一覧だけ Tenant の下で、他は ID で指す。巻き戻しは専用の API。同時の更新は後から書いた方が勝つ。数は単位つきの整数。追尾するログは SSE。新しい API は runner/docs/openapi.yaml に書く。
+- 2026-12-19: 消した Volume を使う版への巻き戻しは常に 409。PaaS が同じ name の Volume を先に作る。Tenant の name は表示用で重複してよい。
 
 ## まだ無いもの
 

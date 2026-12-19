@@ -69,10 +69,10 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 
 | 項目 | 内容 |
 |---|---|
-| `id` / `name` | namespace 名は ID から作る |
-| `log_retention` | ログの保存期間。既定 7 日 |
+| `id` / `name` | namespace 名は ID から作る。name は表示用で、重複してよい(作成を送り直すと Tenant が2つできるので、PaaS が気を付ける) |
+| `log_retention_days` | ログの保存期間。既定 7 日 |
 | `status` / `reason` | `creating` / `ready` / `deleting` と、その理由 |
-| `quota` | 使える上限(CPU、メモリ、Volume の合計容量、Workload の数)。作成時と後からの変更で PaaS が指定する。省略したら環境変数の既定値を使う |
+| `quota` | 使える上限(CPU、メモリ、一時的なディスク、Volume の合計容量、Workload の数)。作成時と後からの変更で PaaS が指定する。省略したら環境変数の既定値を使う |
 
 - 同じ Tenant の中の通信だけを許可する。他の namespace からの通信は NetworkPolicy で塞ぐ。
 - 例外として、Ingress コントローラーの namespace からの通信は許可する。塞ぐと Route が使えなくなるため。この namespace は環境変数で指定する。
@@ -117,15 +117,15 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | `env` | `[{name, value, secret}]` |
 | `files` | `[{path, content, secret}]`。コンテナにファイルとしてマウントする |
 | `ports` | `[{name, port, protocol}]`。protocol は `http` / `tcp` / `udp` |
-| `resources` | CPU、メモリ、一時的なディスク。既定は CPU 0.25、メモリ 256Mi、一時的なディスク 1Gi。指定できる最大値は環境変数で決める |
-| `stop_grace` | 止めるときに、処理中の仕事を終えるまで待つ秒数。既定 30 秒、最大 300 秒 |
+| `resources` | CPU、メモリ、一時的なディスク(`cpu_millis`、`memory_mib`、`ephemeral_storage_mib`)。既定は CPU 0.25、メモリ 256Mi、一時的なディスク 1Gi。指定できる最大値は環境変数で決める |
+| `stop_grace_seconds` | 止めるときに、処理中の仕事を終えるまで待つ秒数。既定 30 秒、最大 300 秒 |
 | `image_pull_auth` | 非公開レジストリの認証情報 `{username, password}`。秘密の値と同じく読み出せない。実装は後 |
 | `health_check` | `readiness` と `liveness`。Kubernetes(kubelet)が実行し、watcher が結果を読む |
-| `mounts` | `[{volume, path}]` |
+| `mounts` | `[{volume, path, read_only}]`。volume は Volume の name で指す |
 | `api_permissions` | この Workload が実行基盤の API でできること(例: 同じ Tenant の Workload `api` の台数を変える)。「実行基盤の API の認証」の節を参照 |
-| `deploy_timeout` | `long_running` だけ。反映を待つ時間。過ぎても準備ができなければ失敗とする。既定は 5 分 |
+| `deploy_timeout_seconds` | `long_running` だけ。反映を待つ時間。過ぎても準備ができなければ失敗とする。既定は 5 分 |
 | `retries` | `job` だけ。失敗したときにやり直す回数。既定は 3 |
-| `timeout` | `job` だけ。実行時間の上限。超えたら止めて失敗にする。既定は 1 時間 |
+| `timeout_seconds` | `job` だけ。実行時間の上限。超えたら止めて失敗にする。既定は 1 時間 |
 
 以下の版の扱いは `long_running` のもの。`job` は「job」の節を参照。
 
@@ -150,13 +150,13 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - PaaS は `GET /workloads/{id}` で `spec_version`、`observed_spec_version`、`status`、`reason` を見て、反映の完了や失敗を知る。
 - 2つの版が同じで `status` が `running` なら成功。通知(webhook)は後で足す。
 - 失敗は次の3つで判断する。
-  - 時間切れ: `deploy_timeout` の間に、新しい版が `count` 台とも準備できなければ失敗(Kubernetes の `progressDeadlineSeconds`)。
+  - 時間切れ: `deploy_timeout_seconds` の間に、新しい版が `count` 台とも準備できなければ失敗(Kubernetes の `progressDeadlineSeconds`)。
   - 落ち着くまで待つ: readiness が通ってから 10 秒通り続けて、はじめて準備できたとみなす(`minReadySeconds`)。起動直後だけ動いてすぐ落ちるアプリを、成功と誤判定しないため。
   - 待っても直らない理由: 新しい版の Instance に `InvalidImageName`、`CreateContainerConfigError`、`OOMKilled` が出たら、時間切れを待たずに失敗にする。`ImagePullBackOff` のように一時的なこともある理由は、ここに入れない。
 - `reason` には、Pod の理由を判断の前から入れる。PaaS はそれを見て、早めに見切ることもできる。
 - 失敗しても実行基盤は前の版に戻さない。`degraded` と `reason` を報告するだけで、戻すかどうかは PaaS が決める。
   - 通常は、失敗している間も古い版が動き続ける。ただしローリング更新は Kubernetes の既定(maxUnavailable と maxSurge が 25%)なので、`count` が 4 以上だと古い版の一部(最大 25%)は止まったままになる。
-  - 更新中は新しい版が一時的に多く動く(最大 25%)ので、Tenant の上限ぎりぎりだと新しい版を作れず、`deploy_timeout` で `degraded`(理由は上限超過)になる。
+  - 更新中は新しい版が一時的に多く動く(最大 25%)ので、Tenant の上限ぎりぎりだと新しい版を作れず、`deploy_timeout_seconds` で `degraded`(理由は上限超過)になる。
   - 専有の Volume を使う Workload は古い版を先に止めるので、失敗している間は止まったままになる。
 - デプロイが終わった後に Instance が落ちたときは、まず Kubernetes の作り直しを待つ。それでも `ready_count < count` が 1 分続いたら `degraded` にして `reason` を付け、直ったら `running` に戻す。作り直しても直らない例: すぐ落ちる、ノードが止まって専有の Volume が外れない、空いているノードが無い。
 
@@ -176,7 +176,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - Spec の差し替えと巻き戻しは受け付けない(409)。もう一度実行したいときは、Spec を渡して新しい `job` の Workload を作る。
   - name は Tenant の中で一意なので、同じ名前で作り直すときは先に古いものを削除する。
 - 失敗(0 以外で終了)したら、`retries` の回数までやり直す。全部失敗したら `failed`。
-- `timeout` を超えたら止めて `failed` にする。固まったり無限ループになったりした job が、リソースを使い続けないようにするため。
+- `timeout_seconds` を超えたら止めて `failed` にする。固まったり無限ループになったりした job が、リソースを使い続けないようにするため。
 - `InvalidImageName` など、待っても直らない理由が出たときは、やり直さずに `failed` にする(`long_running` と同じ)。
 - 途中で止めたいときは、Workload を削除する(停止 = 削除)。実行中の Job と Pod を止めて消し、DB の行も消す。
 - 終わったら、watcher が結果(成功か失敗か、終了コード、終わった時刻)を DB に記録する。reconciler は、結果が記録済みの job を見つけてから Kubernetes の Job と Pod を消す。Workload と結果は、PaaS が削除するまで残る。
@@ -198,7 +198,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | 項目 | 内容 |
 |---|---|
 | `id` / `name` | name は Tenant の中で一意で、PVC の名前にそのまま使う。Workload の name と同じ制約(DNS の名前、変更不可、削除中と同じ name は 409) |
-| `size` | 容量。増やせるが減らせない |
+| `size_gib` | 容量。増やせるが減らせない |
 | `shared` | false: 専有(ReadWriteOnce)、true: 共有(ReadWriteMany) |
 | `status` / `reason` | `creating` / `ready` / `resizing`(容量を増やしている間) / `deleting` と、その理由 |
 
@@ -208,7 +208,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 専有の Volume は、1つの Workload からしかマウントできない。2つ目の Workload からのマウントは 409 で断る。
 - 専有の Volume をマウントする Workload は、`count` を 1 までにする(2 以上は 409)。更新は Recreate(古いのを止めてから新しいのを起動)にする。2台が同時に同じディスクに書かないようにするため。
 - マウントしている Workload がある Volume の削除は 409 で断る。
-- 巻き戻し先の Spec が、既に消した Volume を指している場合は、既定では 409 で断る。指定があれば、空の Volume を作り直して巻き戻す(データは戻らない)。
+- 巻き戻し先の Spec が、既に消した Volume を指している場合は 409 で断る。PaaS が同じ name の Volume を先に作れば巻き戻せる(データは戻らない)。Spec は Volume を name で指すので、作り直せばそのままつながる。
 - バックアップ(Longhorn のスナップショット)は実行基盤の機能として後で作る。PaaS には持たせない。
 - StatefulSet は使わない。Instance ごとに専用のディスクが要る構成(DB のクラスタなど)は、PaaS の DB アドオンの領域とする。
 
@@ -230,6 +230,16 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - WebSocket も通す。
 - 向け先の Workload が `count: 0` で止まっているときや、動いている Instance が無いときは 503 を返す。
 - 後で足したいもの: メンテナンスページ、アクセスログの収集。
+
+## API の形
+
+詳しくは `runner/docs/openapi.yaml`(設計中。今の runner はまだこの API ではない)。
+
+- 作成と一覧は Tenant の下のパス(`POST /api/v1/tenants/{id}/workloads`)で、それ以外は ID で直接指す(`GET /api/v1/workloads/{id}`)。削除して同じ name で作り直しても、PaaS が持っている ID が別のものを指さないようにするため。
+- 操作ごとに API を分ける。台数は `PATCH /workloads/{id}`、デプロイは `POST /workloads/{id}/specs`、再起動は `POST /workloads/{id}/restart`、巻き戻しは `POST /workloads/{id}/rollback`。権限(`api_permissions`)を操作ごとに分けやすくするため。
+- 同じものを同時に更新したときは、後から書いた方が勝つ。版の指定(ETag と If-Match)による競合の検出はしない。
+- 数は単位を名前に入れた整数で表す(`cpu_millis`、`memory_mib`、`size_gib`、`*_seconds`)。Kubernetes の書き方("250m"、"256Mi")を API に出さないため。
+- エラーは `{error: {code, message, details}}`。`code` は PaaS が判断に使う変わらない文字列。
 
 ## 実行基盤の API の認証
 
@@ -257,8 +267,8 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 保存先は PostgreSQL で、実行基盤の「あるべき状態」を持つ DB と同じものを使う。各ノードで動く収集役(Fluent Bit など)が集めて、まとめて書き込む。
   - 日ごとのパーティションに分けて保存する。古い日の分は行を1つずつ消さずに丸ごと捨てられるので、ローテーションが軽く済む。
   - ログの量が多いと DB が重くなり、他の処理に影響する。Tenant ごとのログの量の上限は今は設けない(2026-12-19 に判断)。多くなったら、上限を設けるか保存先を分けることを考える。
-- 保存期間は既定 7 日で、Tenant ごとに PaaS が指定できる(Tenant の `log_retention`)。ノードの上のログファイルは kubelet が切り替える(既定 10MiB × 5 ファイル)。
-- 取得は `GET /workloads/{id}/logs`。期間、Instance、件数を指定でき、`follow=true` で新しいログを流し続ける。
+- 保存期間は既定 7 日で、Tenant ごとに PaaS が指定できる(Tenant の `log_retention_days`)。ノードの上のログファイルは kubelet が切り替える(既定 10MiB × 5 ファイル)。
+- 取得は `GET /workloads/{id}/logs`。期間、Instance、件数を指定でき、`follow=true` で新しいログを Server-Sent Events で流し続ける。切れたら `Last-Event-ID` で続きから受け取れる。
 
 ## ポートと公開
 
@@ -310,7 +320,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
   - 置き換えたときに再起動するかは Kubernetes に任せる。Pod のひな形が変わったときだけ再起動(ローリング更新)になり、ラベルの追加などでは再起動しない。
   - 一斉に再起動しないよう、一度に置き換える数を絞る。
   - 置き換えがすべて終わる(ローリング更新が終わる)まで待ってから、runner、reconciler、watcher を起動する。Workload が多いと、起動に時間がかかる。
-  - 置き換えた Workload のローリング更新が `deploy_timeout` を過ぎても終わらなければ、その Workload を `degraded`(理由: 作り方の移行に失敗)にして、残りの置き換えを続ける。1つの失敗で実行基盤全体が起動できなくならないようにするため。失敗した Workload は人が対応する。
+  - 置き換えた Workload のローリング更新が `deploy_timeout_seconds` を過ぎても終わらなければ、その Workload を `degraded`(理由: 作り方の移行に失敗)にして、残りの置き換えを続ける。1つの失敗で実行基盤全体が起動できなくならないようにするため。失敗した Workload は人が対応する。
   - watcher はまだ起動していないので、ローリング更新が終わったかは migrate 自身が確かめる。状態の列(`status` など)は普段は watcher だけが書くが、この間は watcher が動いていないので、migrate が書いても競合しない。
   - selector など、Kubernetes が後から変更を拒む項目は最初に決めて変えない。変えるときは、作り直しの手順をその都度用意する。
 - runner、reconciler、watcher は、どれも複数台で動かしてよい。reconciler と watcher は、それぞれ PostgreSQL のロックでリーダーを1台選び、その1台だけが動く。
