@@ -4,17 +4,22 @@ package kube
 
 import (
 	"context"
+	"fmt"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-	appsclient "k8s.io/client-go/kubernetes/typed/apps/v1"
 	"k8s.io/client-go/tools/clientcmd"
 )
+
+// clusterIDNamespace はクラスタを識別する ID を取り出す namespace。
+// kube-system はどのクラスタにも必ずあり、クラスタを作り直さない限り UID が変わらないので、
+// DB とクラスタの組み合わせが正しいかの目印に使う。
+const clusterIDNamespace = "kube-system"
 
 // Client は Kubernetes クライアント。どの namespace を対象にするかは、操作のたびに指定する。
 type Client struct {
 	clientset kubernetes.Interface // Kubernetes API クライアント
-	host      string               // 接続先の API サーバー
+	host      string               // 接続先の API サーバー(ログに出して、どのクラスタを見ているかを確かめるため)
 }
 
 // NewClient は Client を作成する(この時点ではまだクラスタと通信しない)。
@@ -38,20 +43,29 @@ func NewClient(kubeContext string) (*Client, error) {
 	return &Client{clientset: clientset, host: restConfig.Host}, nil
 }
 
+// NewClientFromClientset は作成済みの clientset から Client を作る。
+// テストで client-go の偽物(fake.NewSimpleClientset)を渡すために使う。
+func NewClientFromClientset(clientset kubernetes.Interface, host string) *Client {
+	return &Client{clientset: clientset, host: host}
+}
+
 // Host は接続先の API サーバーを返す。
 func (client *Client) Host() string {
 	return client.host
 }
 
-// Deployments は指定した namespace の Deployment を操作する窓口を返す。
-func (client *Client) Deployments(namespace string) appsclient.DeploymentInterface {
-	return client.clientset.AppsV1().Deployments(namespace)
+// Clientset は Kubernetes API クライアントを返す。
+// 各サービスの cluster パッケージが、種類ごとの操作を組み立てるのに使う。
+func (client *Client) Clientset() kubernetes.Interface {
+	return client.clientset
 }
 
-// CheckAccess は認証が通り、指定した namespace の Deployment を参照できるかを確認する。
-// バージョン取得などは認証なしで成功することがあるので、権限が必要な一覧取得で確かめる。
-func (client *Client) CheckAccess(ctx context.Context, namespace string) error {
-	// 中身は使わないので 1 件だけ取得する
-	_, err := client.Deployments(namespace).List(ctx, metav1.ListOptions{Limit: 1})
-	return err
+// ClusterUID はクラスタを識別する ID(kube-system の namespace の UID)を返す。
+// 認証や権限が正しくなければここで失敗するので、起動時の接続確認も兼ねる。
+func (client *Client) ClusterUID(ctx context.Context) (string, error) {
+	namespace, err := client.clientset.CoreV1().Namespaces().Get(ctx, clusterIDNamespace, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("namespace %s の取得: %w", clusterIDNamespace, err)
+	}
+	return string(namespace.UID), nil
 }

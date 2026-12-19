@@ -1,8 +1,28 @@
-# ローカル開発用の構成(watcher や backend はここにサービスを追加する)
+# ローカル開発用の構成(backend や logger はここにサービスを追加する)
 name: launchs
 
+# 実行基盤のサービスで共通の設定(YAML のアンカーで使い回す)
+x-platform: &platform
+  depends_on:
+    postgres:
+      condition: service_healthy
+    # マイグレーションと、DB とクラスタの組み合わせの確認が成功してから起動する
+    migrate:
+      condition: service_completed_successfully
+  # 止まったままにならないように、落ちたら再起動する
+  restart: unless-stopped
+  volumes:
+    # ホストの kubeconfig を読み取り専用で渡す
+    - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/kube/config:ro
+
+x-platform-environment: &platform-environment
+  DATABASE_URL: postgres://runner:runner@postgres:5432/runner?sslmode=disable
+  KUBECONFIG: /kube/config
+  # runner、reconciler、watcher、migrate は必ず同じクラスタを見る(違うと DB とクラスタの確認で止まる)
+  KUBE_CONTEXT: ${KUBE_CONTEXT:-}
+
 services:
-  # runner のデータを保存する DB
+  # 実行基盤のデータを保存する DB
   postgres:
     image: postgres:17-alpine
     environment:
@@ -13,72 +33,61 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-    # 接続を受け付けられる状態かを確認する(runner はこれが成功してから起動する)
+    # 接続を受け付けられる状態かを確認する(他のサービスはこれが成功してから起動する)
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U runner -d runner"]
       interval: 2s
       timeout: 3s
       retries: 30
 
-  # テーブルを作成・更新して終了する(runner より先に1回だけ実行する)
+  # マイグレーションと、DB とクラスタの組み合わせの記録を行って終了する(他のサービスより先に1回だけ実行する)
   migrate:
     build:
       # shared/ も使うので、リポジトリ直下を基準にビルドする
       context: .
-      dockerfile: runner/Dockerfile
-    entrypoint: ["/migrate"]
+      dockerfile: migrate/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy
-    environment:
-      DATABASE_URL: postgres://runner:runner@postgres:5432/runner?sslmode=disable
+    environment: *platform-environment
+    volumes:
+      - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/kube/config:ro
 
-  # コンテナを起動する API サーバー
+  # 実行基盤の API サーバー(あるべき状態を受け取って DB に書く)
   runner:
+    <<: *platform
     build:
-      # shared/ も使うので、リポジトリ直下を基準にビルドする
       context: .
       dockerfile: runner/Dockerfile
-    depends_on:
-      postgres:
-        condition: service_healthy
-      # マイグレーションが成功してから起動する
-      migrate:
-        condition: service_completed_successfully
     environment:
+      <<: *platform-environment
       # コンテナの外から届くように全インターフェースで待ち受ける
       ADDR: 0.0.0.0:8080
-      DATABASE_URL: postgres://runner:runner@postgres:5432/runner?sslmode=disable
-      KUBECONFIG: /kube/config
-      KUBE_CONTEXT: ${KUBE_CONTEXT:-}
-      K8S_NAMESPACE: ${K8S_NAMESPACE:-default}
-      MAX_REPLICAS: ${MAX_REPLICAS:-100}
-    volumes:
-      # ホストの kubeconfig を読み取り専用で渡す
-      - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/kube/config:ro
+      # PaaS の鍵。ローカル開発用の既定値なので、他の環境では必ず .env などで変える
+      PAAS_API_KEY: ${PAAS_API_KEY:-local-development-paas-api-key-0000}
     ports:
-      # 認証が無いので、ホストからのみアクセスできるようにする
+      # ホストからのみアクセスできるようにする
       - "127.0.0.1:${RUNNER_PORT:-8080}:8080"
 
-  # 削除し終わったデプロイの行を DB から消す
+  # DB のあるべき状態を Kubernetes に反映する(DB → Kubernetes)
+  reconciler:
+    <<: *platform
+    build:
+      context: .
+      dockerfile: reconciler/Dockerfile
+    environment:
+      <<: *platform-environment
+      RECONCILE_INTERVAL: ${RECONCILE_INTERVAL:-3s}
+
+  # Kubernetes の状態を読んで DB に書き戻す(Kubernetes → DB)
   watcher:
+    <<: *platform
     build:
       context: .
       dockerfile: watcher/Dockerfile
-    # 監視が止まったままにならないように、落ちたら再起動する
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
     environment:
-      DATABASE_URL: postgres://runner:runner@postgres:5432/runner?sslmode=disable
-      KUBECONFIG: /kube/config
-      # runner と違うクラスタを見ると「削除済み」と誤認するので、同じ値にする
-      KUBE_CONTEXT: ${KUBE_CONTEXT:-}
-    volumes:
-      - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/kube/config:ro
+      <<: *platform-environment
+      WATCH_INTERVAL: ${WATCH_INTERVAL:-3s}
 
 # DB のデータはコンテナを消しても残る
 volumes:

@@ -1,9 +1,10 @@
 // runner のエントリーポイント。
 //
-// runner は Kubernetes 上でコンテナを起動する API サーバーです。
-// このファイルでは次のことだけを行い、業務ロジックは持ちません。
+// runner は実行基盤の API サーバー。PaaS から「あるべき状態」を受け取って DB に書く。
+// Kubernetes への反映は reconciler が、状態の書き戻しは watcher が行う(dev-docs/concepts.md)。
+// このファイルでは次のことだけを行い、業務ロジックは持たない。
 //   - 設定の読み込み
-//   - PostgreSQL と Kubernetes への接続(認証の確認)
+//   - PostgreSQL と Kubernetes への接続と、DB とクラスタの組み合わせの確認
 //   - repository / cluster -> service -> controller の組み立て
 //   - HTTP サーバーの起動と停止
 package main
@@ -22,8 +23,10 @@ import (
 	"github.com/launchs-org/runner/cluster"
 	"github.com/launchs-org/runner/config"
 	"github.com/launchs-org/runner/controller"
+	"github.com/launchs-org/runner/model"
 	"github.com/launchs-org/runner/repository"
 	"github.com/launchs-org/runner/service"
+	"github.com/launchs-org/shared/database"
 )
 
 // main はプログラムの開始地点。
@@ -39,66 +42,68 @@ func main() {
 // run は起動処理の本体。
 // os.Exit を直接呼ぶと defer が実行されないため、エラーは戻り値で返す。
 func run() error {
-	// 環境変数から設定を読み込む
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("設定の読み込み: %w", err)
+	}
+	paasKey, err := model.NewPaaSKey(cfg.PaaSAPIKey)
+	if err != nil {
+		return err
 	}
 
 	// Ctrl+C(os.Interrupt)や docker stop(SIGTERM)を受け取ったら ctx がキャンセルされる
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// PostgreSQL に接続する(テーブルは事前に runner/migration が作成する)
-	db, err := repository.NewDatabase(cfg.DatabaseURL)
+	// PostgreSQL に接続する(テーブルは事前に migrate が作成する)
+	db, err := database.Open(cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("データベース接続: %w", err)
 	}
-	// 接続を閉じるために、GORM の内側にあるコネクションプールを取り出す
 	sqlDB, err := db.DB()
 	if err != nil {
 		return fmt.Errorf("コネクションプールの取得: %w", err)
 	}
-	// run を抜けるときにコネクションをすべて閉じる
 	defer sqlDB.Close()
 
 	// Kubernetes クライアントを作成する(この時点ではまだクラスタと通信しない)
-	clusterClient, err := cluster.NewClient(cfg.KubeContext, cfg.Namespace)
+	clusterClient, err := cluster.NewClient(cfg.KubeContext)
 	if err != nil {
 		return fmt.Errorf("Kubernetes クライアント作成: %w", err)
 	}
 	// 意図しないクラスタに向いていないか確認できるように接続先を出力する
-	slog.Info("Kubernetes 接続先", "host", clusterClient.Host(), "namespace", cfg.Namespace)
+	slog.Info("Kubernetes 接続先", "host", clusterClient.Host())
 
-	// 認証情報や権限の間違いにすぐ気づけるように、起動時に一度確認する
+	// 認証の間違いと、DB とクラスタの取り違えに、起動時に気づけるようにする
 	checkCtx, cancelCheck := context.WithTimeout(ctx, 10*time.Second)
 	defer cancelCheck()
-	if err := clusterClient.CheckAccess(checkCtx); err != nil {
+	clusterUID, err := clusterClient.ClusterUID(checkCtx)
+	if err != nil {
 		return fmt.Errorf("Kubernetes の認証確認: %w", err)
 	}
-	slog.Info("Kubernetes の認証に成功しました")
+	if err := repository.NewClusterRepository(db).Verify(checkCtx, clusterUID); err != nil {
+		return err
+	}
+	slog.Info("DB とクラスタの組み合わせを確かめました", "cluster_uid", clusterUID)
 
 	// 下の層から順に依存を組み立てる
-	deploymentRepository := repository.NewDeploymentRepository(db) // DB の操作
-	deploymentService := service.NewDeploymentService(             // 業務ロジック
-		deploymentRepository,
-		clusterClient,
-		cfg.Namespace,
-		cfg.MaxReplicas,
+	databaseHealth, err := repository.NewDatabaseHealth(db)
+	if err != nil {
+		return err
+	}
+	authService := service.NewAuthService(paasKey)
+	router := controller.NewRouter(
+		controller.NewHealthController(databaseHealth, clusterClient),
+		authService,
 	)
-	deploymentController := controller.NewDeploymentController(deploymentService) // HTTP の入出力
 
-	// URL とハンドラーの対応表(ルーター)を作る
-	mux := http.NewServeMux()
-	deploymentController.Register(mux)
-	controller.NewHealthController(clusterClient).Register(mux)
-
-	// タイムアウトを設定して、遅いクライアントに接続を占有されないようにする
+	// タイムアウトを設定して、遅いクライアントに接続を占有されないようにする。
+	// ログの追尾(SSE)は書き込みが長く続くので、段階 7 でその API だけ別の上限にする。
 	server := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           mux,
+		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,  // ヘッダーの読み込み上限
-		ReadTimeout:       10 * time.Second, // リクエスト全体の読み込み上限
+		ReadTimeout:       30 * time.Second, // リクエスト全体の読み込み上限(Spec は最大で約 1MiB)
 		WriteTimeout:      30 * time.Second, // レスポンスの書き込み上限
 	}
 

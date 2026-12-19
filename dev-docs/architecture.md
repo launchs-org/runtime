@@ -1,103 +1,77 @@
 # 設計
 
-全体の図は `dev-docs/architecture.drawio`(draw.io で開く)にある。
+目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
+
+全体の図は `dev-docs/architecture.drawio`(draw.io で開く)にある。図は段階 0 より前の形のままで、段階が進んだら描き直す。
 
 ## サービス
 
 | サービス | 役割 | 状態 |
 |---|---|---|
-| runner | コンテナの実行とスケーリングの指示 | 起動、スケーリング、削除を実装 |
-| watcher | クラスタの監視と DB への反映 | 削除完了の確認を実装 |
-| backend | 未定 | 未着手 |
+| migrate | DB のマイグレーションと、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
+| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 0(認証、エラーの形、`/healthz`) |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 0(リーダーの選出、クラスタの確認) |
+| watcher | Kubernetes → DB(状態の書き戻し) | 段階 0(リーダーの選出、クラスタの確認) |
+| logger | ログを受け取って DB に書く | 段階 7 で作る |
+| backend | PaaS | 未着手 |
 
 ## ディレクトリ
 
 ```
 CLAUDE.md
-compose.yaml / Taskfile.yml / README.md
-shared/model/         サービスで共有するモデル
-shared/kube/          サービスで共有する Kubernetes への接続
-compose.k3s.yaml      検証用クラスタ
-dev-docs/             開発者向けドキュメント
+compose.yaml / compose.k3s.yaml / Taskfile.yml / README.md
+shared/
+  model/              サービスで共有するモデル
+  kube/               Kubernetes への接続
+  database/           PostgreSQL への接続、リーダーの選出、クラスタの確認
+migrate/
+  Dockerfile / docs/
+  migration/          番号付きの SQL(goose)。Go のパッケージに埋め込む
+    testdb/           DB を使うテストのための、使い捨てのデータベース
+  src/                main.go / config / repository / cluster / service
 runner/
   Dockerfile
-  docs/openapi.yaml   API 仕様
-  docs/api.http       REST Client 用リクエスト
-  migration/          DB マイグレーション(GORM)
-  src/
-    main.go           エントリーポイント
-    config/           環境変数の読み込み
-    controller/       HTTP の入出力
-    service/          業務ロジック
-    repository/       PostgreSQL へのアクセス
-    cluster/          Kubernetes の操作
+  docs/openapi.yaml   API 仕様(新しい設計の全体。まだ一部しか実装していない)
+  docs/api.http       REST Client 用リクエスト(実装済みの API だけ)
+  src/                main.go / config / model / controller / service / repository / cluster
+reconciler/
+  Dockerfile / docs/
+  src/                main.go / config / service / repository / cluster
 watcher/
-  Dockerfile
-  src/                main.go / repository / cluster / service
+  Dockerfile / docs/
+  src/                main.go / config / service / repository / cluster
+e2e/                  E2E テスト(task e2e)
+dev-docs/             開発者向けドキュメント
 ```
 
 ## 層の依存
 
 `controller` -> `service` -> `repository`(DB)と `cluster`(Kubernetes)。`model` はどの層からも使う。
 
-呼び出し先は interface で受け取る。`/healthz` は業務ロジックが無いので `controller` から `cluster` を呼ぶ。
+呼び出し先は interface で受け取る。`/healthz` は業務ロジックが無いので `controller` から `repository` と `cluster` を直接呼ぶ。
+
+## 起動の順番
+
+1. PostgreSQL
+2. migrate: マイグレーションを適用し、kube-system の UID を `cluster` テーブルに記録する(記録があれば同じかを確かめる)。失敗したら他のサービスは起動しない。
+3. runner、reconciler、watcher: 起動時に、DB に記録したクラスタと接続先が同じかを確かめ、違えば止まる。
 
 ## Kubernetes への接続認証
 
 - 接続の処理は `shared/kube` にあり、各サービスの `cluster` が埋め込んで使う。
 - kubeconfig があればそれを、無ければ Pod の ServiceAccount を使う。
-- runner は起動時に Deployment の一覧取得で認証と権限を確認し、失敗したら終了する。
+- 起動時に kube-system の namespace を読み、認証と、クラスタの ID を確かめる。
 
-## ID とラベル
+## リーダーの選出
 
-- ID は UUID v7。`model.NewDeployment` が発行する。
-- Deployment と Pod に次のラベルを付ける。
+- reconciler と watcher は複数台で動かしてよい。`shared/database` の `Leader` が、PostgreSQL の `pg_try_advisory_lock` でリーダーを1台だけ選ぶ。
+- ロックは専用の接続に結び付けて持ち、5 秒ごとにその接続が生きているかを確かめる。切れていたら仕事を止め、もう一度リーダーになるのを試す。
+- 使い終わった接続はプールに戻さずに捨てる。ロックを持ったままの接続が使い回されないようにするため。
+- DB の接続には、切断に早く気づくための設定(`idle_in_transaction_session_timeout`、TCP の keepalive)を付ける(`shared/database`)。
 
-| ラベル | 値 |
-|---|---|
-| `launchs.org/deployment-id` | DB の `deployments.id` |
-| `app.kubernetes.io/name` | Deployment 名 |
-| `app.kubernetes.io/managed-by` | `runner` |
+## API の認証
 
-## DB マイグレーション
-
-- テーブル定義は `shared/model` の struct(gorm タグ)に書く。
-- `runner/migration` はそれを `AutoMigrate` する別モジュールで、runner の起動前に実行する。
-
-## runner の起動処理(POST /api/v1/deployments)
-
-1. `model.NewDeployment` で Deployment を作る(入力はここで検証される)
-2. トランザクションを開始して DB に登録する(名前の重複は一意制約で弾く)
-3. Kubernetes に Deployment を作成する
-4. 成功したらコミット、失敗したらロールバックする
-
-作成では行ロックは使わない。同じ名前の同時リクエストは、先のトランザクションが終わるまで INSERT で待たされる。
-
-`created` は Kubernetes に作成を指示できたという意味で、Pod の起動完了ではない。
-
-## runner のスケーリング処理(PATCH /api/v1/deployments/{id})
-
-1. トランザクションを開始して、対象の行をロックする(`SELECT ... FOR UPDATE`)
-2. `deployment.Scale` で値を検証して変更し、保存する(0 で停止。未指定は 400)
-3. DB の内容から manifest を作り直して、クラスタの Deployment を置き換える(ID ラベルが違うものは置き換えない)
-4. 成功したらコミット、失敗したらロールバックする
-
-## 削除の流れ
-
-runner(DELETE /api/v1/deployments/{id}):
-
-1. トランザクションを開始して、対象の行をロックする
-2. 状態を `deleting` にする
-3. クラスタに削除を指示する(Foreground。既に無い場合や ID ラベルが違う場合は何もしない)
-4. 成功したらコミット、失敗したらロールバックする
-
-watcher(3 秒ごと):
-
-1. `deleting` の行を取得する
-2. 対応する Deployment が無くなっていれば、行を削除する
-3. 残っている場合や確認できない場合は、行を残して次の回でやり直す
-
-- watcher は全 namespace が対象で、各行の `namespace` を確認する。
-- watcher は runner と同じクラスタを見ること。違うクラスタを見ると削除済みと誤認する。
-- テーブル定義、status、ラベル名は `shared/model` を runner と共有する。
-- Pod は直接確認しない。Foreground 削除では、Pod が消えるまで Deployment が残る。
+- `/api/` の下は、すべて `Authorization: Bearer <鍵>` を確かめる。今は PaaS の鍵(環境変数 `PAAS_API_KEY`、32 文字以上)だけ。
+- 鍵はハッシュにして持ち、一定時間で比べる。
+- `/healthz` は認証なし。
+- 認証はあるが、まだ利用者に公開する前提ではないので、ホストの `127.0.0.1` にだけ公開する。

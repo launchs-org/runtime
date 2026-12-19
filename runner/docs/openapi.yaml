@@ -1732,7 +1732,7 @@ components:
                 `name_taken` `deleting` `quota_exceeded` `not_supported_for_job` `image_not_found` `spec_too_large`
                 `registry_unavailable` `volume_not_found` `volume_in_use` `dedicated_volume_count`
                 `route_targets_workload` `port_used_by_route` `route_target_not_long_running` `host_taken` `route_conflict`
-                `resizing` `cluster_unavailable`
+                `resizing` `cluster_unavailable` `database_unavailable`
               example: name_taken
             message:
               type: string

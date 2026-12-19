@@ -1,37 +1,31 @@
-// Package cluster は Kubernetes の操作を担当する。
-// 業務上の判断はせず、service から指示されたことをクラスタに反映する。
+// Package cluster は runner が使う Kubernetes の操作を持つ。
+// runner の Kubernetes の権限は読むだけ(dev-docs/rbac.md)。
 package cluster
 
 import (
 	"context"
 
-	appsclient "k8s.io/client-go/kubernetes/typed/apps/v1"
-
 	"github.com/launchs-org/shared/kube"
 )
 
-// Client は runner が行う Kubernetes の操作をまとめる。
-// 接続まわり(Host など)は、埋め込んだ kube.Client のものを使う。
+// Client は runner の Kubernetes クライアント。
+// Instance の一覧(Pod の読み出し)は段階 2 でここに足す。
 type Client struct {
 	*kube.Client
-	namespace string // runner がコンテナを起動する namespace
 }
 
-// NewClient は Client を作成する(この時点ではまだクラスタと通信しない)。
-func NewClient(kubeContext, namespace string) (*Client, error) {
-	kubeClient, err := kube.NewClient(kubeContext)
+// NewClient は Client を作る(この時点ではまだクラスタと通信しない)。
+func NewClient(kubeContext string) (*Client, error) {
+	client, err := kube.NewClient(kubeContext)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{Client: kubeClient, namespace: namespace}, nil
+	return &Client{Client: client}, nil
 }
 
-// CheckAccess は runner の namespace の Deployment を参照できるかを確認する。
-func (client *Client) CheckAccess(ctx context.Context) error {
-	return client.Client.CheckAccess(ctx, client.namespace)
-}
-
-// deployments は runner の namespace の Deployment を操作する窓口を返す。
-func (client *Client) deployments() appsclient.DeploymentInterface {
-	return client.Deployments(client.namespace)
+// Ping は Kubernetes に接続できるか(認証と権限が正しいか)を確かめる(GET /healthz)。
+// runner に許した数少ない操作の1つ(kube-system の namespace の取得)で確かめる。
+func (client *Client) Ping(ctx context.Context) error {
+	_, err := client.ClusterUID(ctx)
+	return err
 }

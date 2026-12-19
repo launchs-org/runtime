@@ -16,11 +16,12 @@ Kubernetes 上でコンテナを簡単に実行するシステム。
 ## よく使うコマンド
 
 ```sh
-task up            # PostgreSQL と runner を Docker で起動
+task up            # PostgreSQL と実行基盤を Docker で起動
 task down          # 停止
 task runner:run    # runner をホストで直接実行
-task test          # すべての go vet と go test
-task runner:migrate  # DB マイグレーション
+task test          # すべての go vet と go test(DB を使うテストも含む)
+task e2e           # 検証用クラスタを立てて E2E テスト
+task migrate:run   # DB マイグレーション(ホストで実行)
 task k3s:up        # 検証用クラスタで起動(動作確認はこれを使う)
 task k3s:down      # 検証用クラスタを削除
 ```

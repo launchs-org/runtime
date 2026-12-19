@@ -67,22 +67,17 @@
 - 2026-12-19: ログは k8s の API(pods/log)では集めず、Fluent Bit のままにする。取りこぼしに強く、負荷が各ノードに分かれるため。
 - 2026-12-19: RBAC は dev-docs/rbac.md。reconciler に ConfigMap と Secret を読む権限は与えない。namespace を Tenant に絞る仕組み(ValidatingAdmissionPolicy など)は入れず、乗っ取られたらクラスタ全体が取られるリスクを受け入れる。
 - 2026-12-19: 実装の順番は dev-docs/plan.md。最初の段階で今の実装を全部消して作り直す。開発中は実行基盤を Docker で動かし、k3s の中に移すのは最後の段階。動作確認は Go の E2E テスト(task e2e)にする。
+- 2026-12-19: 段階 0 を runner/foundation ブランチで作った。migrate は migrate/ の1つのサービスにし、SQL は migrate/migration に埋め込む。DB の操作は GORM のまま。検証用の環境では、kubeconfig を読めるように実行基盤のコンテナをホストの UID で動かす。
 - 2026-12-19: テストの方針は dev-docs/testing.md。DB のテストは本物の PostgreSQL で、接続先が無ければ失敗にする。manifest は正解の YAML と比べる。Spec の比較は env などの並び順を無視する。列を書くサービスの決まりもテストで確かめる。
 
 ## まだ無いもの
 
-- 一覧と詳細の取得
-- Pod の起動状態の確認
-- API の認証(PaaS の鍵と Workload の鍵。設計は concepts.md)
-- クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。
+- 段階 1 以降のすべて(Tenant、Workload、Spec、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
+- Workload の鍵による認証(今は PaaS の鍵だけ)。
+- クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
+- architecture.drawio は段階 0 より前の形のまま。
 
 ## 考慮事項
 
-- `AutoMigrate` は列の削除や名前変更をしない。マイグレーションツールに変えるまでの注意。
-- 次の3つは、今のコード(API の中で k8s を直接操作する命令型)の話。reconcile に変えると起きなくなる。
-  - Kubernetes への作成後、コミット前に失敗やタイムアウトが起きると、Deployment はあるのに DB に行が無い状態になる。
-  - スケーリングで同じことが起きると DB が古いレプリカ数のままになる。同じ指示を再送すれば直る。
-  - 削除の指示後にコミットが失敗すると行が `created` のまま残る。もう一度削除すれば消える。
-- DB のロックの打ち切りは runner 側の 20 秒(ロック待ちの時間を含む)だけで、PostgreSQL 側のタイムアウトは設定していない(2026-12-09 に入れないと判断)。
-  runner のマシン停止やネットワーク断では、PostgreSQL が切断に気づくまでロックが残る。
-  2026-12-19 に方針を変え、新しい設計では DB 接続に `idle_in_transaction_session_timeout`(例: 30 秒)などを設定する。リーダーが二重になる時間を短くするため(concepts.md の reconcile の節)。
+- 2026-12-19 に古い実装(命令型の runner、`deployments` テーブル、AutoMigrate)をすべて消した。それに関わる注意(コミット前の失敗で DB と k8s がずれるなど)は、reconcile の形では起きないので消した。
+- DB の接続には `idle_in_transaction_session_timeout`(30 秒)と TCP の keepalive(約 25 秒で切断とみなす)を付けている(shared/database)。リーダーの接続が切れたことに PostgreSQL が気づくまでの間は、古いリーダーと新しいリーダーが同時に動くことがある。

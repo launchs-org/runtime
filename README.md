@@ -1,106 +1,63 @@
 # launchs
 
-Kubernetes 上でコンテナを簡単に実行するシステムです。コンテナを操作する API サーバー `runner` と、削除の完了を監視する `watcher` があります。
+Kubernetes を隠して、コンテナを簡単に動かすための実行基盤です。Tenant の中に Workload、Volume、Route を宣言すると、実行基盤がそのとおりに動かし続けます。将来は、この上に PaaS(backend)を作ります。
+
+設計は [dev-docs/concepts.md](dev-docs/concepts.md)、実装の順番は [dev-docs/plan.md](dev-docs/plan.md) にあります。**今は段階 0(土台)まで**で、API は認証と `/healthz` だけです。
+
+| サービス | 役割 |
+|---|---|
+| migrate | DB のマイグレーションと、DB とクラスタの組み合わせの記録(最初に1回だけ動く) |
+| runner | 実行基盤の API |
+| reconciler | DB の内容を Kubernetes に反映する |
+| watcher | Kubernetes の状態を DB に書き戻す |
 
 ## 必要なもの
 
-Docker / Go(ホストで直接実行・テストする場合) / [Task](https://taskfile.dev) / 接続できる Kubernetes クラスタ
-
-## 起動
-
-```sh
-task up            # PostgreSQL と runner を Docker で起動
-task runner:run    # runner だけホストで直接実行(task up と同時には使えません)
-task down          # 停止
-```
-
-**kubeconfig の current-context のクラスタにコンテナが作られます。** 起動ログの「Kubernetes 接続先」を確認してください。
-切り替える場合は `.env` に書きます。
-
-`task up` の場合、kubeconfig の接続先が `127.0.0.1` だとコンテナから届きません(`task runner:run` を使ってください)。
+Docker / Go(テストやホストでの直接実行) / [Task](https://taskfile.dev)
 
 ## 検証用クラスタで試す
 
 手元の Docker に使い捨ての k3s を立てます。実クラスタには触れません。
 
 ```sh
-task k3s:up                        # k3s / PostgreSQL / runner を起動(http://127.0.0.1:18080)
-task k3s:kubectl -- get pods       # 起動した Pod を確認
+task k3s:up                        # k3s / PostgreSQL / 実行基盤を起動(http://127.0.0.1:18080)
+task k3s:kubectl -- get pods -A    # クラスタを確認
 task k3s:down                      # まるごと削除
 ```
 
 VS Code の [REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) で [runner/docs/api.http](runner/docs/api.http) を開くと、リクエストを送れます。
 
+## テスト
+
+```sh
+task test    # すべての go vet と go test(DB を使うテストは compose の PostgreSQL で動く)
+task e2e     # 検証用クラスタを立てて E2E テストを実行する
+```
+
 開発と検証の詳しい手順は [dev-docs/develop.md](dev-docs/develop.md) にあります。
+
+## 普段の環境で起動する
+
+```sh
+task up            # PostgreSQL と実行基盤を Docker で起動
+task down          # 停止
+```
+
+**kubeconfig の current-context のクラスタにつながります。** 起動ログの「Kubernetes 接続先」を確認してください。切り替える場合は `.env` に書きます。
 
 ## 認証
 
-runner は起動時に Kubernetes への認証と権限を確認し、失敗すると終了します。起動後は `GET /healthz` で確認できます。
-
-## 使い方
-
-```sh
-curl -X POST http://localhost:8080/api/v1/deployments \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"web","image":"nginx:1.27-alpine","replicas":2}'
-```
-
-レプリカ数の変更(`<ID>` は起動時のレスポンスの `id`):
-
-```sh
-curl -X PATCH http://localhost:8080/api/v1/deployments/<ID> \
-  -H 'Content-Type: application/json' \
-  -d '{"replicas":4}'
-```
-
-`0` にすると停止します。
-
-削除:
-
-```sh
-curl -X DELETE http://localhost:8080/api/v1/deployments/<ID>
-```
-
-状態が `deleting` になり、クラスタから消え終わると `watcher` が DB の行を消します。
-
-API の仕様は [openapi.yaml](runner/docs/openapi.yaml) にあります。
+`/api/` の下は `Authorization: Bearer <PaaS の鍵>` が要ります。鍵は環境変数 `PAAS_API_KEY`(32 文字以上)で設定します。`compose.yaml` の既定値はローカル開発用なので、他の環境では必ず変えてください。
 
 ## 環境変数
 
 | 名前 | デフォルト | 内容 |
 |---|---|---|
-| `ADDR` | `127.0.0.1:8080` | 待ち受けアドレス(`task runner:run` のみ) |
+| `PAAS_API_KEY` | ローカル開発用の値 | PaaS の鍵(runner) |
 | `DATABASE_URL` | compose の PostgreSQL | 接続文字列 |
 | `KUBECONFIG_PATH` | `~/.kube/config` | `task up` でコンテナに渡す kubeconfig |
-| `KUBECONFIG` | `~/.kube/config` | `task runner:run` で使う kubeconfig |
-| `KUBE_CONTEXT` | current-context | 使用するコンテキスト |
-| `K8S_NAMESPACE` | `default` | コンテナを起動する namespace(事前に作成が必要) |
-| `MAX_REPLICAS` | `100` | レプリカ数の上限 |
+| `KUBE_CONTEXT` | current-context | 使用するコンテキスト(全サービスで同じにする) |
+| `RECONCILE_INTERVAL` | `3s` | reconciler の間隔 |
+| `WATCH_INTERVAL` | `3s` | watcher の間隔 |
 
-## 構成
-
-```
-compose.yaml / Taskfile.yml
-shared/model/         サービスで共有するモデル
-compose.k3s.yaml      検証用クラスタ
-dev-docs/             決まり事・設計・メモ・開発手順
-runner/
-  Dockerfile
-  docs/openapi.yaml   API 仕様
-  docs/api.http       REST Client 用リクエスト
-  migration/          DB マイグレーション(GORM)
-  src/
-    main.go           エントリーポイント
-    config/           設定
-    controller/       HTTP の入出力
-    service/          業務ロジック
-    repository/       PostgreSQL へのアクセス
-    cluster/          Kubernetes の操作
-watcher/
-  Dockerfile
-  src/                削除の完了を監視する
-```
-
-## 注意
-
-API に認証はありません。外部に公開する前に追加してください。
+API の仕様(新しい設計の全体)は [openapi.yaml](runner/docs/openapi.yaml) にあります。

@@ -2,43 +2,83 @@ package controller
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"mime"
 	"net/http"
-
-	"github.com/google/uuid"
+	"strings"
 )
 
-// maxBodyBytes はリクエストボディの上限サイズ(1 MiB)。
-const maxBodyBytes = 1 << 20
+// maxRequestBytes は受け付ける本文の大きさの上限。
+// Spec の env と files は合わせて 1MiB までなので、JSON の書き方の分を足して 2MiB にする。
+// 上限が無いと、大きな本文でメモリを使い切られるため。
+const maxRequestBytes = 2 << 20
 
-// parseID は URL の {id} を取り出す。
-// UUID でない場合はエラーのレスポンスを返して false になる。
-func parseID(writer http.ResponseWriter, request *http.Request) (uuid.UUID, bool) {
-	id, err := uuid.Parse(request.PathValue("id"))
-	if err != nil {
-		writeError(writer, http.StatusBadRequest, "id は UUID で指定してください")
-		return uuid.Nil, false
-	}
-	return id, true
+// requestError は本文を読むときの失敗。HTTP の番号とエラーの code を持つ。
+type requestError struct {
+	status  int
+	code    string
+	message string
+	details []fieldDetail
 }
 
-// decodeJSON はリクエストボディを target に読み込む。
-// 失敗した場合はエラーのレスポンスを返して false になる。
-func decodeJSON(writer http.ResponseWriter, request *http.Request, target any) bool {
-	// ブラウザからの勝手な送信を防ぐため JSON 以外は受け付けない
-	// (ParseMediaType は "; charset=utf-8" などを取り除いてくれる)
+func (err *requestError) Error() string {
+	return err.message
+}
+
+// write はこの失敗をエラーの応答として返す。
+func (err *requestError) write(writer http.ResponseWriter) {
+	writeError(writer, err.status, err.code, err.message, err.details...)
+}
+
+// decodeJSON は本文の JSON を target に読み込む。
+//
+//   - Content-Type が application/json でなければ 415
+//   - 壊れた JSON、知らない項目、型の違い、2つ以上の値、大きすぎる本文は 400
+//
+// 知らない項目を断るのは、PaaS が項目名を書き間違えたときに、黙って無視されないようにするため。
+func decodeJSON(writer http.ResponseWriter, request *http.Request, target any) *requestError {
 	mediaType, _, err := mime.ParseMediaType(request.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
-		writeError(writer, http.StatusUnsupportedMediaType, "Content-Type は application/json にしてください")
-		return false
+		return &requestError{status: http.StatusUnsupportedMediaType, code: codeUnsupportedMediaType, message: "Content-Type は application/json にしてください"}
 	}
 
-	// 大きすぎるボディは途中で打ち切る
-	decoder := json.NewDecoder(http.MaxBytesReader(writer, request.Body, maxBodyBytes))
-	decoder.DisallowUnknownFields() // 項目名の打ち間違いに気づけるようにする
+	decoder := json.NewDecoder(http.MaxBytesReader(writer, request.Body, maxRequestBytes))
+	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		writeError(writer, http.StatusBadRequest, "リクエストの JSON が不正です")
-		return false
+		return describeDecodeError(err)
 	}
-	return true
+	// 1つの値の後ろに、さらに何かが続いていたら断る
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return &requestError{status: http.StatusBadRequest, code: codeInvalidRequest, message: "本文には JSON の値を1つだけ書いてください"}
+	}
+	return nil
+}
+
+// describeDecodeError は JSON の読み込みの失敗を、PaaS に分かる説明にする。
+func describeDecodeError(err error) *requestError {
+	invalid := func(message string, details ...fieldDetail) *requestError {
+		return &requestError{status: http.StatusBadRequest, code: codeInvalidRequest, message: message, details: details}
+	}
+
+	var syntaxError *json.SyntaxError
+	var typeError *json.UnmarshalTypeError
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		return invalid(fmt.Sprintf("本文が大きすぎます(上限 %d バイト)", maxRequestBytes))
+	case errors.As(err, &syntaxError), errors.Is(err, io.ErrUnexpectedEOF):
+		return invalid("本文が JSON として読めません")
+	case errors.Is(err, io.EOF):
+		return invalid("本文が空です")
+	case errors.As(err, &typeError):
+		return invalid("値の型が違います", fieldDetail{Field: typeError.Field, Message: fmt.Sprintf("%s にしてください", typeError.Type.String())})
+	case strings.HasPrefix(err.Error(), "json: unknown field "):
+		// encoding/json は知らない項目を専用の型で返さないので、決まった文言から項目名を取り出す
+		field := strings.Trim(strings.TrimPrefix(err.Error(), "json: unknown field "), `"`)
+		return invalid("知らない項目があります", fieldDetail{Field: field, Message: "この項目はありません"})
+	default:
+		return invalid("本文が JSON として読めません")
+	}
 }

@@ -9,99 +9,72 @@
 - Go(テストやホストでの直接実行に使う)
 - VS Code の [REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) 拡張(任意)
 
-## 1. 単体テスト
+## 1. テスト
 
 ```sh
 task test
 ```
 
-## 2. 検証環境を起動する
+すべてのモジュールで `go vet` と `go test` を行う。DB を使うテストのために、compose の PostgreSQL を起動し、`TEST_DATABASE_URL` を渡す。テストごとに使い捨てのデータベースを作って消すので、普段のデータには触れない(`dev-docs/testing.md`)。
+
+## 2. E2E テスト
+
+```sh
+task e2e        # 検証用の環境を立ててから E2E テストを実行する
+task e2e:run    # 立ててある検証用の環境に対して、E2E テストだけを実行する
+```
+
+手元の Docker に k3s、PostgreSQL、migrate、runner、reconciler、watcher が立つ。実クラスタには触れない。
+E2E テストは、つなぐ先が検証用の k3s(`.k3s/kubeconfig.host`、ノードが k3s の1つだけ)であることを確かめてから始める。
+
+## 3. 検証用の環境を手で触る
 
 ```sh
 task k3s:up
 ```
 
-手元の Docker に k3s、PostgreSQL、runner、watcher が立つ。実クラスタには触れない。
-runner は `http://127.0.0.1:18080` で待ち受ける。
-
-## 3. API を叩く
-
+runner は `http://127.0.0.1:18080` で待ち受ける。PaaS の鍵は `compose.k3s.yaml` にある検証用の値。
 [api.http](../runner/docs/api.http) を開いて、上から順に「Send Request」を押す。
 
 | リクエスト | 期待する結果 |
 |---|---|
-| 接続認証の確認 | 200 |
-| コンテナを起動 | 201(`id` が UUID) |
-| 同じ名前でもう一度 | 409 |
-| 名前が不正 | 400 |
-| レプリカ数が上限超え | 400 |
-| JSON ではない | 415 |
-| レプリカ数を変更 | 200 |
-| 停止(0 にする) | 200(Pod が無くなる) |
-| `replicas` の指定が無い | 400 |
-| 存在しない ID | 404 |
-| 削除 | 202(`status` が `deleting`) |
-| もう一度削除 | 202。消え終わった後なら 404 |
-
-もう一度起動するときは、ファイル上部の `@deploymentName = web` を別の名前に変える。
+| 動いているかを確かめる | 200 |
+| 鍵なしで API を呼ぶ | 401(`unauthorized`) |
+| 違う鍵で API を呼ぶ | 401(`unauthorized`) |
+| 正しい鍵で、まだ無い API を呼ぶ | 404(`not_found`) |
 
 curl を使う場合:
 
 ```sh
-curl -i -X POST http://127.0.0.1:18080/api/v1/deployments \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"web","image":"nginx:1.27-alpine","replicas":2}'
+curl -i http://127.0.0.1:18080/api/v1/tenants \
+  -H 'Authorization: Bearer e2e-paas-api-key-00000000000000000000'
 ```
 
-## 4. Kubernetes 側を確認する
+## 4. ログを見る
 
 ```sh
-task k3s:kubectl -- get deploy,pods --show-labels
+task k3s:logs
 ```
 
-- `web` が `2/2` になる(最初はイメージの取得で少し待つ)
-- `launchs.org/deployment-id` が、レスポンスの `id` と同じ
+- migrate が「DB とクラスタの組み合わせを確かめました」を出して終わる。
+- reconciler と watcher が「リーダーになりました」を出す。
 
-ID で絞り込む場合:
+reconciler を2台にしても、リーダーは1台だけになる。
 
 ```sh
-task k3s:kubectl -- get pods -l launchs.org/deployment-id=<ID>
+HOST_UID=$(id -u) docker compose -f compose.yaml -f compose.k3s.yaml up -d --no-recreate --scale reconciler=2 reconciler
 ```
-
-curl でレプリカ数を変える場合(`<ID>` は起動時のレスポンスの `id`):
-
-```sh
-curl -i -X PATCH http://127.0.0.1:18080/api/v1/deployments/<ID> \
-  -H 'Content-Type: application/json' \
-  -d '{"replicas":4}'
-```
-
-curl で削除する場合:
-
-```sh
-curl -i -X DELETE http://127.0.0.1:18080/api/v1/deployments/<ID>
-```
-
-削除し終わると watcher のログ(`task k3s:logs`)に「削除が完了しました」と出て、DB の行が消える。
 
 ## 5. DB を確認する
 
 ```sh
-docker compose -f compose.yaml -f compose.k3s.yaml exec postgres \
-  psql -U runner -d runner -c 'select id, name, replicas, status from deployments'
+HOST_UID=$(id -u) docker compose -f compose.yaml -f compose.k3s.yaml exec postgres \
+  psql -U runner -d runner -c 'select * from cluster'
 ```
 
 `task db:psql` は普段用の DB に接続するので、検証環境では上のコマンドを使う。
 
-## 6. ロールバックを確認する(任意)
-
-```sh
-docker compose -f compose.yaml -f compose.k3s.yaml stop k3s
-```
-
-この状態で別の名前を起動すると 500 になる。手順 5 のコマンドで、その行が増えていないことを確認する。
-
-## 7. 片付ける
+## 6. 片付ける
 
 ```sh
 task k3s:down
@@ -109,8 +82,10 @@ task k3s:down
 
 クラスタと DB のデータも消える。
 
-## うまく動かないとき
+## 普段の環境(task up)
 
 ```sh
-task k3s:logs
+task up
 ```
+
+**kubeconfig の current-context のクラスタにつながる。** 起動ログの「Kubernetes 接続先」を確認すること。動作確認は検証用の環境(`task k3s:up`)を使う。

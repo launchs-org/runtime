@@ -1,6 +1,8 @@
 # ビルドに必要なフォルダだけを送る(.env や .k3s の認証情報を含めないため)
 *
 !shared
+!migrate
 !runner
+!reconciler
 !watcher
 **/.env

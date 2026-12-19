@@ -33,12 +33,14 @@
 - runner: API の骨組み(PaaS の鍵での認証、エラーの形 `{error: {code, message, details}}`、Content-Type の確認、`/healthz`)。
 - reconciler(新しいサービス)と watcher: PostgreSQL のロックでのリーダーの選出、クラスタの ID の確認、DB 接続のタイムアウト(`idle_in_transaction_session_timeout` など)。
 - `compose.yaml`、`compose.k3s.yaml`、`Taskfile.yml` に reconciler を足す。`task e2e` を足す。
-- `e2e/` の土台(つなぐ先の確認、待つための関数、Tenant を作って消す関数)。
+- `e2e/` の土台(つなぐ先の確認、待つための関数)。Tenant を作って消す関数は段階 1 で足す。
 
 E2E で確かめること:
 - `/healthz` は鍵なしで 200。
 - 鍵なし、違う鍵で API を呼ぶと 401(`unauthorized`)。
-- 知らないパスは 404、JSON でない本文は 415。
+- 知らないパスは 404(`not_found`)。
+- migrate が、DB に検証用のクラスタの ID を記録している。
+- 本文を受け取る API がまだ無いので、JSON でない本文の 415 は controller の単体テストで確かめ、E2E は段階 1 で確かめる。
 
 DB を使うテストで確かめること:
 - migrate を2回動かしても、2回目は何もしない。
@@ -47,9 +49,10 @@ DB を使うテストで確かめること:
 
 ### 1. Tenant
 
-作るもの: Tenant の API、namespace、NetworkPolicy、ResourceQuota、Pod Security の印、状態(`creating` → `ready`)、削除。
+作るもの: Tenant の API、namespace、NetworkPolicy、ResourceQuota、Pod Security の印、状態(`creating` → `ready`)、削除。E2E の、Tenant を作って消す関数。
 
 E2E で確かめること:
+- JSON でない本文は 415(`unsupported_media_type`)、知らない項目は 400(`invalid_request`)。
 - 作ると 202 で `creating`、しばらくして `ready` になる。
 - namespace に `pod-security.kubernetes.io/enforce=baseline` と `launchs.org/tenant-id` が付いている。
 - ResourceQuota に、指定した上限が入っている。省いた項目は既定値。

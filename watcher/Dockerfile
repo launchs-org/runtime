@@ -3,17 +3,20 @@
 FROM golang:1.27-alpine AS build
 WORKDIR /app
 # 依存を先にダウンロードしてキャッシュを効かせる
+# (go.mod の replace が migrate/migration も指すので、使わなくても go.mod は入れる)
 COPY shared/go.mod shared/go.sum shared/
+COPY migrate/migration/go.mod migrate/migration/go.sum migrate/migration/
 COPY watcher/src/go.mod watcher/src/go.sum watcher/src/
 RUN cd watcher/src && go mod download
-# watcher は shared の model を参照する
+# src は shared の model、kube、database を参照する
 COPY shared/ shared/
+COPY migrate/migration/ migrate/migration/
 COPY watcher/src/ watcher/src/
 # 静的バイナリにする(-trimpath と -ldflags はパスやデバッグ情報を削る)
-RUN cd watcher/src && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /watcher .
+ENV CGO_ENABLED=0
+RUN cd watcher/src && go build -trimpath -ldflags="-s -w" -o /watcher .
 
 # 実行用ステージ(最小構成・非 root)
 FROM gcr.io/distroless/static-debian12:nonroot
-# ビルド用ステージからバイナリだけを持ってくる
 COPY --from=build /watcher /watcher
 ENTRYPOINT ["/watcher"]

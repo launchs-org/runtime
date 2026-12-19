@@ -16,7 +16,7 @@
 ## ディレクトリ
 
 - `compose.yaml` と `Taskfile.yml` はルートに置く。
-- 各サービスの中は `Dockerfile`、`docs/`、`src/` にする。DB を使うサービスは `migration/` も置く。
+- 各サービスの中は `Dockerfile`、`docs/`、`src/` にする。DB のマイグレーション(番号付きの SQL)は、どのサービスも同じ DB を使うので `migrate/migration/` にまとめる。
 - `src/` の中に `internal/` は作らない。
 - エントリーポイントは `src/main.go`。
 - API を追加・変更したら `docs/openapi.yaml` と `docs/api.http` も直す。
