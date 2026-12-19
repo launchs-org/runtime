@@ -130,7 +130,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 
 - 中身(イメージ、env、files)を変えるときは、新しい版を作って `spec_version` を切り替える。Kubernetes ではローリング更新になる。
 - 新しい版を作るのは、中身が今の版と違うときだけにする。同じ中身を送られたら、版を作らずに今の版を返す。PaaS が要求を送り直しても、意図しない再起動が起きないようにするため。
-  - 比べるのは、イメージを digest に固定した後の中身。
+  - 比べるのは、イメージを digest に固定した後の中身。env、files、ports、mounts、api_permissions の並び順は比べない(command と args は比べる)。
   - 秘密の値は暗号化すると毎回違う値になるので、今の版を復号して、暗号化する前の値で比べる。
 - 中身を変えずに入れ替えたい(再起動したい)ときは、`POST /workloads/{id}/restart` を使う。版の履歴を、中身の変更だけにしておくため。ローリング更新で順に入れ替える(`kubectl rollout restart` と同じ仕組みで、Pod のひな形の注釈に `restart_generation` を書く)。
 - 台数だけを変えるときは Workload の `count` を変える。Spec は作らない。
