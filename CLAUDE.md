@@ -6,9 +6,12 @@ Kubernetes 上でコンテナを簡単に実行するシステム。
 
 @dev-docs/rules.md
 @dev-docs/architecture.md
+@dev-docs/concepts.md
+@dev-docs/database.md
+@dev-docs/rbac.md
 @dev-docs/memory.md
 
-動作確認の手順は `dev-docs/develop.md` にある。
+動作確認の手順は `dev-docs/develop.md`、新しい設計の実装の順番と各段階で確かめることは `dev-docs/plan.md` にある。テストの方針とテストケースは `dev-docs/testing.md` にある。
 
 ## よく使うコマンド
 

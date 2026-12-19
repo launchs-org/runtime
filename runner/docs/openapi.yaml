@@ -1,22 +1,77 @@
 openapi: 3.0.3
 info:
-  title: Runner API
-  version: 0.1.0
-  description: Kubernetes 上でコンテナを起動する runner の API
+  title: launchs 実行基盤 API
+  version: 0.2.0-design
+  description: |
+    PaaS(backend)と、実行基盤の上で動く Workload から呼ぶ API。
+    設計は dev-docs/concepts.md にある。
+
+    **設計中**: 今の runner はまだこの API になっていない(今のコードは /api/v1/deployments)。
+    実装するときに docs/api.http もこれに合わせて書き直す。
+
+    ## 共通の決まり
+    - 作成、更新、削除は DB に書いた時点で 202 を返す。クラスタへの反映は reconciler が後で行う。
+      反映の完了や失敗は GET で `status` と `reason`(Workload は `spec_version` と `observed_spec_version` も)を見て知る。
+    - 作成と一覧は Tenant の下のパスで、それ以外は ID で直接指す。
+      削除して同じ名前で作り直しても、PaaS が持っている ID が別のものを指さないようにするため。
+    - ID は UUID v7。
+    - 同じものを同時に更新したときは、後から書いた方が勝つ(版の指定による競合の検出はしない)。
+    - 数は単位を名前に入れた整数で表す(`cpu_millis`、`memory_mib`、`size_gib`、`*_seconds` など)。Kubernetes の書き方("250m"、"256Mi")は使わない。
+    - 時刻は RFC 3339(UTC)。
+    - 知らない項目を送ると 400。本文は JSON だけで、それ以外の Content-Type は 415。
+    - 削除中(`deleting`)のものへの変更は 409。削除中にもう一度削除すると 202(削除の指示を受け付け直す)、消え終わっていれば 404。
+    - 一覧は `limit` と `cursor` で区切って返す。応答の `next_cursor` が null なら最後。
+
+    ## 認証
+    `Authorization: Bearer <鍵>` で送る。
+
+    | 鍵 | できること |
+    |---|---|
+    | PaaS の鍵 | すべて |
+    | Workload の鍵 | 自分の Tenant の中で、Spec の `api_permissions` に書いた操作だけ |
+
+    - Workload の鍵は、コンテナに環境変数 `LAUNCHS_API_TOKEN` で渡す。API の URL は `LAUNCHS_API_URL`。
+    - 鍵が無いか正しくなければ 401、権限が無ければ 403。
+    - 各操作の説明に、Workload の鍵で使えるかと、要る権限(`action`)を書く。書いていない操作は PaaS の鍵だけ。
+
 servers:
   - url: http://localhost:8080
     description: ローカル開発環境
   - url: http://localhost:18080
     description: 検証用クラスタ(task k3s:up)
 
+security:
+  - bearerAuth: []
+
+tags:
+  - name: health
+    description: 動いているかの確認
+  - name: tenants
+    description: 利用者の区切り(namespace)
+  - name: workloads
+    description: 動かすものの本体
+  - name: specs
+    description: 何を動かすか(版つき)
+  - name: instances
+    description: 実際に動いている1つ(Pod)
+  - name: logs
+    description: 標準出力と標準エラーのログ
+  - name: volumes
+    description: 永続化するデータの入れ物
+  - name: routes
+    description: クラスタの外からの HTTP の入口
+
 paths:
   /healthz:
     get:
-      summary: Kubernetes への接続認証を確認する
+      tags: [health]
+      summary: 動いているかを確かめる
+      description: 認証は要らない。DB と Kubernetes に接続できるかを返す。
       operationId: getHealth
+      security: []
       responses:
         "200":
-          description: 認証できて Deployment を参照できる
+          description: DB と Kubernetes に接続できる
           content:
             application/json:
               schema:
@@ -27,182 +82,1679 @@ paths:
                     type: string
                     example: ok
         "503":
-          description: Kubernetes にアクセスできない
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Error"
 
-  /api/v1/deployments:
+  # ---------------------------------------------------------------- Tenant
+  /api/v1/tenants:
     post:
-      summary: コンテナを起動する
-      description: 指定したイメージを指定したレプリカ数で起動する Kubernetes Deployment を作成します。
-      operationId: createDeployment
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateDeploymentRequest"
-      responses:
-        "201":
-          description: 作成成功(Pod が起動完了したことは保証しません)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Deployment"
-        "400":
-          $ref: "#/components/responses/Error"
-        "409":
-          $ref: "#/components/responses/Error"
-        "415":
-          $ref: "#/components/responses/Error"
-        "500":
-          $ref: "#/components/responses/Error"
-
-  /api/v1/deployments/{id}:
-    patch:
-      summary: レプリカ数を変更する
-      description: 同じ ID への同時のリクエストは順番に処理されます。
-      operationId: scaleDeployment
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ScaleDeploymentRequest"
-      responses:
-        "200":
-          description: 変更成功(Pod の増減が終わったことは保証しません)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Deployment"
-        "400":
-          $ref: "#/components/responses/Error"
-        "404":
-          $ref: "#/components/responses/Error"
-        "409":
-          $ref: "#/components/responses/Error"
-        "415":
-          $ref: "#/components/responses/Error"
-        "500":
-          $ref: "#/components/responses/Error"
-    delete:
-      summary: コンテナを削除する
+      tags: [tenants]
+      summary: Tenant を作る
       description: |
-        状態を deleting にして、クラスタに削除を指示します。
-        DB の情報は、削除し終わったことを確認した watcher が消します。それまで同じ名前は使えません。
-        削除中にもう一度呼ぶと、削除の指示を再送します。
-      operationId: deleteDeployment
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+        namespace、NetworkPolicy、ResourceQuota を作るよう受け付ける。使えるようになると `status` が `ready` になる。
+        `name` は表示用で、重複してよい。送り直すと Tenant が2つできるので、PaaS が気を付ける。
+      operationId: createTenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTenantRequest"
       responses:
         "202":
-          description: 削除を受け付けた(status は deleting)
+          description: 受け付けた(`status` は `creating`)
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Deployment"
+                $ref: "#/components/schemas/Tenant"
         "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+    get:
+      tags: [tenants]
+      summary: Tenant の一覧
+      operationId: listTenants
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Tenant"
+                  next_cursor:
+                    $ref: "#/components/schemas/NextCursor"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/tenants/{tenant_id}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      tags: [tenants]
+      summary: Tenant を取得する
+      operationId: getTenant
+      responses:
+        "200":
+          description: Tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tenant"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
-        "500":
+    patch:
+      tags: [tenants]
+      summary: Tenant の name や上限を変える
+      description: |
+        送った項目だけを変える。`quota` は中の項目ごとに変えられる。
+        上限を今使っている量より下げても、動いているものは止めない。新しく作るものや増やすものが断られる。
+      operationId: updateTenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTenantRequest"
+      responses:
+        "202":
+          description: 受け付けた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tenant"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [tenants]
+      summary: Tenant を中身ごと削除する
+      description: |
+        中の Workload、Volume、Route もすべて消す(namespace ごと消す)。Volume のデータも消え、取り返しはつかない。
+        個別に削除するときの 409 のルール(Route が向いている Workload、マウント中の Volume)は適用しない。
+        ログも 1 時間以内に消す。
+      operationId: deleteTenant
+      responses:
+        "202":
+          description: 受け付けた(`status` は `deleting`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tenant"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  # ---------------------------------------------------------------- Workload
+  /api/v1/tenants/{tenant_id}/workloads:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      tags: [workloads]
+      summary: Workload を作る
+      description: |
+        `spec` は v1 になる。イメージがタグで指定されていたら、ここで digest に固定する。
+
+        - `long_running`: `count` は必須。0 なら `stopped` から始まる。
+        - `job`: `count` は送らない(送ると 400)。作ったら1回だけ実行する。
+
+        断る主な場合:
+        - 400: 入力が不正、イメージがレジストリに無い(`image_not_found`)、env と files が合わせて 1MiB を超える(`spec_too_large`)
+        - 403: `api_permissions` を含む Spec を Workload の鍵で送った(権限を与えられるのは PaaS の鍵だけ)
+        - 409: 同じ name が Tenant の中にある(削除中も含む)、Workload の数が上限を超える(`quota_exceeded`)、
+          マウントする Volume が無いか削除中、専有の Volume を他の Workload が使っている、専有の Volume を使うのに `count` が 2 以上
+        - 502: レジストリに問い合わせられない(`registry_unavailable`)
+      operationId: createWorkload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkloadRequest"
+      responses:
+        "202":
+          description: 受け付けた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workload"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+    get:
+      tags: [workloads]
+      summary: Workload の一覧
+      description: "Workload の鍵: `workload.read` の権限があれば、その Workload だけが返る。"
+      operationId: listWorkloads
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Workload"
+                  next_cursor:
+                    $ref: "#/components/schemas/NextCursor"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/workloads/{workload_id}:
+    parameters:
+      - $ref: "#/components/parameters/WorkloadId"
+    get:
+      tags: [workloads]
+      summary: Workload を取得する
+      description: |
+        反映の完了は `spec_version` と `observed_spec_version` が同じで `status` が `running` のとき。
+        失敗は `status` が `degraded`(job は `failed`)で、理由は `reason` にある。
+
+        Workload の鍵: `workload.read`
+      operationId: getWorkload
+      responses:
+        "200":
+          description: Workload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workload"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    patch:
+      tags: [workloads]
+      summary: 台数を変える
+      description: |
+        `long_running` だけ(`job` は 409)。0 で停止する。Spec は作らない。
+        専有の Volume を使う Workload は 1 まで(2 以上は 409)。
+
+        Workload の鍵: `workload.scale`
+      operationId: scaleWorkload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScaleWorkloadRequest"
+      responses:
+        "202":
+          description: 受け付けた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workload"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [workloads]
+      summary: Workload を削除する
+      description: |
+        Route が向いている Workload は 409(先に Route を消すか付け替える)。
+        `job` は、実行中でも止めて消す(停止 = 削除)。
+        ログは保存期間が過ぎるまで残り、`GET /api/v1/tenants/{tenant_id}/logs?workload_id=...` で取得できる。
+        消え終わるまで、同じ name では作れない。
+      operationId: deleteWorkload
+      responses:
+        "202":
+          description: 受け付けた(`status` は `deleting`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workload"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/workloads/{workload_id}/restart:
+    parameters:
+      - $ref: "#/components/parameters/WorkloadId"
+    post:
+      tags: [workloads]
+      summary: 中身を変えずに入れ替える(再起動)
+      description: |
+        `long_running` だけ(`job` は 409)。`restart_generation` を 1 増やし、ローリング更新で順に入れ替える。
+        版は作らない。`count` が 0 のときは何も起きない(`restart_generation` だけ増える)。
+
+        Workload の鍵: `workload.restart`
+      operationId: restartWorkload
+      responses:
+        "202":
+          description: 受け付けた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workload"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/workloads/{workload_id}/rollback:
+    parameters:
+      - $ref: "#/components/parameters/WorkloadId"
+    post:
+      tags: [workloads]
+      summary: 古い版に戻す
+      description: |
+        `long_running` だけ(`job` は 409)。`spec_version` を指定した版に向け直す。新しい版は作らない。
+        新しい版を送るときと同じ確認をする。
+
+        - 409: Route が使っているポートが無い版、マウントする Volume が無いか削除中(PaaS が同じ name の Volume を先に作れば巻き戻せる。データは戻らない)、専有の Volume を他の Workload が使っている
+        - 403: 権限(`api_permissions`)が今の版と変わる巻き戻しを Workload の鍵で行った
+        - 404: その版が無い
+      operationId: rollbackWorkload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RollbackWorkloadRequest"
+      responses:
+        "202":
+          description: 受け付けた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workload"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+
+  # ---------------------------------------------------------------- Spec
+  /api/v1/workloads/{workload_id}/specs:
+    parameters:
+      - $ref: "#/components/parameters/WorkloadId"
+    post:
+      tags: [specs]
+      summary: 新しい Spec を送る(デプロイ)
+      description: |
+        `long_running` だけ(`job` は 409)。
+        中身が今の版と違うときだけ新しい版を作り、`spec_version` を切り替える(ローリング更新になる)。
+        同じ中身なら版を作らず、今の版のまま 202 を返す。比べるのは、イメージを digest に固定し、秘密の値を復号した後の中身。
+        タグの最新を取り込みたいときは、同じ Spec を送り直す(digest が変わっていれば新しい版になる)。
+
+        断る場合は Workload の作成と同じ。加えて、Route が使っているポートを無くす Spec は 409。
+      operationId: createSpec
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpecInput"
+      responses:
+        "202":
+          description: 受け付けた。`spec_version` が新しい版(同じ中身なら今の版)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workload"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+    get:
+      tags: [specs]
+      summary: Spec の版の一覧
+      description: "新しい版から並ぶ。Workload の鍵: `workload.read`"
+      operationId: listSpecs
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Spec"
+                  next_cursor:
+                    $ref: "#/components/schemas/NextCursor"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/workloads/{workload_id}/specs/{version}:
+    parameters:
+      - $ref: "#/components/parameters/WorkloadId"
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      tags: [specs]
+      summary: Spec の版を取得する
+      description: "秘密の値は返さない(`secret: true` だけを返す)。Workload の鍵: `workload.read`"
+      operationId: getSpec
+      responses:
+        "200":
+          description: Spec
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spec"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  # ---------------------------------------------------------------- Instance
+  /api/v1/workloads/{workload_id}/instances:
+    parameters:
+      - $ref: "#/components/parameters/WorkloadId"
+    get:
+      tags: [instances]
+      summary: 動いている Instance の一覧
+      description: |
+        DB には持たず、Kubernetes から読む。ローリング更新中は新旧の版が混ざる。
+        終わった `job` は Pod を消しているので、空になる(結果は Workload の `exit_code` と `finished_at`)。
+
+        Workload の鍵: `workload.read`
+      operationId: listInstances
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Instance"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+
+  # ---------------------------------------------------------------- ログ
+  /api/v1/workloads/{workload_id}/logs:
+    parameters:
+      - $ref: "#/components/parameters/WorkloadId"
+    get:
+      tags: [logs]
+      summary: Workload のログを取得する
+      description: |
+        コンテナの標準出力と標準エラー。保存期間(実行基盤の全体で1つ。既定 7 日)を過ぎたものは無い。
+
+        - `follow=false`(既定): JSON で返す。`since` を省くと、新しい方から `limit` 件を古い順に並べて返す。
+        - `follow=true`: Server-Sent Events(`text/event-stream`)で、新しいログを流し続ける。
+          各イベントの `data` は LogEntry の JSON、`id` はそのログの cursor。
+          切れたら `Last-Event-ID` ヘッダーに最後の `id` を付けて繋ぎ直すと、続きから受け取れる。
+
+        Workload の鍵: `workload.logs`
+      operationId: getWorkloadLogs
+      parameters:
+        - $ref: "#/components/parameters/LogSince"
+        - $ref: "#/components/parameters/LogUntil"
+        - name: instance
+          in: query
+          description: Instance の ID(Pod 名)で絞る
+          schema:
+            type: string
+        - name: stream
+          in: query
+          description: 標準出力か標準エラーで絞る
+          schema:
+            type: string
+            enum: [stdout, stderr]
+        - $ref: "#/components/parameters/LogLimit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: follow
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: ログ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogPage"
+            text/event-stream:
+              schema:
+                type: string
+                example: |
+                  id: 01997a3e-...
+                  data: {"time":"2026-12-19T03:00:00Z","instance":"api-7d9f-abcde","spec_version":2,"stream":"stdout","message":"listening on :8080"}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/tenants/{tenant_id}/logs:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      tags: [logs]
+      summary: Tenant のログを取得する(削除した Workload のものも含む)
+      description: |
+        削除した Workload のログは、こちらで `workload_id` を指定して取得する。
+        `follow` は無い(流し続けたいときは Workload のログの API を使う)。並び方は Workload のログと同じ。
+      operationId: getTenantLogs
+      parameters:
+        - name: workload_id
+          in: query
+          description: Workload で絞る。削除した Workload の ID も指定できる
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LogSince"
+        - $ref: "#/components/parameters/LogUntil"
+        - name: stream
+          in: query
+          schema:
+            type: string
+            enum: [stdout, stderr]
+        - $ref: "#/components/parameters/LogLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: ログ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogPage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  # ---------------------------------------------------------------- Volume
+  /api/v1/tenants/{tenant_id}/volumes:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      tags: [volumes]
+      summary: Volume を作る
+      description: |
+        使えるようになると `status` が `ready` になる。
+        409: 同じ name が Tenant の中にある(削除中も含む)、Volume の合計容量が上限を超える(`quota_exceeded`)。
+      operationId: createVolume
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVolumeRequest"
+      responses:
+        "202":
+          description: 受け付けた(`status` は `creating`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Volume"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+    get:
+      tags: [volumes]
+      summary: Volume の一覧
+      operationId: listVolumes
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Volume"
+                  next_cursor:
+                    $ref: "#/components/schemas/NextCursor"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/volumes/{volume_id}:
+    parameters:
+      - $ref: "#/components/parameters/VolumeId"
+    get:
+      tags: [volumes]
+      summary: Volume を取得する
+      operationId: getVolume
+      responses:
+        "200":
+          description: Volume
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Volume"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    patch:
+      tags: [volumes]
+      summary: 容量を増やす
+      description: |
+        増やすだけで、減らせない(今より小さい値は 400)。増やしている間は `status` が `resizing`。
+        409: 合計容量が上限を超える(`quota_exceeded`)、容量を増やしている途中。
+      operationId: resizeVolume
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResizeVolumeRequest"
+      responses:
+        "202":
+          description: 受け付けた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Volume"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [volumes]
+      summary: Volume を削除する
+      description: |
+        マウントしている Workload(今の版の Spec で使っている Workload。終わった job は数えない)があれば 409。
+        データは消え、取り返しはつかない。
+      operationId: deleteVolume
+      responses:
+        "202":
+          description: 受け付けた(`status` は `deleting`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Volume"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  # ---------------------------------------------------------------- Route
+  /api/v1/tenants/{tenant_id}/routes:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      tags: [routes]
+      summary: Route を作る
+      description: |
+        - 400: `port` が向け先の今の版に無い、または protocol が `http` でない
+        - 409: host を他の Tenant が使っている、同じ host と path の Route がある、向け先が `job`、向け先が削除中
+        - 404: 向け先の Workload が無い(他の Tenant の Workload も含む)
+      operationId: createRoute
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRouteRequest"
+      responses:
+        "202":
+          description: 受け付けた(`status` は `creating`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Route"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+    get:
+      tags: [routes]
+      summary: Route の一覧
+      operationId: listRoutes
+      parameters:
+        - name: workload_id
+          in: query
+          description: 向け先の Workload で絞る
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Route"
+                  next_cursor:
+                    $ref: "#/components/schemas/NextCursor"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/routes/{route_id}:
+    parameters:
+      - $ref: "#/components/parameters/RouteId"
+    get:
+      tags: [routes]
+      summary: Route を取得する
+      operationId: getRoute
+      responses:
+        "200":
+          description: Route
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Route"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    patch:
+      tags: [routes]
+      summary: 向け先を付け替える
+      description: |
+        `workload_id` と `port` だけを変えられる。host と path を変えたいときは、作り直す。
+        確認は作成と同じ。
+      operationId: updateRoute
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRouteRequest"
+      responses:
+        "202":
+          description: 受け付けた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Route"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [routes]
+      summary: Route を削除する
+      operationId: deleteRoute
+      responses:
+        "202":
+          description: 受け付けた(`status` は `deleting`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Route"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: PaaS の鍵か Workload の鍵
+
+  parameters:
+    TenantId:
+      name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    WorkloadId:
+      name: workload_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    VolumeId:
+      name: volume_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RouteId:
+      name: route_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 100
+    Cursor:
+      name: cursor
+      in: query
+      description: 前の応答の `next_cursor`
+      schema:
+        type: string
+    LogSince:
+      name: since
+      in: query
+      description: この時刻以降(含む)
+      schema:
+        type: string
+        format: date-time
+    LogUntil:
+      name: until
+      in: query
+      description: この時刻より前(含まない)
+      schema:
+        type: string
+        format: date-time
+    LogLimit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+        default: 1000
+
   schemas:
-    CreateDeploymentRequest:
+    # ---------------------------------------------------------- 共通
+    NextCursor:
+      type: string
+      nullable: true
+      description: 次の分を取るときに `cursor` に渡す。null なら最後
+
+    Name:
+      type: string
+      description: 英小文字で始まり、英小文字・数字・`-` だけで 63 文字以内。作った後は変えられない
+      pattern: "^[a-z]([-a-z0-9]*[a-z0-9])?$"
+      maxLength: 63
+      example: api
+
+    ResourceStatus:
+      type: string
+      enum: [creating, ready, deleting]
+
+    # ---------------------------------------------------------- Tenant
+    Quota:
       type: object
       additionalProperties: false
-      required: [name, image, replicas]
+      description: |
+        Tenant で使える上限。省いた項目は環境変数の既定値になる。
+        CPU、メモリ、一時的なディスク、Volume の容量は Kubernetes の ResourceQuota で、Workload の数は runner が DB で数える(終わった job は数えない)。
+        CPU は確保量だけを数える(上限を付けないため)。
+      properties:
+        cpu_millis:
+          type: integer
+          minimum: 0
+          description: CPU の確保量の合計(1000 = 1 コア)
+          example: 4000
+        memory_mib:
+          type: integer
+          minimum: 0
+          example: 8192
+        ephemeral_storage_mib:
+          type: integer
+          minimum: 0
+          example: 20480
+        volume_gib:
+          type: integer
+          minimum: 0
+          description: Volume の容量の合計
+          example: 100
+        workloads:
+          type: integer
+          minimum: 0
+          description: Workload の数(終わった job は数えない)
+          example: 20
+
+    CreateTenantRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
       properties:
         name:
           type: string
-          description: Deployment の名前(namespace 内で一意)
-          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-          maxLength: 63
-          example: web
-        image:
-          type: string
-          description: 起動するコンテナイメージ
+          description: 表示用。重複してよい
           minLength: 1
           maxLength: 255
-          example: nginx:1.27-alpine
-        replicas:
-          type: integer
-          format: int32
-          description: レプリカ数(上限は環境変数 MAX_REPLICAS、デフォルト 100)
-          minimum: 1
-          example: 2
+          example: org-1234
+        quota:
+          $ref: "#/components/schemas/Quota"
 
-    ScaleDeploymentRequest:
+    UpdateTenantRequest:
       type: object
       additionalProperties: false
-      required: [replicas]
+      minProperties: 1
       properties:
-        replicas:
-          type: integer
-          format: int32
-          description: 変更後のレプリカ数。0 で停止します(上限は環境変数 MAX_REPLICAS、デフォルト 100)
-          minimum: 0
-          example: 3
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        quota:
+          $ref: "#/components/schemas/Quota"
 
-    Deployment:
+    Tenant:
       type: object
-      required: [id, name, namespace, image, replicas, status, createdAt]
+      required: [id, name, status, reason, quota, created_at]
       properties:
         id:
           type: string
           format: uuid
-          description: Kubernetes のラベル launchs.org/deployment-id にも同じ値が付く
-          example: 01997a3e-7c1b-7d2a-9f10-3b6c1e5a8d42
         name:
           type: string
-          example: web
-        namespace:
-          type: string
-          example: default
-        image:
-          type: string
-          example: nginx:1.27-alpine
-        replicas:
-          type: integer
-          format: int32
-          example: 2
         status:
+          $ref: "#/components/schemas/ResourceStatus"
+        reason:
           type: string
-          description: created は Kubernetes に作成済み、deleting は削除中
-          enum: [created, deleting]
-          example: created
-        createdAt:
+          nullable: true
+        quota:
+          $ref: "#/components/schemas/Quota"
+        created_at:
           type: string
           format: date-time
 
+    # ---------------------------------------------------------- Workload
+    CreateWorkloadRequest:
+      type: object
+      additionalProperties: false
+      required: [name, type, spec]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        type:
+          type: string
+          enum: [long_running, job]
+        count:
+          type: integer
+          minimum: 0
+          description: "`long_running` だけ(必須)。上限は環境変数で決める"
+          example: 2
+        spec:
+          $ref: "#/components/schemas/SpecInput"
+
+    ScaleWorkloadRequest:
+      type: object
+      additionalProperties: false
+      required: [count]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+          example: 3
+
+    RollbackWorkloadRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          example: 3
+
+    Workload:
+      type: object
+      required:
+        - id
+        - tenant_id
+        - name
+        - type
+        - spec_version
+        - observed_spec_version
+        - status
+        - reason
+        - ready_count
+        - internal_address
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: api
+        type:
+          type: string
+          enum: [long_running, job]
+        count:
+          type: integer
+          nullable: true
+          description: "`job` は null"
+        spec_version:
+          type: integer
+          description: 今動かすべき版
+          example: 2
+        observed_spec_version:
+          type: integer
+          nullable: true
+          description: 全台への反映が終わった版。まだ1度も終わっていなければ null
+          example: 1
+        restart_generation:
+          type: integer
+          nullable: true
+          description: "`long_running` だけ。再起動を指示した回数"
+          example: 0
+        status:
+          type: string
+          description: |
+            `long_running`: progressing / running / degraded / stopped / deleting
+            `job`: running / succeeded / failed / deleting
+          enum: [progressing, running, degraded, stopped, succeeded, failed, deleting]
+        reason:
+          type: string
+          nullable: true
+          description: 理由(イメージが取れない、すぐ落ちる、メモリ不足、上限超過など)。判断の前から入ることがある
+        ready_count:
+          type: integer
+          description: 実際に動いている数
+        internal_address:
+          type: string
+          nullable: true
+          description: クラスタ内のアドレス。ポートが無ければ null。同じ Tenant の中からは name だけでも届く
+          example: api.t-01997a3e.svc.cluster.local
+        exit_code:
+          type: integer
+          nullable: true
+          description: "`job` だけ。終わるまで null"
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: "`job` だけ。終わるまで null"
+        created_at:
+          type: string
+          format: date-time
+
+    # ---------------------------------------------------------- Spec
+    SpecInput:
+      type: object
+      additionalProperties: false
+      description: |
+        何を動かすか。他のものを参照せず、中身をすべて持つ。env と files は合わせて 1MiB まで。
+        `long_running` だけの項目と `job` だけの項目を、違う種類で送ると 400。
+      required: [image]
+      properties:
+        image:
+          type: string
+          description: イメージ。タグで指定したら、受け取ったときに digest に固定する
+          minLength: 1
+          example: nginx:1.27-alpine
+        command:
+          type: array
+          items:
+            type: string
+        args:
+          type: array
+          items:
+            type: string
+        env:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvVarInput"
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileInput"
+        ports:
+          type: array
+          items:
+            $ref: "#/components/schemas/Port"
+        resources:
+          $ref: "#/components/schemas/Resources"
+        stop_grace_seconds:
+          type: integer
+          minimum: 0
+          maximum: 300
+          default: 30
+          description: 止めるときに、処理中の仕事を終えるまで待つ秒数
+        image_pull_auth:
+          type: object
+          additionalProperties: false
+          description: 非公開レジストリの認証情報。応答では返さない。**実装は後**(今は送ると 400)
+          required: [username, password]
+          properties:
+            username:
+              type: string
+            password:
+              type: string
+              writeOnly: true
+        health_check:
+          $ref: "#/components/schemas/HealthCheck"
+        mounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Mount"
+        api_permissions:
+          type: array
+          description: この Workload が実行基盤の API でできること。含めて送れるのは PaaS の鍵だけ
+          items:
+            $ref: "#/components/schemas/ApiPermission"
+        deploy_timeout_seconds:
+          type: integer
+          minimum: 1
+          default: 300
+          description: "`long_running` だけ。この間に新しい版が `count` 台とも準備できなければ失敗(degraded)"
+        retries:
+          type: integer
+          minimum: 0
+          default: 3
+          description: "`job` だけ。失敗したときにやり直す回数"
+        timeout_seconds:
+          type: integer
+          minimum: 1
+          default: 3600
+          description: "`job` だけ。実行時間の上限。超えたら止めて failed"
+
+    Spec:
+      allOf:
+        - $ref: "#/components/schemas/SpecInput"
+        - type: object
+          required: [version, image_digest, created_at]
+          description: 応答の Spec。秘密の値は返さない
+          properties:
+            version:
+              type: integer
+              example: 2
+            image_digest:
+              type: string
+              description: 固定した digest つきのイメージ
+              example: docker.io/library/nginx@sha256:0a1b...
+            env:
+              type: array
+              items:
+                $ref: "#/components/schemas/EnvVar"
+            files:
+              type: array
+              items:
+                $ref: "#/components/schemas/File"
+            created_at:
+              type: string
+              format: date-time
+
+    EnvVarInput:
+      type: object
+      additionalProperties: false
+      required: [name, value]
+      properties:
+        name:
+          type: string
+          example: DATABASE_URL
+        value:
+          type: string
+        secret:
+          type: boolean
+          default: false
+          description: true なら Secret に入れ、DB には暗号化して保存し、応答では返さない
+
+    EnvVar:
+      type: object
+      required: [name, secret]
+      properties:
+        name:
+          type: string
+        value:
+          type: string
+          description: "`secret: true` のときは返さない"
+        secret:
+          type: boolean
+
+    FileInput:
+      type: object
+      additionalProperties: false
+      required: [path, content]
+      properties:
+        path:
+          type: string
+          description: コンテナの中の絶対パス
+          example: /etc/nginx/conf.d/default.conf
+        content:
+          type: string
+          description: ファイルの中身(UTF-8 の文字列)
+        secret:
+          type: boolean
+          default: false
+
+    File:
+      type: object
+      required: [path, secret]
+      properties:
+        path:
+          type: string
+        content:
+          type: string
+          description: "`secret: true` のときは返さない"
+        secret:
+          type: boolean
+
+    Port:
+      type: object
+      additionalProperties: false
+      required: [name, port, protocol]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 8080
+        protocol:
+          type: string
+          enum: [http, tcp, udp]
+          description: Route で外に出せるのは http だけ
+
+    Resources:
+      type: object
+      additionalProperties: false
+      description: |
+        省いた項目は既定値。指定できる最大値は環境変数で決める。
+        メモリは確保量と上限を同じにする。CPU は確保量だけで、上限は付けない。
+      properties:
+        cpu_millis:
+          type: integer
+          minimum: 1
+          default: 250
+        memory_mib:
+          type: integer
+          minimum: 1
+          default: 256
+        ephemeral_storage_mib:
+          type: integer
+          minimum: 1
+          default: 1024
+          description: 一時的なディスク(コンテナ内に書いたファイルやログ)。超えた Instance は追い出される
+
+    HealthCheck:
+      type: object
+      additionalProperties: false
+      properties:
+        readiness:
+          $ref: "#/components/schemas/Probe"
+        liveness:
+          $ref: "#/components/schemas/Probe"
+      description: |
+        readiness を省くと、http か tcp のポートがあれば最初のポートに TCP 接続で確かめる。
+        liveness を省くと、確かめない。
+
+    Probe:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [http, tcp, command]
+        port:
+          type: string
+          description: "`http` と `tcp` で使う。Spec の ports の名前"
+          example: web
+        path:
+          type: string
+          description: "`http` で使う。GET するパス"
+          example: /healthz
+        command:
+          type: array
+          items:
+            type: string
+          description: "`command` で使う。0 で終われば成功"
+        initial_delay_seconds:
+          type: integer
+          minimum: 0
+          default: 0
+          description: 確かめ始めるまでの猶予
+        period_seconds:
+          type: integer
+          minimum: 1
+          default: 10
+        timeout_seconds:
+          type: integer
+          minimum: 1
+          default: 1
+        failure_threshold:
+          type: integer
+          minimum: 1
+          default: 3
+          description: 続けて何回失敗したら失敗とみなすか
+
+    Mount:
+      type: object
+      additionalProperties: false
+      required: [volume, path]
+      properties:
+        volume:
+          $ref: "#/components/schemas/Name"
+        path:
+          type: string
+          description: コンテナの中の絶対パス
+          example: /var/lib/mysql
+        read_only:
+          type: boolean
+          default: false
+
+    ApiPermission:
+      type: object
+      additionalProperties: false
+      required: [action, workload]
+      properties:
+        action:
+          type: string
+          enum: [workload.read, workload.scale, workload.restart, workload.logs]
+          description: |
+            - `workload.read`: Workload、Spec、Instance を読む
+            - `workload.scale`: 台数を変える
+            - `workload.restart`: 再起動する
+            - `workload.logs`: ログを読む
+        workload:
+          type: string
+          description: 対象の Workload の name(同じ Tenant の中)。`*` なら Tenant の中のすべて
+          example: api
+
+    # ---------------------------------------------------------- Instance
+    Instance:
+      type: object
+      required: [id, spec_version, state, restarts]
+      properties:
+        id:
+          type: string
+          description: Pod 名
+          example: api-7d9f6c5b8-abcde
+        spec_version:
+          type: integer
+        state:
+          type: string
+          enum: [starting, running, failed, terminated]
+        restarts:
+          type: integer
+          description: Kubernetes が自動で再起動した回数
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_error:
+          type: string
+          nullable: true
+          description: 前に落ちたときの理由(終了コード、OOMKilled など)
+
+    # ---------------------------------------------------------- ログ
+    LogEntry:
+      type: object
+      required: [time, instance, spec_version, stream, message]
+      properties:
+        time:
+          type: string
+          format: date-time
+        workload_id:
+          type: string
+          format: uuid
+          description: Tenant のログの API だけで返す
+        instance:
+          type: string
+        spec_version:
+          type: integer
+        stream:
+          type: string
+          enum: [stdout, stderr]
+        message:
+          type: string
+
+    LogPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          description: 古い順
+          items:
+            $ref: "#/components/schemas/LogEntry"
+        next_cursor:
+          $ref: "#/components/schemas/NextCursor"
+
+    # ---------------------------------------------------------- Volume
+    CreateVolumeRequest:
+      type: object
+      additionalProperties: false
+      required: [name, size_gib]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        size_gib:
+          type: integer
+          minimum: 1
+          example: 10
+        shared:
+          type: boolean
+          default: false
+          description: false は専有(1つの Workload から、count 1 まで)、true は共有(複数の Workload から)
+
+    ResizeVolumeRequest:
+      type: object
+      additionalProperties: false
+      required: [size_gib]
+      properties:
+        size_gib:
+          type: integer
+          minimum: 1
+
+    Volume:
+      type: object
+      required: [id, tenant_id, name, size_gib, shared, status, reason, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: mysql-data
+        size_gib:
+          type: integer
+        shared:
+          type: boolean
+        status:
+          type: string
+          enum: [creating, ready, resizing, deleting]
+        reason:
+          type: string
+          nullable: true
+        mounted_by:
+          type: array
+          description: 今の版の Spec でマウントしている Workload の ID(終わった job は含めない)
+          items:
+            type: string
+            format: uuid
+        created_at:
+          type: string
+          format: date-time
+
+    # ---------------------------------------------------------- Route
+    CreateRouteRequest:
+      type: object
+      additionalProperties: false
+      required: [host, path, workload_id, port]
+      properties:
+        host:
+          type: string
+          description: 公開するホスト名。1つの host は1つの Tenant だけが使える
+          example: api.example.com
+        path:
+          type: string
+          description: パスの前方一致
+          pattern: "^/"
+          default: /
+          example: /
+        workload_id:
+          type: string
+          format: uuid
+          description: 向け先。同じ Tenant の `long_running` の Workload
+        port:
+          type: string
+          description: 向け先の今の版の Spec の ports の名前(protocol が http のもの)
+          example: web
+
+    UpdateRouteRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        workload_id:
+          type: string
+          format: uuid
+        port:
+          type: string
+
+    Route:
+      type: object
+      required: [id, tenant_id, host, path, workload_id, port, status, reason, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        host:
+          type: string
+        path:
+          type: string
+        workload_id:
+          type: string
+          format: uuid
+        port:
+          type: string
+        status:
+          $ref: "#/components/schemas/ResourceStatus"
+        reason:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    # ---------------------------------------------------------- エラー
     Error:
       type: object
       required: [error]
       properties:
         error:
-          type: string
-          description: エラーメッセージ
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: |
+                PaaS が判断に使う、変わらない文字列。主なもの:
+                `invalid_request` `unsupported_media_type` `unauthorized` `forbidden` `not_found`
+                `name_taken` `deleting` `quota_exceeded` `not_supported_for_job` `image_not_found` `spec_too_large`
+                `registry_unavailable` `volume_not_found` `volume_in_use` `dedicated_volume_count`
+                `route_targets_workload` `port_used_by_route` `route_target_not_long_running` `host_taken` `route_conflict`
+                `resizing` `cluster_unavailable`
+              example: name_taken
+            message:
+              type: string
+              description: 人が読むための説明(日本語)。変わることがある
+            details:
+              type: array
+              description: 入力の不正(400)のとき、項目ごとの理由
+              items:
+                type: object
+                required: [field, message]
+                properties:
+                  field:
+                    type: string
+                    example: spec.ports[0].port
+                  message:
+                    type: string
 
   responses:
     Error:
-      description: エラー(400 入力不正 / 404 対象なし / 409 名前の重複、クラスタとの不一致、削除中の変更 / 415 Content-Type 不正 / 500 内部エラー)
+      description: |
+        エラー。400 入力不正 / 401 鍵が無いか正しくない / 403 権限が無い / 404 対象が無い /
+        409 今の状態と合わない / 415 Content-Type 不正 / 502 レジストリに問い合わせられない / 503 DB か Kubernetes に接続できない
       content:
         application/json:
           schema:

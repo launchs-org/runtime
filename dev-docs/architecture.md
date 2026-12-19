@@ -1,5 +1,7 @@
 # 設計
 
+全体の図は `dev-docs/architecture.drawio`(draw.io で開く)にある。
+
 ## サービス
 
 | サービス | 役割 | 状態 |
