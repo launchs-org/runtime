@@ -66,6 +66,7 @@
 - 2026-12-19: DB の設計は dev-docs/database.md。削除の受け付け(delete_requested_at、runner)と状態(status、watcher)を別の列にする。Workload の鍵は reconciler が作り、watcher が使えなくする。
 - 2026-12-19: ログは k8s の API(pods/log)では集めず、Fluent Bit のままにする。取りこぼしに強く、負荷が各ノードに分かれるため。
 - 2026-12-19: RBAC は dev-docs/rbac.md。reconciler に ConfigMap と Secret を読む権限は与えない。namespace を Tenant に絞る仕組み(ValidatingAdmissionPolicy など)は入れず、乗っ取られたらクラスタ全体が取られるリスクを受け入れる。
+- 2026-12-19: 実装の順番は dev-docs/plan.md。最初の段階で今の実装を全部消して作り直す。開発中は実行基盤を Docker で動かし、k3s の中に移すのは最後の段階。動作確認は Go の E2E テスト(task e2e)にする。
 
 ## まだ無いもの
 
