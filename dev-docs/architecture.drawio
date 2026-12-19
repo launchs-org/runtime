@@ -1,0 +1,134 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="current" name="現状のアーキテクチャ">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1300" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- タイトル -->
+        <mxCell id="title" value="launchs 現状のアーキテクチャ(2026-12-16 時点の main)" style="text;html=1;fontSize=18;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="20" y="0" width="700" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- 利用者 -->
+        <mxCell id="user" value="利用者&lt;br&gt;(curl / runner/docs/api.http)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;" vertex="1" parent="1">
+          <mxGeometry x="60" y="110" width="30" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Docker Compose の範囲 -->
+        <mxCell id="compose" value="Docker Compose(task up / task k3s:up)&lt;br&gt;&lt;font style=&quot;font-size:11px;font-weight:normal&quot;&gt;ポートはホストの 127.0.0.1 にだけ公開&lt;/font&gt;" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;dashed=1;fillColor=none;strokeColor=#666666;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="180" y="40" width="660" height="660" as="geometry" />
+        </mxCell>
+
+        <!-- runner -->
+        <mxCell id="runner" value="runner(API サーバー)" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="220" y="90" width="320" height="290" as="geometry" />
+        </mxCell>
+        <mxCell id="r_ctrl" value="controller&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;HTTP の入出力(/healthz は cluster を直接呼ぶ)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="250" y="120" width="260" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="r_svc" value="service&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;作成 / スケーリング / 削除の手順&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="250" y="200" width="260" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="r_repo" value="repository&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;DB(GORM)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="250" y="290" width="120" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="r_cluster" value="cluster&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Kubernetes の操作&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="390" y="290" width="120" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="e_r1" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;" edge="1" parent="1" source="r_ctrl" target="r_svc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_r2" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="r_svc" target="r_repo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_r3" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;exitX=0.75;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="r_svc" target="r_cluster">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- watcher -->
+        <mxCell id="watcher" value="watcher(3 秒ごとに実行)" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;verticalAlign=top;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="220" y="430" width="320" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="w_svc" value="service&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;削除の完了を確認する&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="250" y="460" width="260" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="w_cluster" value="cluster&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Kubernetes の確認&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="250" y="540" width="120" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="w_repo" value="repository&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;DB(GORM)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="390" y="540" width="120" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="e_w1" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="w_svc" target="w_cluster">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_w2" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;exitX=0.75;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="w_svc" target="w_repo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- PostgreSQL と migrate -->
+        <mxCell id="pg" value="PostgreSQL&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;deployments テーブル&lt;br&gt;(status: created / deleting)&lt;/font&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#fff2cc;strokeColor=#d6b656;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="620" y="410" width="160" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="migrate" value="migrate&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;起動時に 1 回だけ実行して終了&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="620" y="590" width="160" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Kubernetes クラスタ -->
+        <mxCell id="k8s" value="Kubernetes クラスタ&lt;br&gt;&lt;font style=&quot;font-size:11px;font-weight:normal&quot;&gt;動作確認は k3s(task k3s:up)&lt;br&gt;namespace は K8S_NAMESPACE(既定 default)&lt;/font&gt;" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;verticalAlign=top;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="900" y="80" width="320" height="550" as="geometry" />
+        </mxCell>
+        <mxCell id="k_deploy" value="Deployment&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;名前 = deployments.name&lt;br&gt;ラベル launchs.org/deployment-id = deployments.id&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="940" y="285" width="240" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="k_pod3" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="420" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="k_pod2" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="990" y="430" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="k_pod" value="Pod × replicas" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="980" y="440" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="e_k1" value="Kubernetes が作る" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;dashed=1;fontSize=10;labelBackgroundColor=#e1d5e7;entryX=0.5;entryY=0;" edge="1" parent="1" source="k_deploy" target="k_pod">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- 外部との通信 -->
+        <mxCell id="e_user" value="HTTP 127.0.0.1:8080&lt;br&gt;POST / PATCH / DELETE&lt;br&gt;/api/v1/deployments&lt;br&gt;GET /healthz" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;fontSize=10;labelBackgroundColor=#ffffff;entryX=0;entryY=0.5;" edge="1" parent="1" source="user" target="r_ctrl">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_rdb" value="トランザクション&lt;br&gt;作成: INSERT / 変更・削除: SELECT … FOR UPDATE" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="r_repo" target="pg">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="310" y="400" />
+              <mxPoint x="700" y="400" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_rk8s" value="作成 / 置き換え / 削除の指示&lt;br&gt;(削除は Foreground。ID ラベルが違えば触らない)" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;fontSize=10;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="r_cluster" target="k_deploy">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_wdb" value="deleting の行を取得&lt;br&gt;消え終わった行を削除" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;fontSize=10;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="w_repo" target="pg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_wk8s" value="Deployment が残っているか確認(get、全 namespace)" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=1;" edge="1" parent="1" source="w_cluster" target="k8s">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="310" y="720" />
+              <mxPoint x="1060" y="720" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_mig" value="AutoMigrate&lt;br&gt;(runner と watcher より先)" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;fontSize=10;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;" edge="1" parent="1" source="migrate" target="pg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- shared -->
+        <mxCell id="shared" value="&lt;b&gt;shared/&lt;/b&gt;(runner・watcher・migrate が使う Go モジュール)&lt;br&gt;model: Deployment、status、ラベル名、テーブル定義(gorm タグ) / kube: Kubernetes への接続(kubeconfig か Pod の ServiceAccount)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;align=left;spacingLeft=10;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="180" y="750" width="1040" height="50" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
