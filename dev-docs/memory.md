@@ -65,13 +65,14 @@
 - 2026-12-19: ログの保存期間は全体で1つにする(Tenant ごとに変える決定をやめた)。ログは Fluent Bit から新しいサービス logger が受け取って DB に書く。
 - 2026-12-19: DB の設計は dev-docs/database.md。削除の受け付け(delete_requested_at、runner)と状態(status、watcher)を別の列にする。Workload の鍵は reconciler が作り、watcher が使えなくする。
 - 2026-12-19: ログは k8s の API(pods/log)では集めず、Fluent Bit のままにする。取りこぼしに強く、負荷が各ノードに分かれるため。
+- 2026-12-19: RBAC は dev-docs/rbac.md。reconciler に ConfigMap と Secret を読む権限は与えない。namespace を Tenant に絞る仕組み(ValidatingAdmissionPolicy など)は入れず、乗っ取られたらクラスタ全体が取られるリスクを受け入れる。
 
 ## まだ無いもの
 
 - 一覧と詳細の取得
 - Pod の起動状態の確認
 - API の認証(PaaS の鍵と Workload の鍵。設計は concepts.md)
-- クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限は必要な種類と操作だけに絞り、cluster-admin は使わない。
+- クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。
 
 ## 考慮事項
 

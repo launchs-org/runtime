@@ -346,7 +346,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 利用者のコンテナを隔離するための RuntimeClass(gVisor など)がある。
 - NetworkPolicy が効く CNI を使っている(k3s の標準構成は対応している)。
 - 実行基盤の PostgreSQL のバックアップは、実行基盤の外(運用)で取る。DB が常に正なので、古いバックアップから戻すと、その後に作ったものはクラスタから消える。
-- runner、reconciler、watcher、migrate の権限は(logger は Kubernetes の権限を持たない。Fluent Bit は Pod のラベルを読む権限だけ)、上の表のとおり分けたうえで、使う種類(Namespace、Deployment、Job、Pod、Service、Ingress、PVC、ConfigMap、Secret、NetworkPolicy、ResourceQuota、Event)と操作だけを ClusterRole で許す。migrate は作り方の移行で置き換えを行うので、reconciler と同じ書き込みの権限が要る。watcher は失敗の理由(空きノードが無い、上限超過など)を Event から読む。cluster-admin は使わない。乗っ取られたときの被害を小さくするため。
+- runner、reconciler、watcher、migrate の権限は(詳しくは `dev-docs/rbac.md`。logger は Kubernetes の権限を持たない。Fluent Bit は Pod のラベルを読む権限だけ)、上の表のとおり分けたうえで、使う種類(Namespace、Deployment、Job、Pod、Service、Ingress、PVC、ConfigMap、Secret、NetworkPolicy、ResourceQuota、Event)と操作だけを ClusterRole で許す。migrate は作り方の移行で置き換えを行うので、reconciler と同じ書き込みの権限が要る。watcher は失敗の理由(空きノードが無い、上限超過など)を Event から読む。cluster-admin は使わない。乗っ取られたときの被害を小さくするため。
 
 ## 検証用の環境(task k3s:up)
 
