@@ -64,6 +64,7 @@
 - 2026-12-19: 消した Volume を使う版への巻き戻しは常に 409。PaaS が同じ name の Volume を先に作る。Tenant の name は表示用で重複してよい。
 - 2026-12-19: ログの保存期間は全体で1つにする(Tenant ごとに変える決定をやめた)。ログは Fluent Bit から新しいサービス logger が受け取って DB に書く。
 - 2026-12-19: DB の設計は dev-docs/database.md。削除の受け付け(delete_requested_at、runner)と状態(status、watcher)を別の列にする。Workload の鍵は reconciler が作り、watcher が使えなくする。
+- 2026-12-19: ログは k8s の API(pods/log)では集めず、Fluent Bit のままにする。取りこぼしに強く、負荷が各ノードに分かれるため。
 
 ## まだ無いもの
 

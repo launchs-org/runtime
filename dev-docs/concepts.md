@@ -265,6 +265,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 集めるのは、コンテナの標準出力と標準エラーだけ。ファイルにログを書くアプリは、標準出力に出すように設定してもらう。
 - 保存先は PostgreSQL で、実行基盤の「あるべき状態」を持つ DB と同じものを使う。各ノードで動く Fluent Bit が集めて HTTP で logger(ログを受け取るサービス)に送り、logger が Tenant、Workload、Instance ごとの列に分けてまとめて書き込む。
   - Fluent Bit から直接 DB に書かないのは、Fluent Bit が決まった形(tag、時刻、JSON)のテーブルにしか書けないことと、受け取り方(長すぎる行を切る、後で量の上限を足すなど)を Go で制御したいため。Fluent Bit に DB の接続先を渡さずにも済む。
+  - Kubernetes の API(`pods/log`)で watcher が集める案は採らない(2026-12-19)。API で読めるのは今のログファイルだけなので、watcher が止まっている間にファイルが切り替わるとその分を取りこぼし、コンテナごとに API サーバー経由の接続を張るので、規模が大きくなると API サーバーと watcher に負荷が集まるため。
   - logger は Kubernetes の権限を持たない。どのログがどの Workload のものかは、Fluent Bit が付ける Pod のラベル(`launchs.org/tenant-id` など)で分ける。
   - logger は、ログの古いパーティションの削除と、消した Tenant のログの削除も行う。テーブルの形は `dev-docs/database.md` にある。
   - 日ごとのパーティションに分けて保存する。古い日の分は行を1つずつ消さずに丸ごと捨てられるので、ローテーションが軽く済む。
