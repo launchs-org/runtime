@@ -56,8 +56,8 @@ Tenant t-1(= namespace)
 
 | リソース | 役割 | 作る Kubernetes のもの |
 |---|---|---|
-| Tenant | 利用者の区切り。他の Tenant とは通信もリソースも分ける | Namespace、NetworkPolicy |
-| Workload | ずっと存在する本体。名前、種類、台数、今の Spec の版を持つ | Deployment か Job、Service(ポートがあれば) |
+| Tenant | 利用者の区切り。他の Tenant とは通信もリソースも分ける | Namespace、NetworkPolicy、ResourceQuota |
+| Workload | 動かすものの本体。`long_running` はずっと存在し、`job` は1回の実行。名前、種類、台数、今の Spec の版を持つ | Deployment か Job、Service(ポートがあれば) |
 | Spec | 何を動かすか。Workload ごとの版つきで、作ったら変えない | Pod のひな形、版ごとの ConfigMap と Secret |
 | Instance | 実際に動いている1つ。DB には持たず、Kubernetes から読む | Pod |
 | Volume | 永続化するデータの入れ物。Workload とは独立している | PVC |
@@ -71,6 +71,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 |---|---|
 | `id` / `name` | namespace 名は ID から作る |
 | `log_retention` | ログの保存期間。既定 7 日 |
+| `status` / `reason` | `creating` / `ready` / `deleting` と、その理由 |
 | `quota` | 使える上限(CPU、メモリ、Volume の合計容量、Workload の数)。作成時と後からの変更で PaaS が指定する。省略したら環境変数の既定値を使う |
 
 - 同じ Tenant の中の通信だけを許可する。他の namespace からの通信は NetworkPolicy で塞ぐ。
@@ -81,7 +82,8 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - Tenant を削除すると、中の Workload、Volume、Route もすべて消す(namespace ごと消す)。Volume のデータも消え、取り返しはつかない。
   - このときは「Route が向いている Workload の削除は 409」「マウント中の Volume の削除は 409」のルールを適用しない。これらは個別に削除するときだけのルール。
 - namespace には Pod Security の `baseline` を付ける(`pod-security.kubernetes.io/enforce=baseline`)。runner の作る manifest に誤りがあっても、特権コンテナや hostPath を Kubernetes が拒否するようにするため。root での実行は baseline でも許される。
-- `quota` は Kubernetes の ResourceQuota にする。料金プランに合わせて PaaS が値を決める。一時的なディスクも上限に含める。
+- `quota` のうち CPU、メモリ、Volume の容量、一時的なディスクは Kubernetes の ResourceQuota にする。Workload の数は runner が DB で数えて確かめる(終わった `job` を数えないため)。料金プランに合わせて PaaS が値を決める。
+  - CPU は上限(limits)を付けないので、ResourceQuota では CPU の確保量(requests)だけを数える。limits.cpu を数えると、上限の無い Pod が作れなくなるため。
 
 ### Workload
 
@@ -89,7 +91,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 |---|---|
 | `id` / `name` | ID は UUID v7。name は Tenant の中で一意で、Kubernetes 側のもの(Deployment、Job、Service など)の名前と DNS 名にもそのまま使う |
 | `type` | `long_running`(動かし続ける)か `job`(1回実行して終わる) |
-| `count` | `long_running` だけ。動かす数。0 で停止 |
+| `count` | `long_running` だけ。動かす数。0 で停止。作るときも 0 にでき、そのときは `stopped` から始まる |
 | `spec_version` | 今動かすべき Spec の版 |
 | `restart_generation` | `long_running` だけ。再起動を指示した回数。API はこれを 1 増やすだけで、reconciler が反映する。Instance の `restarts`(Kubernetes が自動で再起動した回数)とは別物 |
 | `observed_spec_version` | 全台への反映が終わった版。`spec_version` と同じなら反映済み |
@@ -97,6 +99,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | `reason` | `degraded` などの理由(イメージが取れない、起動してすぐ落ちる、メモリ不足など) |
 | `ready_count` | 実際に動いている数(Kubernetes から反映する) |
 | `internal_address` | クラスタ内のアドレス。ポートが無ければ空 |
+| `exit_code` / `finished_at` | `job` だけ。終了コードと終わった時刻 |
 
 - `long_running` は Deployment で、`job` は Job で動かす。中身(Spec)の形はどちらも同じ。
 - name は DNS の名前の制約に合わせる(英小文字で始まり、英小文字・数字・`-` だけで 63 文字以内)。作った後は変えられない。
@@ -128,10 +131,12 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 
 - 中身(イメージ、env、files)を変えるときは、新しい版を作って `spec_version` を切り替える。Kubernetes ではローリング更新になる。
 - 新しい版を作るのは、中身が今の版と違うときだけにする。同じ中身を送られたら、版を作らずに今の版を返す。PaaS が要求を送り直しても、意図しない再起動が起きないようにするため。
+  - 比べるのは、イメージを digest に固定した後の中身。
   - 秘密の値は暗号化すると毎回違う値になるので、今の版を復号して、暗号化する前の値で比べる。
 - 中身を変えずに入れ替えたい(再起動したい)ときは、`POST /workloads/{id}/restart` を使う。版の履歴を、中身の変更だけにしておくため。ローリング更新で順に入れ替える(`kubectl rollout restart` と同じ仕組みで、Pod のひな形の注釈に `restart_generation` を書く)。
 - 台数だけを変えるときは Workload の `count` を変える。Spec は作らない。
-- 巻き戻しは `spec_version` を古い版に向け直す。
+- 巻き戻しは `spec_version` を古い版に向け直す。新しい版を送るときと同じ確認(Route が使っているポート、マウントする Volume、権限)を行う。
+  - 古い版の ConfigMap と Secret を掃除で消していても、DB に中身があるので reconciler が作り直す。
 - タグ(`nginx:latest` など)で指定されたイメージは、Spec を受け取ったときに実行基盤がレジストリに問い合わせて digest に固定する。タグは後から中身が変わるので、そのままだと作り直された Instance だけが新しい中身を取り、同じ版で中身が混ざるため。同じ版なら必ず同じ中身になり、巻き戻しも正確になる。
   - タグの最新を使いたいときは、同じ Spec を送り直す。digest が変わっていれば新しい版になる。
   - レジストリにイメージが見つからなければ、Spec を受け付けない(400)。
@@ -175,9 +180,9 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - `InvalidImageName` など、待っても直らない理由が出たときは、やり直さずに `failed` にする(`long_running` と同じ)。
 - 途中で止めたいときは、Workload を削除する(停止 = 削除)。実行中の Job と Pod を止めて消し、DB の行も消す。
 - 終わったら、watcher が結果(成功か失敗か、終了コード、終わった時刻)を DB に記録する。reconciler は、結果が記録済みの job を見つけてから Kubernetes の Job と Pod を消す。Workload と結果は、PaaS が削除するまで残る。
-- 終わった `job`(`succeeded` と `failed`)は、専有の Volume の「マウント中」にも、Tenant の上限の Workload の数にも数えない。実際にはもう何も動いていないため。job で Volume にデータを入れてから、別の Workload でその Volume を使える。
   - Kubernetes の自動削除(`ttlSecondsAfterFinished`)は使わない。結果を記録する前に消えることがあるため。
   - Pod を消してもログが残るように、ログは実行基盤が集めて別に保存する(「ログ」の節)。
+- 終わった `job`(`succeeded` と `failed`)は、専有の Volume の「マウント中」にも、Tenant の上限の Workload の数にも数えない。実際にはもう何も動いていないため。job で Volume にデータを入れてから、別の Workload でその Volume を使える。
 
 ### Instance
 
@@ -192,9 +197,10 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 
 | 項目 | 内容 |
 |---|---|
-| `id` / `name` | |
+| `id` / `name` | name は Tenant の中で一意で、PVC の名前にそのまま使う。Workload の name と同じ制約(DNS の名前、変更不可、削除中と同じ name は 409) |
 | `size` | 容量。増やせるが減らせない |
 | `shared` | false: 専有(ReadWriteOnce)、true: 共有(ReadWriteMany) |
+| `status` / `reason` | `creating` / `ready` / `resizing`(容量を増やしている間) / `deleting` と、その理由 |
 
 - ストレージクラスは環境変数で指定する。既定は Longhorn を想定する。
 - Workload を消しても、Spec を差し替えても、Volume は残る。
@@ -210,13 +216,15 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 
 | 項目 | 内容 |
 |---|---|
+| `id` | Kubernetes の Ingress の名前は ID から作る(Route は名前を持たない) |
 | `host` | 公開するホスト名 |
 | `path` | パスの前方一致(例: `/`、`/api`) |
 | `workload_id` | 向け先の Workload |
 | `port` | Spec の `ports` の名前。protocol が `http` のものだけ指定できる |
+| `status` / `reason` | `creating` / `ready` / `deleting` と、その理由 |
 
 - Route は Workload の Service を指す。Workload とは独立していて、別の Workload に付け替えられる。
-- Route が向いている Workload の削除と、Route が使っているポートを無くす Spec の更新は 409 で断る。PaaS が先に Route を消すか付け替える。
+- Route が向いている Workload の削除と、Route が使っているポートを無くす Spec の更新(巻き戻しも含む)は 409 で断る。PaaS が先に Route を消すか付け替える。
 - 向けられるのは `long_running` の Workload だけ。`job` に向けようとしたら断る(すぐ終わって消えるため)。
 - 1つの host は1つの Tenant だけが使える。同じ host とパスの組み合わせは作れない。
 - WebSocket も通す。
@@ -234,7 +242,8 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 
 - 実行基盤が持つのは機械どうしの認証だけ。利用者、パスワード、ログインは PaaS の仕事のまま。
 - Workload の鍵は Spec の版ごとに実行基盤が作り、その版のコンテナに環境変数(`LAUNCHS_API_TOKEN` と `LAUNCHS_API_URL`)で渡す。ローリング更新中も、各 Instance は自分の版の権限で動く。
-- DB には鍵のハッシュだけを持つ。Workload を消すと、その鍵は使えなくなる。
+- DB には鍵のハッシュだけを持つ。
+- 有効なのは、今の版と、ローリング更新でまだ動いている古い版の鍵だけ。古い版の Instance が無くなったら、その版の鍵は使えなくする。漏れた古い鍵が使われ続けないようにするため。巻き戻したときは、その版の鍵を作り直す。Workload を消すと、すべての鍵が使えなくなる。
 - 権限を与える操作は PaaS の鍵だけができる。`api_permissions` を含む Spec を送ること、権限の変わる巻き戻しがこれに当たる。Workload が自分より強い権限の Workload を作って、権限を広げられないようにするため。
 - `api_permissions` を持つ Workload だけ、実行基盤の API への通信を NetworkPolicy で許す(他のクラスタ内の通信は塞いだまま)。
 - 権限は Spec に持たせるので、変えるときは新しい版になり、再起動する。巻き戻すと権限も戻る。
@@ -243,10 +252,11 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 
 - ログの収集、保存、古いものの削除(ローテーション)、取得の API は実行基盤が受け持つ。PaaS は API を呼ぶだけでログを見られる。
 - 終わって Pod を消した `job` のログも、保存期間の間は見られるようにする。
+- 削除した Workload のログも、保存期間が過ぎるまで残す。止めた(削除した)job のログを後で調べられるようにするため。削除した Workload のログは `GET /tenants/{id}/logs?workload_id=...` で取得する。Tenant を削除したときは、ログもすぐ消す。
 - 集めるのは、コンテナの標準出力と標準エラーだけ。ファイルにログを書くアプリは、標準出力に出すように設定してもらう。
 - 保存先は PostgreSQL で、実行基盤の「あるべき状態」を持つ DB と同じものを使う。各ノードで動く収集役(Fluent Bit など)が集めて、まとめて書き込む。
   - 日ごとのパーティションに分けて保存する。古い日の分は行を1つずつ消さずに丸ごと捨てられるので、ローテーションが軽く済む。
-  - ログの量が多いと DB が重くなり、他の処理に影響する。多くなったら、保存先を分けることを考える。
+  - ログの量が多いと DB が重くなり、他の処理に影響する。Tenant ごとのログの量の上限は今は設けない(2026-12-19 に判断)。多くなったら、上限を設けるか保存先を分けることを考える。
 - 保存期間は既定 7 日で、Tenant ごとに PaaS が指定できる(Tenant の `log_retention`)。ノードの上のログファイルは kubelet が切り替える(既定 10MiB × 5 ファイル)。
 - 取得は `GET /workloads/{id}/logs`。期間、Instance、件数を指定でき、`follow=true` で新しいログを流し続ける。
 
@@ -259,7 +269,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | `udp` | 使える | 使えない |
 
 - Service は実行基盤が Workload ごとに自動で作る。PaaS からは渡さない。ポートが無い Workload には作らない。
-- クラスタ内のアドレスは `<Workload 名>.<namespace>.svc.cluster.local`。Kubernetes の DNS が解決するので、実行基盤は何もしない。
+- クラスタ内のアドレスは `<Workload 名>.<namespace>.svc.cluster.local`。Kubernetes の DNS が解決するので、実行基盤は何もしない。同じ Tenant の中からは `<Workload 名>` だけでも届く(例: `mysql:3306`)。
 - TCP と UDP をクラスタの外に公開することはしない。
 
 ## 秘密の値
@@ -299,12 +309,16 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
   - Kubernetes にある YAML をそのまま比べないのは、Kubernetes が既定値や管理用の情報を書き足すので、毎回「変わった」になるため。
   - 置き換えたときに再起動するかは Kubernetes に任せる。Pod のひな形が変わったときだけ再起動(ローリング更新)になり、ラベルの追加などでは再起動しない。
   - 一斉に再起動しないよう、一度に置き換える数を絞る。
+  - 置き換えがすべて終わる(ローリング更新が終わる)まで待ってから、runner、reconciler、watcher を起動する。Workload が多いと、起動に時間がかかる。
+  - 置き換えた Workload のローリング更新が `deploy_timeout` を過ぎても終わらなければ、その Workload を `degraded`(理由: 作り方の移行に失敗)にして、残りの置き換えを続ける。1つの失敗で実行基盤全体が起動できなくならないようにするため。失敗した Workload は人が対応する。
+  - watcher はまだ起動していないので、ローリング更新が終わったかは migrate 自身が確かめる。状態の列(`status` など)は普段は watcher だけが書くが、この間は watcher が動いていないので、migrate が書いても競合しない。
   - selector など、Kubernetes が後から変更を拒む項目は最初に決めて変えない。変えるときは、作り直しの手順をその都度用意する。
 - runner、reconciler、watcher は、どれも複数台で動かしてよい。reconciler と watcher は、それぞれ PostgreSQL のロックでリーダーを1台選び、その1台だけが動く。
   - 接続が切れたことに PostgreSQL が気づくまでの間、古いリーダーと新しいリーダーが同時に動くことがある。2台が同時に動いても壊れないように、Kubernetes の更新には必ず resourceVersion を付けて(先に変えられていたら失敗させる)、DB の更新は行ロックで守る。接続には `idle_in_transaction_session_timeout` などを付けて、切断に早く気づかせる。
 
 ## 削除
 
+- Tenant、Workload、Volume、Route は、どれも同じ流れで消す。runner が行を `deleting` にし、reconciler が Kubernetes に削除を指示し、watcher が消え終わったことを確かめて行を消す。作成も同じく、watcher が使える状態になったのを確かめて `ready`(Workload は `running` など)にする。
 - Workload の Kubernetes のもの(ConfigMap、Secret、Service)には、Deployment(か Job)を持ち主とする ownerReferences を付ける。持ち主を消せば、残りは Kubernetes が消す。
 - 消し終わったことを watcher が確認して、DB の行を消す。
 - 古い版の ConfigMap と Secret は、直近の何個かだけを残して消す(後で実装する)。
@@ -318,7 +332,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 利用者のコンテナを隔離するための RuntimeClass(gVisor など)がある。
 - NetworkPolicy が効く CNI を使っている(k3s の標準構成は対応している)。
 - 実行基盤の PostgreSQL のバックアップは、実行基盤の外(運用)で取る。DB が常に正なので、古いバックアップから戻すと、その後に作ったものはクラスタから消える。
-- runner、reconciler、watcher の権限は、上の表のとおり分けたうえで、使う種類(Namespace、Deployment、Job、Pod、Service、Ingress、PVC、ConfigMap、Secret、NetworkPolicy、ResourceQuota)と操作だけを ClusterRole で許す。cluster-admin は使わない。乗っ取られたときの被害を小さくするため。
+- runner、reconciler、watcher、migrate の権限は、上の表のとおり分けたうえで、使う種類(Namespace、Deployment、Job、Pod、Service、Ingress、PVC、ConfigMap、Secret、NetworkPolicy、ResourceQuota、Event)と操作だけを ClusterRole で許す。migrate は作り方の移行で置き換えを行うので、reconciler と同じ書き込みの権限が要る。watcher は失敗の理由(空きノードが無い、上限超過など)を Event から読む。cluster-admin は使わない。乗っ取られたときの被害を小さくするため。
 
 ## 検証用の環境(task k3s:up)
 
@@ -337,6 +351,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 ## 後で考えること(今は対象外)
 
 - 自動スケール(スケーラーを Workload として作り、実行基盤の API で台数を変える形を想定)
+  - スケーラーと PaaS の両方が同じ Workload の `count` を書くと、後から書いた方が勝つ。スケーラーに任せた Workload の `count` を PaaS が触らない決まりが要る。
 - 使用量のメトリクス(kubelet から取る)
 - 定期実行(cron)
 - ポート転送、GPU
