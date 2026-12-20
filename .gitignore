@@ -2,3 +2,4 @@
 .k3s/
 .task
 .DS_Store
+.tools/

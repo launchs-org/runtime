@@ -41,7 +41,13 @@ watcher/
   Dockerfile / docs/
   src/                main.go / config / service / repository / cluster
 e2e/                  E2E テスト(task e2e)
+tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、カバレッジの下限)
 dev-docs/             開発者向けドキュメント
+  specs/              段階ごとの仕様書(template.md から作る)
+.golangci.yml         lint の設定(層の依存なども止める)
+.claude/              Claude Code の hooks、レビュー用の agent、スキル phase-review
+.githooks/            git の hooks(task hooks:install で有効にする)
+.github/              CI(GitHub Actions)と PR のひな形
 ```
 
 ## 層の依存

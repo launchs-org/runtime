@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/launchs-org/migration/testdb"
 	"gorm.io/gorm"
+
+	"github.com/launchs-org/migration/testdb"
 )
 
 // テストでは間隔を短くして、交代を早く確かめる
@@ -56,7 +57,9 @@ func startLeader(test *testing.T, databaseURL, name string) *leaderUnderTest {
 	}()
 	test.Cleanup(func() {
 		cancel()
-		<-subject.done
+		if err := <-subject.done; err != nil {
+			test.Errorf("リーダーの選出がエラーで終わりました: %v", err)
+		}
 		if sqlDB, err := db.DB(); err == nil {
 			sqlDB.Close()
 		}

@@ -79,6 +79,13 @@
 - 2026-12-21: API の呼び出し回数は Workload の鍵だけ制限する(runner の1台ごと、メモリの中で数える)。
 - 2026-12-21: 動かせる Kubernetes のバージョンの範囲をコードに持ち、migrate が確かめる。更新の手順は dev-docs/operations.md。
 
+- 2026-12-21: 品質保証の仕組みを作った(dev-docs/review.md)。段階ごとに仕様書(dev-docs/specs/)を書いて承認を受けてから作る。実装規約は dev-docs/conventions.md。
+- 2026-12-21: 自動の確認は手元(task check、hooks)と GitHub Actions の両方。golangci-lint、govulncheck、gitleaks、trivy、model と service のカバレッジ 80%。
+- 2026-12-21: 1文字の名前は varnamelen では止めきれない(使う範囲が短いと見逃す)ので、tools/checks で止める。
+- 2026-12-21: ハーネスは、編集のたびの整形と lint、コミットの前の task check:commit、危ない操作を断る hook。
+- 2026-12-21: 段階の終わりに、観点ごとのレビュー用 agent(規約、設計、セキュリティ、テスト)と /code-review を通してから PR を作る。main へは PR を通し、利用者がマージする。
+- 2026-12-21: Go を 1.27.5 に上げた(govulncheck が 1.27.4 の標準ライブラリと x/net の脆弱性を見つけたため)。govulncheck は -scan module で使う(v1.11.0 が Go 1.27 の標準ライブラリの型の確認でつまずくため)。
+
 ## まだ無いもの
 
 - 段階 1 以降のすべて(Tenant、Workload、Spec、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。

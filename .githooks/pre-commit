@@ -1,0 +1,14 @@
+#!/bin/sh
+# git の pre-commit。task hooks:install で有効にする(git config core.hooksPath .githooks)。
+# コミットの前に task check:commit(lint、テストとカバレッジ、ステージしたものの秘密の値)を通す。
+# 人がコミットするときも同じ確認を通すため、Claude Code の hooks ではなく git の hooks に置く。
+set -e
+
+# main には直接コミットしない(ブランチを切り、PR を通して人がマージする)
+branch=$(git rev-parse --abbrev-ref HEAD)
+if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+  echo "main には直接コミットしません。ブランチ(サービス名/機能名)を切ってください" >&2
+  exit 1
+fi
+
+exec task check:commit

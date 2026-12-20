@@ -15,8 +15,17 @@ vars:
     sh: id -u
   # 検証用の環境は compose.k3s.yaml を重ねて操作する
   K3S_COMPOSE: HOST_UID={{.HOST_UID}} docker compose -f compose.yaml -f compose.k3s.yaml
-  # Go のモジュール(テストと vet の対象)
-  GO_MODULES: shared migrate/migration migrate/src runner/src reconciler/src watcher/src
+  # Go のモジュール(テストと vet の対象)。モジュールを足したらここにも足す
+  GO_MODULES: shared migrate/migration migrate/src runner/src reconciler/src watcher/src tools/checks
+  # lint の対象(テストを動かさない E2E も含む)
+  LINT_MODULES: "{{.GO_MODULES}} e2e"
+  # 開発の道具。バージョンを固定し、リポジトリの .tools/bin に入れる(CI と手元で同じものを使うため)
+  TOOLS_BIN: "{{.ROOT_DIR}}/.tools/bin"
+  GO_TOOLCHAIN: go1.27.5
+  GOLANGCI_LINT_VERSION: v2.16.0
+  GOVULNCHECK_VERSION: v1.11.0
+  GITLEAKS_VERSION: v8.30.1
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
 
 # task <タスク名> で実行する。タスク一覧は task だけで表示される。
 tasks:
@@ -56,16 +65,103 @@ tasks:
       - docker compose exec postgres psql -U runner -d runner
 
   test:
-    desc: すべての go vet と go test(DB を使うテストのために PostgreSQL も起動する)
-    deps: [db:up]
+    desc: すべての go vet と go test、model と service のカバレッジの下限(DB を使うテストのために PostgreSQL も起動する)
+    deps: [db:up, tools:install]
     env:
       TEST_DATABASE_URL: "{{.TEST_DATABASE_URL}}"
     cmds:
-      # モジュールごとに vet とテストを行う。1つでも失敗したら止まる
+      # モジュールごとに vet とテストを行う。1つでも失敗したら止まる。
+      # テストの結果を画面に出しつつ、カバレッジの下限を確かめる(dev-docs/testing.md)
       - for: { var: GO_MODULES, split: " " }
-        cmd: cd {{.ITEM}} && go vet ./... && go test ./...
+        cmd: set -o pipefail; cd {{.ITEM}} && go vet ./... && go test -cover ./... | tee /dev/stderr | {{.TOOLS_BIN}}/checks coverage
       # E2E テストは検証用の k3s が要るので、ここでは vet だけ行う(実行は task e2e)
       - cd e2e && go vet ./...
+
+  tools:install:
+    desc: 開発の道具(golangci-lint、govulncheck、gitleaks、checks)を .tools/bin に入れる
+    env:
+      GOBIN: "{{.TOOLS_BIN}}"
+      # 道具は、モジュールと同じ Go でビルドする(古い Go でビルドした lint は新しい Go のコードを読めないため)
+      GOTOOLCHAIN: "{{.GO_TOOLCHAIN}}"
+    cmds:
+      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{.GOLANGCI_LINT_VERSION}}
+      - go install golang.org/x/vuln/cmd/govulncheck@{{.GOVULNCHECK_VERSION}}
+      - go install github.com/zricethezav/gitleaks/v8@{{.GITLEAKS_VERSION}}
+      - cd tools/checks && go build -o {{.TOOLS_BIN}}/checks .
+    sources:
+      - Taskfile.yml
+      - tools/checks/**/*.go
+    generates:
+      - .tools/bin/golangci-lint
+      - .tools/bin/govulncheck
+      - .tools/bin/gitleaks
+      - .tools/bin/checks
+
+  fmt:
+    desc: すべてのモジュールのコードを整形する(gofmt、goimports)
+    deps: [tools:install]
+    cmds:
+      - for: { var: LINT_MODULES, split: " " }
+        cmd: cd {{.ITEM}} && {{.TOOLS_BIN}}/golangci-lint fmt ./...
+
+  lint:
+    desc: golangci-lint(.golangci.yml)と、1文字の名前とディレクトリの形の確認(tools/checks)
+    deps: [tools:install]
+    cmds:
+      - for: { var: LINT_MODULES, split: " " }
+        cmd: cd {{.ITEM}} && {{.TOOLS_BIN}}/golangci-lint run ./...
+      - "{{.TOOLS_BIN}}/checks rules ."
+
+  vuln:
+    desc: Go の依存の脆弱性を確かめる(govulncheck)
+    deps: [tools:install]
+    cmds:
+      # go.mod の依存と Go の版を見る(-scan module)。呼び出し元まで追う既定のモードは、
+      # govulncheck v1.11.0 が Go 1.27 の標準ライブラリの型の確認でつまずくので使えない。
+      # 呼んでいない関数の脆弱性も出るが、見逃しは無い
+      - for: { var: LINT_MODULES, split: " " }
+        cmd: cd {{.ITEM}} && {{.TOOLS_BIN}}/govulncheck -scan module
+
+  secrets:
+    desc: コミットの履歴に、鍵や kubeconfig などの秘密の値が入っていないかを確かめる(gitleaks)
+    deps: [tools:install]
+    cmds:
+      - "{{.TOOLS_BIN}}/gitleaks git --no-banner --redact ."
+
+  secrets:staged:
+    desc: これからコミットするもの(ステージしたもの)に、秘密の値が入っていないかを確かめる
+    deps: [tools:install]
+    cmds:
+      - "{{.TOOLS_BIN}}/gitleaks git --no-banner --redact --pre-commit --staged ."
+
+  image:scan:
+    desc: 実行基盤のコンテナイメージの脆弱性を確かめる(trivy。先に task k3s:up などでビルドしておく)
+    cmds:
+      # 直せる(修正版がある)重大な脆弱性があれば失敗にする
+      - for: [migrate, runner, reconciler, watcher]
+        cmd: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock {{.TRIVY_IMAGE}}
+          image --quiet --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL launchs-k3s-{{.ITEM}}
+
+  check:
+    desc: コミットの前と PR で確かめること全部(lint、テストとカバレッジ、脆弱性、秘密の値)。E2E は task e2e
+    cmds:
+      - task: lint
+      - task: test
+      - task: vuln
+      - task: secrets
+
+  check:commit:
+    desc: git の pre-commit で動かす確認(lint、テストとカバレッジ、ステージしたものの秘密の値)
+    cmds:
+      - task: lint
+      - task: secrets:staged
+      - task: test
+
+  hooks:install:
+    desc: git の hooks(.githooks)を使うように設定する。clone したら一度だけ実行する
+    cmds:
+      - git config core.hooksPath .githooks
 
   migrate:run:
     desc: PostgreSQL を起動して migrate をホストで実行(kubeconfig のクラスタを記録する)

@@ -1,0 +1,65 @@
+# PR と main で動かす確認。手元の task check と task e2e と同じものを動かす(dev-docs/review.md)。
+# main はこの確認が全部通らないとマージできないように、ブランチの保護で守る。
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 同じ PR に新しい push が来たら、古い実行は止める
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.27.5"
+  TASK_VERSION: v3.54.0
+  # 手元と同じ Go を使い、勝手に別の版を取りに行かないようにする
+  GOTOOLCHAIN: local
+
+jobs:
+  check:
+    name: lint、テスト、脆弱性、秘密の値
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 秘密の値の確認(gitleaks)で、履歴を全部見るため
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: "**/go.sum"
+      - name: Task を入れる
+        run: go install github.com/go-task/task/v3/cmd/task@${{ env.TASK_VERSION }}
+      - name: task check
+        # PostgreSQL は task が compose で立てる(DB を使うテストのため)
+        run: task check
+
+  e2e:
+    name: E2E とイメージの脆弱性
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: "**/go.sum"
+      - name: Task を入れる
+        run: go install github.com/go-task/task/v3/cmd/task@${{ env.TASK_VERSION }}
+      - name: task e2e
+        run: task e2e
+      - name: 失敗したときのログ
+        if: failure()
+        run: HOST_UID=$(id -u) docker compose -f compose.yaml -f compose.k3s.yaml logs --no-color
+      - name: task image:scan
+        run: task image:scan
+      - name: 片付け
+        if: always()
+        run: task k3s:down

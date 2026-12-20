@@ -6,8 +6,9 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/launchs-org/shared/database"
 	"gorm.io/gorm"
+
+	"github.com/launchs-org/shared/database"
 )
 
 // DatabaseHealth は DB に接続できるかを確かめる(GET /healthz)。

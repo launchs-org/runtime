@@ -5,8 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/launchs-org/shared/model"
 	"gorm.io/gorm"
+
+	"github.com/launchs-org/shared/model"
 )
 
 // VerifyCluster は、DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる。

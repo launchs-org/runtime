@@ -30,9 +30,13 @@ VS Code の [REST Client](https://marketplace.visualstudio.com/items?itemName=hu
 ## テスト
 
 ```sh
-task test    # すべての go vet と go test(DB を使うテストは compose の PostgreSQL で動く)
-task e2e     # 検証用クラスタを立てて E2E テストを実行する
+task tools:install   # 最初に一度: 開発の道具を入れる
+task hooks:install   # 最初に一度: git の hooks を有効にする
+task check           # lint、テストとカバレッジ、脆弱性、秘密の値
+task e2e             # 検証用クラスタを立てて E2E テストを実行する
 ```
+
+main へは PR を通して取り込みます。品質の仕組みとレビューの決まりは [dev-docs/review.md](dev-docs/review.md)、実装規約は [dev-docs/conventions.md](dev-docs/conventions.md) にあります。
 
 開発と検証の詳しい手順は [dev-docs/develop.md](dev-docs/develop.md) にあります。
 

@@ -72,7 +72,7 @@ func TestHealthz(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			recorder := httptest.NewRecorder()
 			// 鍵は付けない(/healthz は認証なしで呼べる)
-			newTestRouter(testCase.databaseErr, testCase.clusterErr).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+			newTestRouter(testCase.databaseErr, testCase.clusterErr).ServeHTTP(recorder, httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/healthz", nil))
 			if recorder.Code != testCase.wantStatus {
 				test.Fatalf("HTTP の番号が %d のはずが %d でした", testCase.wantStatus, recorder.Code)
 			}
@@ -105,7 +105,7 @@ func TestAPIRequiresAuth(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			request := httptest.NewRequest(http.MethodGet, "/api/v1/tenants", nil)
+			request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/api/v1/tenants", nil)
 			if testCase.authorization != "" {
 				request.Header.Set("Authorization", testCase.authorization)
 			}
@@ -126,7 +126,7 @@ func TestAPIRequiresAuth(test *testing.T) {
 
 func TestUnknownPathOutsideAPI(test *testing.T) {
 	recorder := httptest.NewRecorder()
-	newTestRouter(nil, nil).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/unknown", nil))
+	newTestRouter(nil, nil).ServeHTTP(recorder, httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/unknown", nil))
 	if recorder.Code != http.StatusNotFound {
 		test.Fatalf("404 のはずが %d でした", recorder.Code)
 	}

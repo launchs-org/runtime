@@ -1,0 +1,357 @@
+# golangci-lint の設定(v2)。すべてのモジュールで、この1つの設定を使う。
+# 決まり事(dev-docs/rules.md、dev-docs/conventions.md)のうち、機械で確かめられるものはここで止める。
+# 1文字の名前とディレクトリの形は tools/checks で確かめる(varnamelen は使う範囲が短い名前を見逃すため)。
+# 人の目で見るものは dev-docs/review.md のチェック項目にある。
+version: "2"
+
+run:
+  # テストのコードも同じ決まりで確かめる(1文字の変数名の禁止などはテストにも及ぶため)
+  tests: true
+
+linters:
+  # 標準のもの(errcheck、govet、ineffassign、staticcheck、unused)に足す
+  default: standard
+  enable:
+    # 層の依存の向きを守る(architecture.md の層の依存)
+    - depguard
+    # セキュリティの問題(SQL の組み立て、乱数、ファイルの権限など)
+    - gosec
+    # errors.Is と errors.As を使わない比較と、%w を使わない包み方
+    - errorlint
+    # HTTP の応答本文の閉じ忘れ
+    - bodyclose
+    # context を渡さない HTTP と DB の呼び出し
+    - noctx
+    # 行と文の閉じ忘れ、rows.Err の確かめ忘れ
+    - sqlclosecheck
+    - rowserrcheck
+    # context を引き継がない呼び出し
+    - contextcheck
+    # err を確かめたのに nil を返す誤り
+    - nilerr
+    - nilnesserr
+    # よくある書き間違い
+    - gocritic
+    # slog の key と value の組の誤り
+    - sloglint
+    # 標準ライブラリの定数(http.MethodGet など)を使う
+    - usestdlibvars
+    # 列挙の switch の書き漏れ
+    - exhaustive
+    # 使ってはいけない関数(fmt.Println、AutoMigrate など)
+    - forbidigo
+    # nolint には理由を書かせる
+    - nolintlint
+    # テストの補助関数に t.Helper、テストでの context と環境変数の扱い
+    - thelper
+    - usetesting
+    # 時間の単位の掛け間違い
+    - durationcheck
+    # 不要な型変換
+    - unconvert
+
+  settings:
+    depguard:
+      rules:
+        model:
+          files:
+            - "**/model/**"
+          deny:
+            - pkg: "gorm.io"
+              desc: "DB は repository だけが扱う"
+            - pkg: "database/sql"
+              desc: "DB は repository だけが扱う(GORM を使う)"
+            - pkg: "k8s.io"
+              desc: "Kubernetes は cluster だけが扱う(shared/kube を使う)"
+            - pkg: "net/http"
+              desc: "HTTP は controller だけが扱う"
+            - pkg: "github.com/launchs-org/runner/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+        service:
+          files:
+            - "**/service/**"
+          deny:
+            - pkg: "gorm.io"
+              desc: "DB は repository だけが扱う"
+            - pkg: "database/sql"
+              desc: "DB は repository だけが扱う(GORM を使う)"
+            - pkg: "k8s.io"
+              desc: "Kubernetes は cluster だけが扱う(shared/kube を使う)"
+            - pkg: "net/http"
+              desc: "HTTP は controller だけが扱う"
+            - pkg: "github.com/launchs-org/runner/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+        controller:
+          files:
+            - "**/controller/**"
+          deny:
+            - pkg: "gorm.io"
+              desc: "DB は repository だけが扱う"
+            - pkg: "database/sql"
+              desc: "DB は repository だけが扱う(GORM を使う)"
+            - pkg: "k8s.io"
+              desc: "Kubernetes は cluster だけが扱う(shared/kube を使う)"
+            - pkg: "github.com/launchs-org/runner/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+        repository:
+          files:
+            - "**/repository/**"
+          deny:
+            - pkg: "k8s.io"
+              desc: "Kubernetes は cluster だけが扱う(shared/kube を使う)"
+            - pkg: "net/http"
+              desc: "HTTP は controller だけが扱う"
+            - pkg: "github.com/launchs-org/runner/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/cluster"
+              desc: "cluster は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+        cluster:
+          files:
+            - "**/cluster/**"
+          deny:
+            - pkg: "gorm.io"
+              desc: "DB は repository だけが扱う"
+            - pkg: "database/sql"
+              desc: "DB は repository だけが扱う(GORM を使う)"
+            - pkg: "net/http"
+              desc: "HTTP は controller だけが扱う"
+            - pkg: "github.com/launchs-org/runner/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/runner/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/migrate/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/reconciler/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/watcher/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/controller"
+              desc: "controller は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/service"
+              desc: "service は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+            - pkg: "github.com/launchs-org/logger/repository"
+              desc: "repository は、この層からは使わない(dev-docs/architecture.md の層の依存)"
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Print.*$
+          msg: 標準出力には書かず、log/slog を使う(dev-docs/conventions.md のログ)
+        - pattern: ^log\.(Print|Fatal|Panic).*$
+          msg: log ではなく log/slog を使う
+        - pattern: \.AutoMigrate$
+          msg: マイグレーションは migrate/migration の SQL で行う
+        - pattern: ^os\.Exit$
+          msg: os.Exit は main.go だけで使う
+        - pattern: ^time\.Sleep$
+          msg: 待つときは context で止められる time.NewTimer などを使う(テストは e2e の eventually などを使う)
+
+    gosec:
+      excludes:
+        # 整数の型変換は、値の範囲を model の検証で守るので、ここでは数えない
+        - G115
+        # 戻り値のエラーの確かめ忘れは errcheck で見る(同じ指摘が2つ出ないように)
+        - G104
+
+    sloglint:
+      # key と value を交互に並べる書き方にそろえ、key は snake_case にする
+      kv-only: true
+      key-naming-case: snake
+      # メッセージは定数(日本語の決まった文)にし、変わる値は key と value で渡す
+      static-msg: true
+
+    staticcheck:
+      checks:
+        - all
+        # 以下は golangci-lint の既定で外しているもの
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # エラーの文は日本語で、Kubernetes などの固有名詞から始まることがあるので外す
+        - -ST1005
+
+    thelper:
+      # テストの引数の名前は rules.md の決まり(test)に従うので、thelper の名前の決まり(t、tb)は使わない
+      test:
+        name: false
+      tb:
+        name: false
+      benchmark:
+        name: false
+
+    errcheck:
+      # 後片付けの Close は、失敗しても打つ手が無いので確かめない(結果は rows.Err などで確かめる)
+      exclude-functions:
+        - (*database/sql.DB).Close
+        - (*database/sql.Conn).Close
+        - (*database/sql.Rows).Close
+
+    exhaustive:
+      # default を書けば、すべての値を書かなくてよい
+      default-signifies-exhaustive: true
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+  exclusions:
+    rules:
+      # main.go は起動の失敗で終了するので os.Exit を使う
+      - path: main(_test)?\.go
+        linters: [forbidigo]
+        text: os\.Exit
+      # tools/ は開発者が手元で渡したパスを読むだけなので、パスの検査は要らない
+      - path: tools/
+        linters: [gosec]
+        text: G703
+      # テストの、時間を待つ確かめ(リーダーの選出など)は time.Sleep を許す
+      - path: _test\.go
+        linters: [forbidigo]
+        text: time\.Sleep
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      # 自分たちのモジュールの import を、外部のものと分けて並べる
+      local-prefixes:
+        - github.com/launchs-org

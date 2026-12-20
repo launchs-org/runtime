@@ -71,7 +71,8 @@ func NewLeader(gormDB *gorm.DB, name string, options LeaderOptions) (*Leader, er
 // 他の用途のロックとぶつからないよう、名前の前に launchs の印を付けてからハッシュにする。
 func leaderKey(name string) int64 {
 	hasher := fnv.New64a()
-	hasher.Write([]byte("launchs.org/leader/" + name))
+	// fnv の Write はエラーを返さない(hash.Hash の決まりで、常に nil)
+	_, _ = hasher.Write([]byte("launchs.org/leader/" + name))
 	return int64(hasher.Sum64())
 }
 
@@ -87,8 +88,11 @@ func (leader *Leader) Run(ctx context.Context, work func(leaderCtx context.Conte
 		if err != nil {
 			return err
 		}
-		if ctx.Err() != nil {
+		// ctx が終わったら止める(止めるのは正常な終わり方なので、エラーにしない)
+		select {
+		case <-ctx.Done():
 			return nil
+		default:
 		}
 		if !acquired {
 			// 他の1台がリーダーなので、少し待ってから試し直す

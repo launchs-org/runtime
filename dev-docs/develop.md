@@ -9,10 +9,22 @@
 - Go(テストやホストでの直接実行に使う)
 - VS Code の [REST Client](https://marketplace.visualstudio.com/items?itemName=humao.rest-client) 拡張(任意)
 
+## 0. 最初に一度だけ
+
+```sh
+task tools:install   # 開発の道具(golangci-lint、govulncheck、gitleaks、tools/checks)を .tools/bin に入れる
+task hooks:install   # git の hooks(コミットの前の task check:commit など)を有効にする
+```
+
+Claude Code の hooks(`.claude/settings.json`)は、リポジトリを開けば効く。決まりと流れは `dev-docs/review.md` にある。
+
 ## 1. テスト
 
 ```sh
-task test
+task check   # lint、テストとカバレッジ、脆弱性、秘密の値(PR の前に通す)
+task test    # テストとカバレッジだけ
+task lint    # lint だけ
+task fmt     # 整形
 ```
 
 すべてのモジュールで `go vet` と `go test` を行う。DB を使うテストのために、compose の PostgreSQL を起動し、`TEST_DATABASE_URL` を渡す。テストごとに使い捨てのデータベースを作って消すので、普段のデータには触れない(`dev-docs/testing.md`)。

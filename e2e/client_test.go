@@ -67,7 +67,7 @@ func send(test *testing.T, input request) apiResponse {
 		}
 	}
 
-	httpRequest, err := http.NewRequest(input.method, env.runnerURL+input.path, reader)
+	httpRequest, err := http.NewRequestWithContext(test.Context(), input.method, env.runnerURL+input.path, reader)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -86,7 +86,10 @@ func send(test *testing.T, input request) apiResponse {
 	if err != nil {
 		test.Fatalf("%s %s を送れません: %v", input.method, input.path, err)
 	}
-	defer response.Body.Close()
+	defer func() {
+		// 読み終えた後の片付けなので、閉じる失敗は見ない
+		_ = response.Body.Close()
+	}()
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		test.Fatal(err)

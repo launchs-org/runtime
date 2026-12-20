@@ -34,7 +34,7 @@ func TestDecodeJSON(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(testCase.body))
+			request := httptest.NewRequestWithContext(test.Context(), http.MethodPost, "/", strings.NewReader(testCase.body))
 			if testCase.contentType != "" {
 				request.Header.Set("Content-Type", testCase.contentType)
 			}

@@ -4,8 +4,9 @@ package repository
 import (
 	"context"
 
-	"github.com/launchs-org/shared/database"
 	"gorm.io/gorm"
+
+	"github.com/launchs-org/shared/database"
 )
 
 // ClusterRepository は DB に記録したクラスタを読む(書くのは migrate だけ)。

@@ -114,7 +114,10 @@ func prepareTemplate(baseURL string) (string, error) {
 	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", templateLockKey); err != nil {
 		return "", fmt.Errorf("ひな形のロック: %w", err)
 	}
-	defer conn.ExecContext(context.Background(), "SELECT pg_advisory_unlock($1)", templateLockKey)
+	defer func() {
+		// 外せなくても、接続を閉じればロックは外れるので、結果は見ない
+		_, _ = conn.ExecContext(context.Background(), "SELECT pg_advisory_unlock($1)", templateLockKey)
+	}()
 
 	var exists bool
 	if err := conn.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)", name).Scan(&exists); err != nil {
@@ -140,20 +143,10 @@ func prepareTemplate(baseURL string) (string, error) {
 	}
 
 	// SQL を変える前の古いひな形は、もう使わないので消す
-	rows, err := conn.QueryContext(ctx, "SELECT datname FROM pg_database WHERE datname LIKE 'launchs_template_%' AND datname <> $1", name)
+	oldTemplates, err := listOldTemplates(ctx, conn, name)
 	if err != nil {
 		return "", err
 	}
-	var oldTemplates []string
-	for rows.Next() {
-		var oldName string
-		if err := rows.Scan(&oldName); err != nil {
-			rows.Close()
-			return "", err
-		}
-		oldTemplates = append(oldTemplates, oldName)
-	}
-	rows.Close()
 	for _, oldName := range oldTemplates {
 		_, _ = conn.ExecContext(ctx, fmt.Sprintf(`DROP DATABASE IF EXISTS %q WITH (FORCE)`, oldName))
 	}
@@ -223,4 +216,23 @@ func randomSuffix(test testing.TB) string {
 		test.Fatal(err)
 	}
 	return hex.EncodeToString(buffer)
+}
+
+// listOldTemplates は、今のひな形(current)以外の、古いひな形の名前を返す。
+// 消す前に読み終えて rows を閉じておくため、一覧を作る処理を分けている(同じ接続で DROP を流すので)。
+func listOldTemplates(ctx context.Context, conn *sql.Conn, current string) ([]string, error) {
+	rows, err := conn.QueryContext(ctx, "SELECT datname FROM pg_database WHERE datname LIKE 'launchs_template_%' AND datname <> $1", current)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
 }
