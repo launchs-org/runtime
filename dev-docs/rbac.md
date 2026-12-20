@@ -54,6 +54,7 @@
 
 - reconciler と同じ ClusterRole を、別の ServiceAccount に付ける。作り方の移行で置き換えを行い、ローリング更新が終わったかを読んで確かめるため。
 - クラスタの ID を初めて記録するのも migrate(namespaces の get で足りる)。
+- Kubernetes のバージョンの確認は `/version` を読むだけで、どの認証済みの利用者にも許されている(`system:discovery`)ので、権限を足さない。
 
 ### watcher(読むだけ)
 

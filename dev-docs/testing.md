@@ -89,6 +89,15 @@ Tenant:
 - ハッシュが合わない、`revoked_at` がある、Workload が削除中なら 401。
 - `api_permissions` の対象(name か `*`)と操作が合うときだけ通す。他の Tenant は 403。
 
+### 呼び出し回数の制限
+
+- 1 秒に 5 回、一度に 10 回までは通り、超えたら 429 で `Retry-After` が付く(時計を外から渡して確かめる)。
+- 鍵ごとに別々に数える。PaaS の鍵は制限しない。
+
+### 指定できる値の上限
+
+- 上限ちょうどは通り、1 つ超えたら 400(`details` に項目名)。環境変数で上限を変えられる。
+
 ### service
 
 - Workload の作成: レジストリでタグを digest にしてから保存する。レジストリに無ければ `image_not_found`、問い合わせに失敗したら `registry_unavailable`。
@@ -136,17 +145,18 @@ Tenant:
 
 ### watcher の判断
 
-Deployment、Pod、Event、DB の行、今の時刻を渡し、書き戻す値(`status`、`reason`、`ready_count`、`observed_spec_version` など)を比べる。
+Deployment、Pod、Event、DB の行、今の時刻を渡し、書き戻す値(`status`、`reasons`、`ready_count`、`observed_spec_version` など)を比べる。
 
 long_running:
 - 全台が新しい版で準備できていれば `running`、`observed_spec_version` が今の版になる。
 - 更新中は `progressing`。古い版が動いていても `observed_spec_version` は前の版のまま。
 - `progressDeadlineSeconds` を過ぎたら(Deployment の条件で)`degraded`。
-- 新しい版の Pod に `InvalidImageName`、`CreateContainerConfigError`、`OOMKilled` が出たら、時間切れの前でも `degraded`。`ImagePullBackOff` では `degraded` にせず、`reason` だけ入れる。
+- 新しい版の Pod に `InvalidImageName`、`CreateContainerConfigError`、`OOMKilled` が出たら、時間切れの前でも `degraded`。`ImagePullBackOff` では `degraded` にせず、`reasons` に入れるだけ。
 - 作っている途中(DB の `count` が 1 以上で Deployment が `replicas: 0`)は `progressing`。`CreateContainerConfigError` でも `degraded` にしない。
 - `count` が 0 で Pod が無ければ `stopped`。
 - 反映が終わった後に `ready_count < count` になったら `unready_since` を入れる。1 分未満なら `running` のまま、1 分を過ぎたら `degraded`。直ったら `running` に戻り、`unready_since` を消す。
-- 上限超過の Event があれば `reason` に入る。
+- 上限超過の Event があれば `reasons` に入る。
+- Instance ごとに違う理由が出ていれば、`reasons` にすべて入り、大事な順に並ぶ。同じ理由は1つにまとめる。
 
 job:
 - 成功の条件なら `succeeded`、`exit_code` と `finished_at` が入る。
@@ -182,6 +192,14 @@ job:
 - 時間切れや 5xx は `registry_unavailable`。
 - `docker.io` の省略形(`nginx`、`library/nginx`)を正しく補う。
 
+### 監視(OTel)
+
+- 送り先(`OTEL_EXPORTER_OTLP_ENDPOINT`)が無ければ OTLP では送らず、ログは標準出力の JSON だけになる。
+- API の呼び出しでトレースができ、DB と Kubernetes への問い合わせが中の区間になる(テスト用の記録先に送って確かめる)。
+- ログにトレースの ID が入る。
+- 秘密の値が、ログにもトレースの属性にも入らない。
+- メトリクスのラベルに Tenant や Workload の ID が入らない。
+
 ### logger
 
 - Fluent Bit から届いた形を読み、Pod のラベルから Tenant、Workload、版を取り出す。
@@ -193,5 +211,6 @@ job:
 ### migrate
 
 - 2回動かしても、2回目は何もしない。
+- Kubernetes のバージョンが範囲の外なら失敗する(範囲の端のバージョンは通る)。
 - `cluster` テーブルが空なら、クラスタの ID を記録する。違う ID が入っていれば止まる。
 - manifest のハッシュが同じものは置き換えない。違うものだけを置き換える。

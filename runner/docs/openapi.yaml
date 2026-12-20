@@ -11,7 +11,7 @@ info:
 
     ## 共通の決まり
     - 作成、更新、削除は DB に書いた時点で 202 を返す。クラスタへの反映は reconciler が後で行う。
-      反映の完了や失敗は GET で `status` と `reason`(Workload は `spec_version` と `observed_spec_version` も)を見て知る。
+      反映の完了や失敗は GET で `status` と `reason`(Workload は `reasons`、`spec_version`、`observed_spec_version`)を見て知る。
     - 作成と一覧は Tenant の下のパスで、それ以外は ID で直接指す。
       削除して同じ名前で作り直しても、PaaS が持っている ID が別のものを指さないようにするため。
     - ID は UUID v7。
@@ -32,6 +32,7 @@ info:
 
     - Workload の鍵は、コンテナに環境変数 `LAUNCHS_API_TOKEN` で渡す。API の URL は `LAUNCHS_API_URL`。
     - 鍵が無いか正しくなければ 401、権限が無ければ 403。
+    - Workload の鍵は、鍵ごとに呼べる回数を制限する(既定は 1 秒に 5 回、一度に 10 回まで)。超えたら 429(`rate_limited`)で、`Retry-After` ヘッダーに待つ秒数を入れる。PaaS の鍵は制限しない。
     - 各操作の説明に、Workload の鍵で使えるかと、要る権限(`action`)を書く。書いていない操作は PaaS の鍵だけ。
 
 servers:
@@ -300,7 +301,7 @@ paths:
       summary: Workload を取得する
       description: |
         反映の完了は `spec_version` と `observed_spec_version` が同じで `status` が `running` のとき。
-        失敗は `status` が `degraded`(job は `failed`)で、理由は `reason` にある。
+        失敗は `status` が `degraded`(job は `failed`)で、理由は `reasons` にある。
 
         Workload の鍵: `workload.read`
       operationId: getWorkload
@@ -1147,7 +1148,7 @@ components:
         count:
           type: integer
           minimum: 0
-          description: "`long_running` だけ(必須)。上限は環境変数で決める"
+          description: "`long_running` だけ(必須)。上限は環境変数 MAX_COUNT(既定 100)"
           example: 2
         spec:
           $ref: "#/components/schemas/SpecInput"
@@ -1182,7 +1183,7 @@ components:
         - spec_version
         - observed_spec_version
         - status
-        - reason
+        - reasons
         - ready_count
         - internal_address
         - created_at
@@ -1223,10 +1224,14 @@ components:
             `long_running`: progressing / running / degraded / stopped / deleting
             `job`: running / succeeded / failed / deleting
           enum: [progressing, running, degraded, stopped, succeeded, failed, deleting]
-        reason:
-          type: string
-          nullable: true
-          description: 理由(イメージが取れない、すぐ落ちる、メモリ不足、上限超過など)。判断の前から入ることがある
+        reasons:
+          type: array
+          description: |
+            理由の一覧(イメージが取れない、すぐ落ちる、メモリ不足、上限超過など)。判断の前から入ることがある。
+            Instance ごとに違う理由が出ていれば、すべて並べる。大事な順(待っても直らない理由 → 上限超過や空きノードが無い → イメージが取れない → すぐ落ちる)。
+            どの Instance の理由かは Instance の一覧(`last_error`)で見る。理由が無ければ空
+          items:
+            $ref: "#/components/schemas/Reason"
         ready_count:
           type: integer
           description: 実際に動いている数
@@ -1248,6 +1253,31 @@ components:
           type: string
           format: date-time
 
+    Reason:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: PaaS が判断に使う、変わらない文字列
+          enum:
+            - invalid_image_name
+            - create_container_config_error
+            - oom_killed
+            - quota_exceeded
+            - unschedulable
+            - image_pull_failed
+            - crash_loop
+            - readiness_failed
+            - deploy_timeout
+            - job_timeout
+            - job_failed
+            - migration_failed
+          example: oom_killed
+        message:
+          type: string
+          description: 人が読むための説明(日本語)。変わることがある
+
     # ---------------------------------------------------------- Spec
     SpecInput:
       type: object
@@ -1259,7 +1289,7 @@ components:
       properties:
         image:
           type: string
-          description: イメージ。タグで指定したら、受け取ったときに digest に固定する
+          description: イメージ。タグで指定したら、受け取ったときに digest に固定する。マルチアーキテクチャのイメージは、まとめた方(index)の digest に固定する
           minLength: 1
           example: nginx:1.27-alpine
         command:
@@ -1316,17 +1346,17 @@ components:
           type: integer
           minimum: 1
           default: 300
-          description: "`long_running` だけ。この間に新しい版が `count` 台とも準備できなければ失敗(degraded)"
+          description: "`long_running` だけ。この間に新しい版が `count` 台とも準備できなければ失敗(degraded)。上限は環境変数 MAX_DEPLOY_TIMEOUT_SECONDS(既定 3600)"
         retries:
           type: integer
           minimum: 0
           default: 3
-          description: "`job` だけ。失敗したときにやり直す回数"
+          description: "`job` だけ。失敗したときにやり直す回数。上限は環境変数 MAX_JOB_RETRIES(既定 10)"
         timeout_seconds:
           type: integer
           minimum: 1
           default: 3600
-          description: "`job` だけ。実行時間の上限。超えたら止めて failed"
+          description: "`job` だけ。実行時間の上限。超えたら止めて failed。上限は環境変数 MAX_JOB_TIMEOUT_SECONDS(既定 86400)"
 
     Spec:
       allOf:
@@ -1430,7 +1460,7 @@ components:
       type: object
       additionalProperties: false
       description: |
-        省いた項目は既定値。指定できる最大値は環境変数で決める。
+        省いた項目は既定値。上限は環境変数で決める(MAX_CPU_MILLIS 既定 4000、MAX_MEMORY_MIB 既定 8192、MAX_EPHEMERAL_STORAGE_MIB 既定 10240)。
         メモリは確保量と上限を同じにする。CPU は確保量だけで、上限は付けない。
       properties:
         cpu_millis:
@@ -1603,6 +1633,7 @@ components:
         size_gib:
           type: integer
           minimum: 1
+          description: 上限は環境変数 MAX_VOLUME_GIB(既定 1000)
           example: 10
         shared:
           type: boolean
@@ -1732,7 +1763,7 @@ components:
                 `name_taken` `deleting` `quota_exceeded` `not_supported_for_job` `image_not_found` `spec_too_large`
                 `registry_unavailable` `volume_not_found` `volume_in_use` `dedicated_volume_count`
                 `route_targets_workload` `port_used_by_route` `route_target_not_long_running` `host_taken` `route_conflict`
-                `resizing` `cluster_unavailable` `database_unavailable`
+                `resizing` `cluster_unavailable` `database_unavailable` `rate_limited`
               example: name_taken
             message:
               type: string
@@ -1754,7 +1785,7 @@ components:
     Error:
       description: |
         エラー。400 入力不正 / 401 鍵が無いか正しくない / 403 権限が無い / 404 対象が無い /
-        409 今の状態と合わない / 415 Content-Type 不正 / 502 レジストリに問い合わせられない / 503 DB か Kubernetes に接続できない
+        409 今の状態と合わない / 415 Content-Type 不正 / 429 呼び出し回数の超過(Workload の鍵) / 502 レジストリに問い合わせられない / 503 DB か Kubernetes に接続できない
       content:
         application/json:
           schema:

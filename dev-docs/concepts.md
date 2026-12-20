@@ -77,7 +77,8 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 例外として、Ingress コントローラーの namespace からの通信は許可する。塞ぐと Route が使えなくなるため。この namespace は環境変数で指定する。
 - Tenant から出ていく通信は、インターネット、クラスタの DNS、自分の Tenant だけを許可する。
   - クラスタ内のアドレスの範囲(Pod と Service の CIDR、ノード)とクラウドのメタデータ(`169.254.169.254`)は塞ぐ。塞がないと、kube-system、longhorn-system、実行基盤自身、Kubernetes の API サーバーに届いてしまうため。
-  - 塞ぐアドレスの範囲は環境変数で指定する。
+  - 塞ぐアドレスの範囲は環境変数 `EGRESS_BLOCKED_CIDRS`(カンマ区切り)で指定し、必須にする(無ければ reconciler は起動しない)。クラスタごとに値が違うので、既定値に頼って穴が開くのを防ぐため。メタデータ(`169.254.169.254/32`)は指定が無くても常に塞ぐ。
+  - 検証用の k3s では、Pod の CIDR(`10.42.0.0/16`)、Service の CIDR(`10.43.0.0/16`)、Docker のネットワーク(compose で範囲を固定する)を渡す。
 - Tenant を削除すると、中の Workload、Volume、Route もすべて消す(namespace ごと消す)。Volume のデータも消え、取り返しはつかない。
   - このときは「Route が向いている Workload の削除は 409」「マウント中の Volume の削除は 409」のルールを適用しない。これらは個別に削除するときだけのルール。
 - namespace には Pod Security の `baseline` を付ける(`pod-security.kubernetes.io/enforce=baseline`)。runner の作る manifest に誤りがあっても、特権コンテナや hostPath を Kubernetes が拒否するようにするため。root での実行は baseline でも許される。
@@ -90,12 +91,12 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 |---|---|
 | `id` / `name` | ID は UUID v7。name は Tenant の中で一意で、Kubernetes 側のもの(Deployment、Job、Service など)の名前と DNS 名にもそのまま使う |
 | `type` | `long_running`(動かし続ける)か `job`(1回実行して終わる) |
-| `count` | `long_running` だけ。動かす数。0 で停止。作るときも 0 にでき、そのときは `stopped` から始まる |
+| `count` | `long_running` だけ。動かす数。0 で停止。作るときも 0 にでき、そのときは `stopped` から始まる。上限は「指定できる値の上限」の節 |
 | `spec_version` | 今動かすべき Spec の版 |
 | `restart_generation` | `long_running` だけ。再起動を指示した回数。API はこれを 1 増やすだけで、reconciler が反映する。Instance の `restarts`(Kubernetes が自動で再起動した回数)とは別物 |
 | `observed_spec_version` | 全台への反映が終わった版。`spec_version` と同じなら反映済み |
 | `status` | `long_running`: `progressing` / `running` / `degraded` / `stopped` / `deleting`<br>`job`: `running` / `succeeded` / `failed` / `deleting` |
-| `reason` | `degraded` などの理由(イメージが取れない、起動してすぐ落ちる、メモリ不足など) |
+| `reasons` | `degraded` などの理由の一覧 `[{code, message}]`(イメージが取れない、起動してすぐ落ちる、メモリ不足など)。Instance ごとに違う理由が出ていれば、すべて並べる。並び順は大事な順(待っても直らない理由 → 上限超過や空きノードが無い → イメージが取れない → すぐ落ちる)。どの Instance の理由かは Instance の一覧(`last_error`)で見る |
 | `ready_count` | 実際に動いている数(Kubernetes から反映する) |
 | `internal_address` | クラスタ内のアドレス。ポートが無ければ空 |
 | `exit_code` / `finished_at` | `job` だけ。終了コードと終わった時刻 |
@@ -111,12 +112,12 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | 項目 | 内容 |
 |---|---|
 | `version` | Workload ごとに 1 から振る |
-| `image` | イメージ。タグで指定されたら、受け取ったときに digest に固定して保存する |
+| `image` | イメージ。タグで指定されたら、受け取ったときに digest に固定して保存する。マルチアーキテクチャのイメージは、まとめた方(index)の digest に固定する(各ノードが自分のアーキテクチャのものを取る) |
 | `command` / `args` | 省略可 |
 | `env` | `[{name, value, secret}]` |
 | `files` | `[{path, content, secret}]`。コンテナにファイルとしてマウントする |
 | `ports` | `[{name, port, protocol}]`。protocol は `http` / `tcp` / `udp` |
-| `resources` | CPU、メモリ、一時的なディスク(`cpu_millis`、`memory_mib`、`ephemeral_storage_mib`)。既定は CPU 0.25、メモリ 256Mi、一時的なディスク 1Gi。指定できる最大値は環境変数で決める |
+| `resources` | CPU、メモリ、一時的なディスク(`cpu_millis`、`memory_mib`、`ephemeral_storage_mib`)。既定は CPU 0.25、メモリ 256Mi、一時的なディスク 1Gi。上限は「指定できる値の上限」の節 |
 | `stop_grace_seconds` | 止めるときに、処理中の仕事を終えるまで待つ秒数。既定 30 秒、最大 300 秒 |
 | `image_pull_auth` | 非公開レジストリの認証情報 `{username, password}`。秘密の値と同じく読み出せない。実装は後 |
 | `health_check` | `readiness` と `liveness`。Kubernetes(kubelet)が実行し、watcher が結果を読む |
@@ -146,18 +147,18 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 ### 結果の知らせ方
 
 - 作成や更新の API は、DB に書いた時点で 202 を返す。クラスタへの反映は reconciler が後で行う。
-- PaaS は `GET /workloads/{id}` で `spec_version`、`observed_spec_version`、`status`、`reason` を見て、反映の完了や失敗を知る。
+- PaaS は `GET /workloads/{id}` で `spec_version`、`observed_spec_version`、`status`、`reasons` を見て、反映の完了や失敗を知る。
 - 2つの版が同じで `status` が `running` なら成功。通知(webhook)は後で足す。
 - 失敗は次の3つで判断する。
   - 時間切れ: `deploy_timeout_seconds` の間に、新しい版が `count` 台とも準備できなければ失敗(Kubernetes の `progressDeadlineSeconds`)。
   - 落ち着くまで待つ: readiness が通ってから 10 秒通り続けて、はじめて準備できたとみなす(`minReadySeconds`)。起動直後だけ動いてすぐ落ちるアプリを、成功と誤判定しないため。
   - 待っても直らない理由: 新しい版の Instance に `InvalidImageName`、`CreateContainerConfigError`、`OOMKilled` が出たら、時間切れを待たずに失敗にする。`ImagePullBackOff` のように一時的なこともある理由は、ここに入れない。
-- `reason` には、Pod の理由を判断の前から入れる。PaaS はそれを見て、早めに見切ることもできる。
-- 失敗しても実行基盤は前の版に戻さない。`degraded` と `reason` を報告するだけで、戻すかどうかは PaaS が決める。
+- `reasons` には、Pod の理由を判断の前から入れる。PaaS はそれを見て、早めに見切ることもできる。
+- 失敗しても実行基盤は前の版に戻さない。`degraded` と `reasons` を報告するだけで、戻すかどうかは PaaS が決める。
   - 通常は、失敗している間も古い版が動き続ける。ただしローリング更新は Kubernetes の既定(maxUnavailable と maxSurge が 25%)なので、`count` が 4 以上だと古い版の一部(最大 25%)は止まったままになる。
   - 更新中は新しい版が一時的に多く動く(最大 25%)ので、Tenant の上限ぎりぎりだと新しい版を作れず、`deploy_timeout_seconds` で `degraded`(理由は上限超過)になる。
   - 専有の Volume を使う Workload は古い版を先に止めるので、失敗している間は止まったままになる。
-- デプロイが終わった後に Instance が落ちたときは、まず Kubernetes の作り直しを待つ。それでも `ready_count < count` が 1 分続いたら `degraded` にして `reason` を付け、直ったら `running` に戻す。作り直しても直らない例: すぐ落ちる、ノードが止まって専有の Volume が外れない、空いているノードが無い。
+- デプロイが終わった後に Instance が落ちたときは、まず Kubernetes の作り直しを待つ。それでも `ready_count < count` が 1 分続いたら `degraded` にして `reasons` を付け、直ったら `running` に戻す。作り直しても直らない例: すぐ落ちる、ノードが止まって専有の Volume が外れない、空いているノードが無い。
 
 ### ヘルスチェック
 
@@ -240,6 +241,22 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 数は単位を名前に入れた整数で表す(`cpu_millis`、`memory_mib`、`size_gib`、`*_seconds`)。Kubernetes の書き方("250m"、"256Mi")を API に出さないため。
 - エラーは `{error: {code, message, details}}`。`code` は PaaS が判断に使う変わらない文字列。
 
+## 指定できる値の上限
+
+PaaS が指定できる値の上限。環境変数で変えられ、超えた値は 400。小さなクラスタでも安全な値を既定にし、足りなければ環境変数で上げる。Tenant の `quota`(Tenant 全体の上限)とは別に、1つの Workload や Volume ごとに設ける。ノードに載らない大きさの Pod が作られ、`degraded` になるまで気づかないのを防ぐため。
+
+| 値 | 環境変数 | 既定 |
+|---|---|---|
+| `count` | `MAX_COUNT` | 100 |
+| `cpu_millis` | `MAX_CPU_MILLIS` | 4000(4 コア) |
+| `memory_mib` | `MAX_MEMORY_MIB` | 8192 |
+| `ephemeral_storage_mib` | `MAX_EPHEMERAL_STORAGE_MIB` | 10240 |
+| Volume の `size_gib` | `MAX_VOLUME_GIB` | 1000 |
+| `deploy_timeout_seconds` | `MAX_DEPLOY_TIMEOUT_SECONDS` | 3600(1 時間) |
+| job の `timeout_seconds` | `MAX_JOB_TIMEOUT_SECONDS` | 86400(24 時間) |
+| job の `retries` | `MAX_JOB_RETRIES` | 10 |
+| `stop_grace_seconds` | (変えられない) | 300 |
+
 ## 実行基盤の API の認証
 
 スケーラーのように、実行基盤の上で動く Workload からも実行基盤の API を呼べるようにする。PaaS を経由させないのは、仕組みを足すたびに PaaS に中継の API を作らずに済ませ、PaaS が止まってもスケーリングなどが止まらないようにするため。
@@ -257,6 +274,12 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - `api_permissions` を持つ Workload だけ、実行基盤の API への通信を NetworkPolicy で許す(他のクラスタ内の通信は塞いだまま)。
 - 権限は Spec に持たせるので、変えるときは新しい版になり、再起動する。巻き戻すと権限も戻る。
 
+## API の呼び出し回数
+
+- Workload の鍵ごとに、呼べる回数を制限する(既定は 1 秒に 5 回、一度に 10 回まで。環境変数 `WORKLOAD_KEY_RATE_LIMIT` と `WORKLOAD_KEY_RATE_BURST`)。超えたら 429(`rate_limited`)で、`Retry-After` を付ける。Workload が際限なく呼んで runner と DB を重くし、他の Tenant に影響するのを防ぐため。
+- 数えるのは runner の1台ごと(メモリの中)。runner の台数の分だけ緩くなるが、DB や別の仕組みを使わずに済む。
+- PaaS の鍵は信頼して制限しない。
+
 ## ログ
 
 - ログの収集、保存、古いものの削除(ローテーション)、取得の API は実行基盤が受け持つ。PaaS は API を呼ぶだけでログを見られる。
@@ -266,6 +289,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 保存先は PostgreSQL で、実行基盤の「あるべき状態」を持つ DB と同じものを使う。各ノードで動く Fluent Bit が集めて HTTP で logger(ログを受け取るサービス)に送り、logger が Tenant、Workload、Instance ごとの列に分けてまとめて書き込む。
   - Fluent Bit から直接 DB に書かないのは、Fluent Bit が決まった形(tag、時刻、JSON)のテーブルにしか書けないことと、受け取り方(長すぎる行を切る、後で量の上限を足すなど)を Go で制御したいため。Fluent Bit に DB の接続先を渡さずにも済む。
   - Kubernetes の API(`pods/log`)で watcher が集める案は採らない(2026-12-19)。API で読めるのは今のログファイルだけなので、watcher が止まっている間にファイルが切り替わるとその分を取りこぼし、コンテナごとに API サーバー経由の接続を張るので、規模が大きくなると API サーバーと watcher に負荷が集まるため。
+  - logger は、Fluent Bit が `Authorization` ヘッダーで送る共有の鍵(環境変数 `LOGGER_INGEST_KEY`)を確かめる。さらに NetworkPolicy で、logger には Fluent Bit からしか届かないようにする。偽のログを書き込まれないようにするため。
   - logger は Kubernetes の権限を持たない。どのログがどの Workload のものかは、Fluent Bit が付ける Pod のラベル(`launchs.org/tenant-id` など)で分ける。
   - logger は、ログの古いパーティションの削除と、消した Tenant のログの削除も行う。テーブルの形は `dev-docs/database.md` にある。
   - 日ごとのパーティションに分けて保存する。古い日の分は行を1つずつ消さずに丸ごと捨てられるので、ローテーションが軽く済む。
@@ -309,7 +333,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 |---|---|---|---|---|
 | runner | API → DB | あるべき状態を受け取って書く | あるべき状態(Spec、count など) | 読むだけ(Instance の取得。ログは DB から読む) |
 | reconciler | DB → Kubernetes | 作る、変える、消すよう指示する、DB に無いものを消す | ほぼ書かない(作ったものの記録だけ) | 書き込み |
-| watcher | Kubernetes → DB | `ready_count`、`status`、`reason`、`observed_spec_version` の書き戻し、失敗の判断、job の結果の記録、削除の完了の確認 | 状態の列 | 読むだけ |
+| watcher | Kubernetes → DB | `ready_count`、`status`、`reason`(Workload は `reasons`)、`observed_spec_version` の書き戻し、失敗の判断、job の結果の記録、削除の完了の確認 | 状態の列 | 読むだけ |
 
 - ログは別の流れで、logger が Fluent Bit から受け取って `logs` テーブルに書く(書くのは logger だけ)。
 - 同じ列を2つのサービスが書かないようにする。競合を起こさないため。どの列を誰が書くかは `dev-docs/database.md` にある。
@@ -336,6 +360,32 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - Workload の Kubernetes のもの(ConfigMap、Secret、Service)には、Deployment(か Job)を持ち主とする ownerReferences を付ける。持ち主を消せば、残りは Kubernetes が消す。
 - 消し終わったことを watcher が確認して、DB の行を消す。
 - 古い版の ConfigMap と Secret は、直近の何個かだけを残して消す(後で実装する)。
+
+## 実行基盤自身の監視
+
+runner、reconciler、watcher、logger、migrate は、OpenTelemetry(OTel)でメトリクス、トレース、ログを出す。
+
+- コードは OTel の SDK だけで書き、OTLP で送る。送り先は OTel の標準の環境変数(`OTEL_EXPORTER_OTLP_ENDPOINT`、`OTEL_SERVICE_NAME` など)で決める。Datadog に送るときは、Datadog Agent(か OTel Collector)の OTLP の受け口に向ける。作るのを1通りで済ませ、送り先を環境変数だけで変えられるようにするため。
+- 送り先が設定されていなければ OTLP では送らず、ログは標準出力の JSON だけにする。手元の開発で、受け口を立てなくても動くようにするため。
+- ログは標準出力に JSON で出し、OTLP でも送る。どちらにもトレースの ID を付け、トレースとログを結び付けられるようにする。
+- トレースは、API の1回の呼び出しと reconcile の1回ごとに作り、DB、Kubernetes、レジストリへの問い合わせを、その中の区間として記録する。
+- 主なメトリクス:
+  - runner: API の呼び出しの数、応答時間、エラーの数(パスのひな形と HTTP の番号ごと)、回数の制限で断った数
+  - reconciler: 1回の reconcile にかかった時間、失敗の数(Step ごと)、Kubernetes への書き込みの数、DB に無いものを消した数
+  - watcher: 1回の確認にかかった時間、状態ごとの Workload の数
+  - reconciler と watcher: リーダーかどうか(0 か 1)
+  - logger: 受け取ったログの行数、切った行の数、書き込みの失敗の数、書き込みの遅れ
+  - 共通: DB の接続の数と待ち時間
+- 秘密の値(env と files の `secret: true`、鍵、`image_pull_auth`)は、ログにもトレースの属性にも入れない。
+- Tenant や Workload の ID はメトリクスのラベルに入れない。数が多いと、メトリクスの保存先が重くなるため。トレースとログには入れてよい。
+- メトリクスを集める仕組みとアラートは、運用で用意する(実行基盤には含めない。`dev-docs/operations.md`)。
+- 検証用の環境では OTel Collector を置き、受け取ったものを標準出力に出して確かめる。
+
+## Kubernetes のバージョン
+
+- 実行基盤のバージョンごとに、動かせる Kubernetes のバージョンの範囲をコードに持つ(最初は 1.32 から 1.35)。
+- migrate は起動時に Kubernetes のバージョンを確かめ、範囲の外なら失敗して、他のサービスを起動させない。Kubernetes が消した古い API を使って、途中で動かなくなるのを防ぐため。
+- Kubernetes を上げるときは、先に実行基盤を新しい Kubernetes に対応するバージョンにしてから、Kubernetes を上げる。手順は `dev-docs/operations.md` にある。
 
 ## 前提
 

@@ -80,7 +80,7 @@ DB とクラスタの取り違えを防ぐための、1行だけのテーブル�
 | `restart_generation` | `integer` | runner | `job` は NULL |
 | `delete_requested_at` | `timestamptz` | runner | |
 | `status` | `text` | watcher、migrate | 「状態と削除の列の分け方」を参照。migrate は作り方の移行に失敗したときだけ書く(そのとき watcher は動いていない) |
-| `reason` | `text` | watcher、migrate | |
+| `reasons` | `jsonb` | watcher、migrate | `[{code, message}]`。大事な順に並べる。理由が無ければ空の配列 |
 | `observed_spec_version` | `integer` | watcher | 全台への反映が終わった版 |
 | `ready_count` | `integer` | watcher | |
 | `unready_since` | `timestamptz` | watcher | デプロイの後に `ready_count < count` になった時刻。1 分続いたら `degraded` にするため |

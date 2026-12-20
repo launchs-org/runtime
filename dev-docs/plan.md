@@ -34,12 +34,15 @@
 - reconciler(新しいサービス)と watcher: PostgreSQL のロックでのリーダーの選出、クラスタの ID の確認、DB 接続のタイムアウト(`idle_in_transaction_session_timeout` など)。
 - `compose.yaml`、`compose.k3s.yaml`、`Taskfile.yml` に reconciler を足す。`task e2e` を足す。
 - `e2e/` の土台(つなぐ先の確認、待つための関数)。Tenant を作って消す関数は段階 1 で足す。
+- 2026-12-21 に追加: 監視(全サービスに OTel のメトリクス、トレース、ログ。ログは標準出力の JSON と OTLP)。検証用の環境に OTel Collector を置く。後の段階で足すものにも最初から入るように、土台に入れる。
+- 2026-12-21 に追加: migrate が Kubernetes のバージョンを確かめ、範囲の外なら止まる。
 
 E2E で確かめること:
 - `/healthz` は鍵なしで 200。
 - 鍵なし、違う鍵で API を呼ぶと 401(`unauthorized`)。
 - 知らないパスは 404(`not_found`)。
 - migrate が、DB に検証用のクラスタの ID を記録している。
+- API を呼ぶと、OTel Collector にトレースとメトリクスが届き、runner のログに同じトレースの ID が入る。
 - 本文を受け取る API がまだ無いので、JSON でない本文の 415 は controller の単体テストで確かめ、E2E は段階 1 で確かめる。
 
 DB を使うテストで確かめること:
@@ -49,7 +52,7 @@ DB を使うテストで確かめること:
 
 ### 1. Tenant
 
-作るもの: Tenant の API、namespace、NetworkPolicy、ResourceQuota、Pod Security の印、状態(`creating` → `ready`)、削除。E2E の、Tenant を作って消す関数。
+作るもの: Tenant の API、namespace、NetworkPolicy、ResourceQuota、Pod Security の印、状態(`creating` → `ready`)、削除。E2E の、Tenant を作って消す関数。塞ぐアドレスの範囲(`EGRESS_BLOCKED_CIDRS`、必須)と、検証用の環境での値(compose で Docker のネットワークの範囲を固定する)。
 
 E2E で確かめること:
 - JSON でない本文は 415(`unsupported_media_type`)、知らない項目は 400(`invalid_request`)。
@@ -69,11 +72,12 @@ E2E で確かめること:
 
 ### 2. Workload(long_running の基本)
 
-作るもの: Workload の作成(Spec v1)、取得、一覧、台数の変更、削除。Spec の取得。Instance の一覧。Deployment、Service、版ごとの ConfigMap と Secret(作る順番は `dev-docs/rbac.md`)。イメージの digest への固定。秘密の値の暗号化。Workload の数の上限。
+作るもの: Workload の作成(Spec v1)、取得、一覧、台数の変更、削除。Spec の取得。Instance の一覧。Deployment、Service、版ごとの ConfigMap と Secret(作る順番は `dev-docs/rbac.md`)。イメージの digest への固定。秘密の値の暗号化。Workload の数の上限。指定できる値の上限(`MAX_*` の環境変数)。
 
 E2E で確かめること:
 - `nginx` を `count: 2` で作ると、`running` で `ready_count: 2` になる。
-- タグで送ったイメージが、Spec の `image_digest` で digest になっていて、Pod もその digest で動いている。
+- タグで送ったイメージが、Spec の `image_digest` で digest になっていて、Pod もその digest で動いている。マルチアーキテクチャのイメージは、まとめた方(index)の digest になる。
+- 上限を超える `count`、`cpu_millis`、`memory_mib` は 400。
 - 無いイメージは 400(`image_not_found`)。
 - `count: 0` で作ると `stopped` から始まる。台数を変えると増減し、0 で `stopped`。
 - 同じ name は 409(`name_taken`)。削除中の name も 409。消え終わった後は作れる。
@@ -88,19 +92,20 @@ E2E で確かめること:
 
 ### 3. デプロイと状態の判断
 
-作るもの: Spec の送信(新しい版)、巻き戻し、再起動、状態の判断(`progressing` / `running` / `degraded`)、`reason`、ヘルスチェック、`deploy_timeout_seconds`、`minReadySeconds`。
+作るもの: Spec の送信(新しい版)、巻き戻し、再起動、状態の判断(`progressing` / `running` / `degraded`)、`reasons`、ヘルスチェック、`deploy_timeout_seconds`、`minReadySeconds`。
 
 E2E で確かめること:
 - 中身を変えて送ると版が増え、ローリング更新の後で `observed_spec_version` が追いつき、`running` になる。
 - 同じ中身を送り直すと、版が増えず、Pod も入れ替わらない(秘密の値を含む Spec でも)。
 - 巻き戻すと前の版の中身で動く。版は増えない。
 - 再起動すると Pod が入れ替わる。版は増えない。
-- 起動してすぐ落ちるイメージは、`reason` が付き、`deploy_timeout_seconds` の後で `degraded` になる。古い版は動き続ける。
+- 起動してすぐ落ちるイメージは、`reasons` が付き、`deploy_timeout_seconds` の後で `degraded` になる。古い版は動き続ける。
 - メモリを使い切るイメージは `OOMKilled` で、時間切れを待たずに `degraded` になる。
-- 取れないイメージ(タグはあるが取得に失敗するもの)は `reason` が付き、時間切れで `degraded`。
+- 取れないイメージ(タグはあるが取得に失敗するもの)は `reasons` が付き、時間切れで `degraded`。
 - readiness が通らないと `running` にならない。liveness が失敗すると再起動される。
 - 動いている Instance を消し続けて `ready_count < count` が 1 分続くと `degraded`、直ると `running`。
 - CPU やメモリの上限を超える台数にすると、`degraded`(理由は上限超過)。
+- Instance ごとに違う理由が出ると、`reasons` にすべて並ぶ。
 
 ### 4. job
 
@@ -151,7 +156,7 @@ E2E で確かめること(Traefik に `Host` ヘッダーを付けて送る):
 
 ### 7. ログ
 
-作るもの: Fluent Bit(k3s に DaemonSet で置く)、logger、`logs` テーブルとパーティションの管理、ログの API(一覧と SSE)。
+作るもの: Fluent Bit(k3s に DaemonSet で置く)、logger(Fluent Bit との共有の鍵 `LOGGER_INGEST_KEY`)、`logs` テーブルとパーティションの管理、ログの API(一覧と SSE)。
 
 E2E で確かめること:
 - Workload が標準出力と標準エラーに出したものが、`stream` 付きで取れる。
@@ -160,6 +165,7 @@ E2E で確かめること:
 - 終わって Pod を消した job のログが取れる。
 - 削除した Workload のログが、Tenant のログの API で取れる。
 - 秘密の値がログ(実行基盤のサービスのログ)に出ていない。
+- 鍵なし、違う鍵で logger に送ると 401。
 
 DB を使うテストで確かめること:
 - 保存期間を過ぎた日のパーティションが捨てられ、先の日のパーティションが作られる。
@@ -168,7 +174,7 @@ DB を使うテストで確かめること:
 
 ### 8. Workload の鍵
 
-作るもの: `api_permissions`、鍵の作成と Secret、鍵での認証と権限の確認、古い版の鍵を使えなくすること。
+作るもの: `api_permissions`、鍵の作成と Secret、鍵での認証と権限の確認、古い版の鍵を使えなくすること、鍵ごとの呼び出し回数の制限。
 
 E2E で確かめること(runner はまだ Docker で動いているので、コンテナから runner に届くように `LAUNCHS_API_URL` を渡す):
 - `workload.scale` を持つ Workload から、対象の台数を変えられる。
@@ -177,6 +183,7 @@ E2E で確かめること(runner はまだ Docker で動いているので、コ
 - 新しい版に入れ替わった後、古い版の鍵は 401。
 - 巻き戻すと、新しい鍵が作られて使える。
 - Workload を削除すると、その鍵は 401。
+- 短い間に何度も呼ぶと 429(`rate_limited`)で、`Retry-After` が付く。PaaS の鍵では 429 にならない。
 
 ### 9. 状態の合わせ方の残り
 

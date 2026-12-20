@@ -70,6 +70,15 @@
 - 2026-12-19: 段階 0 を runner/foundation ブランチで作った。migrate は migrate/ の1つのサービスにし、SQL は migrate/migration に埋め込む。DB の操作は GORM のまま。検証用の環境では、kubeconfig を読めるように実行基盤のコンテナをホストの UID で動かす。
 - 2026-12-19: テストの方針は dev-docs/testing.md。DB のテストは本物の PostgreSQL で、接続先が無ければ失敗にする。manifest は正解の YAML と比べる。Spec の比較は env などの並び順を無視する。列を書くサービスの決まりもテストで確かめる。
 
+- 2026-12-21: 指定できる値の上限は小さめの既定値にし、環境変数で変えられる(concepts.md の「指定できる値の上限」)。
+- 2026-12-21: Tenant から出る通信で塞ぐ範囲は環境変数 EGRESS_BLOCKED_CIDRS で必須にする。メタデータは常に塞ぐ。
+- 2026-12-21: マルチアーキテクチャのイメージは、まとめた方(index)の digest に固定する。
+- 2026-12-21: Workload の失敗の理由は reasons(配列)ですべて並べる。Tenant、Volume、Route は reason(1つ)のまま。
+- 2026-12-21: logger は共有の鍵と NetworkPolicy で、Fluent Bit からだけ受ける。
+- 2026-12-21: 実行基盤自身の監視は OTel で、メトリクス、トレース、ログ(標準出力の JSON と OTLP)を出す。Datadog には Agent の OTLP の受け口で送る。
+- 2026-12-21: API の呼び出し回数は Workload の鍵だけ制限する(runner の1台ごと、メモリの中で数える)。
+- 2026-12-21: 動かせる Kubernetes のバージョンの範囲をコードに持ち、migrate が確かめる。更新の手順は dev-docs/operations.md。
+
 ## まだ無いもの
 
 - 段階 1 以降のすべて(Tenant、Workload、Spec、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
