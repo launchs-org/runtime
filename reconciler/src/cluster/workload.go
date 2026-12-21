@@ -69,7 +69,17 @@ func (client *Client) ApplyWorkload(ctx context.Context, workload model.Workload
 		return err
 	}
 	desired.ObjectMeta = withHash(desired.ObjectMeta, hash)
-	return client.replaceDeployment(ctx, existing, desired)
+	// ConfigMap と Secret と Service を作る間に、Deployment の controller が status を更新して resourceVersion が進んでいるので、
+	// 置き換える直前に読み直す(作った直後の置き換えが毎回 Conflict になり、1回待たされるのを減らすため。
+	// それでも先に変えられていれば、Conflict で失敗し、上書きしない)
+	fresh, err := api.Get(ctx, workload.Name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("Deployment の取得: %w", err)
+	}
+	if err := checkOwner(fresh, workload.Ref()); err != nil {
+		return err
+	}
+	return client.replaceDeployment(ctx, fresh, desired)
 }
 
 // checkOwner は、Deployment がこの Workload のもので、消している途中でないことを確かめる。
