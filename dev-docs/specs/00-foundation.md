@@ -1,7 +1,7 @@
 # 段階 0: 土台
 
-- 状態: 承認済み(2026-12-21)
-- ブランチ: `runner/foundation`(作ったもの)。残り(監視、Kubernetes のバージョンの確認)は新しいブランチで作る
+- 状態: 完了(2026-12-21)
+- ブランチ: `runner/foundation`(作ったもの)。残りは `migrate/k8s-version-check`(00a)と `runner/observability`(00b)で作った
 - 元の計画: `dev-docs/plan.md` の段階 0
 
 段階 0 は、仕様書の流れ(`dev-docs/review.md`)を作る前に作った。この仕様書は、後から書いたもの。作ったテストと計画を突き合わせ、テストケースの抜けを利用者にレビューしてもらうために書く。
