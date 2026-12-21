@@ -1,6 +1,6 @@
 # 段階 0 の残り(1): Kubernetes のバージョンの確認
 
-- 状態: 承認済み(2026-12-21)
+- 状態: 完了(2026-12-21)
 - ブランチ: `migrate/k8s-version-check`
 - 元の計画: `dev-docs/plan.md` の段階 0(2026-12-21 に追加した項目)。残りの監視は `dev-docs/specs/00b-observability.md`
 

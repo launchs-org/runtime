@@ -102,6 +102,7 @@
 - 2026-12-21: API を変えたときの文書の確認は、tools/checks ではなく Claude の hook で知らせるだけにした(止めない)。Stop の hook は `task check` が作る .tools/last-check-ok の印で、Go を変えた後に check を通したかを見る。仕様書との違いは dev-docs/specs/dev-conventions.md の末尾にある。
 - 2026-12-21: 段階 0 の残りを仕様書(00a、00b)にして PR #4 で承認を受けた。Kubernetes のバージョンの確認は migrate の最初の手順(範囲の外なら DB にもクラスタの記録にも触れない)。監視は PR を分け、メトリクスは土台の分だけ。
 - 2026-12-21: 段階 0 の監視(OTel)を実装した。送り先が無ければ標準出力の JSON だけ。区間とメトリクスのラベルに ID の入ったパスと秘密の値を入れない。sloglint は `context: scope`(context が使える場所だけ InfoContext にする)。メトリクスは土台の分だけ(runner の API、リーダーの gauge、DB の接続)。
+- 2026-12-21: 段階 0(土台)が完了した(PR #1、#2、#3、#5、#6)。次は段階 1(Tenant)。Tenant の既定の上限は小さめ(CPU 2000、メモリ 4096MiB、一時的なディスク 10240MiB、Volume 50GiB、Workload 10個)で環境変数で変えられる。INGRESS_NAMESPACE は EGRESS_BLOCKED_CIDRS と同じく必須。
 
 ## まだ無いもの
 

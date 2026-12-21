@@ -1,6 +1,6 @@
 # 段階 0 の残り(2): 監視(OpenTelemetry)
 
-- 状態: 承認済み(2026-12-21)
+- 状態: 完了(2026-12-21)
 - ブランチ: `runner/observability`
 - 元の計画: `dev-docs/plan.md` の段階 0(2026-12-21 に追加した項目)。Kubernetes のバージョンの確認は `dev-docs/specs/00a-k8s-version.md`
 
