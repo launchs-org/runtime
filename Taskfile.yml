@@ -248,6 +248,10 @@ tasks:
       # ホスト(E2E テスト)用: 接続先を、ホストに公開したポートにする
       - "{{.K3S_COMPOSE}} exec -T k3s cat /etc/rancher/k3s/k3s.yaml | sed 's#https://127.0.0.1:6443#https://127.0.0.1:16443#' > .k3s/kubeconfig.host"
       - chmod 600 .k3s/kubeconfig .k3s/kubeconfig.host
+      # イメージは、1つ先にビルドしてから残りをビルドする。4つとも同じ依存(client-go など)をコンパイルするので、
+      # 同時に始めると、キャッシュが溜まる前に4つが同じものをコンパイルして遅くなる(冷えた状態で 347 秒 → 約 170 秒)
+      - "{{.K3S_COMPOSE}} build runner"
+      - "{{.K3S_COMPOSE}} build"
       # クラスタを作り直すと証明書と kube-system の UID が変わるので、実行基盤は必ず作り直す。
       # migrate が先に終わってから、他のサービスが起動する
       - "{{.K3S_COMPOSE}} up -d --build --force-recreate migrate runner reconciler watcher"

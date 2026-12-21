@@ -11,23 +11,25 @@ COPY shared/go.mod shared/go.sum shared/
 COPY migrate/migration/go.mod migrate/migration/go.sum migrate/migration/
 COPY runner/src/go.mod runner/src/go.sum runner/src/
 WORKDIR /app/runner/src
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 WORKDIR /app
 COPY shared/ shared/
 COPY migrate/migration/ migrate/migration/
 COPY runner/src/ runner/src/
+# ダウンロードした依存とコンパイルの結果は、キャッシュのマウントに置いて、4つのサービスで使い回す
+# (どのサービスも client-go などを同じようにコンパイルするので、毎回やり直すと時間がかかる)
 # 静的バイナリにする(-trimpath と -ldflags はパスやデバッグ情報を削る)
 ENV CGO_ENABLED=0
 WORKDIR /app/runner/src
-RUN go build -trimpath -ldflags="-s -w" -o /runner .
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go build -trimpath -ldflags="-s -w" -o /runner .
 
 # テスト用ステージ。通らないイメージを作らせない。DB を使うテスト(dbtest タグ)は DB が要るので、
 # ここでは動かさず、task test と CI で動かす。
 FROM build AS test
 WORKDIR /app/shared
-RUN go vet ./... && go test ./...
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go vet ./... && go test ./...
 WORKDIR /app/runner/src
-RUN go vet ./... && go test ./...
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build go vet ./... && go test ./...
 
 # 実行用ステージ(最小構成・非 root)
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
