@@ -68,6 +68,49 @@ func TestNewSpec_Defaults(test *testing.T) {
 	}
 }
 
+// TestNewSpec_DefaultsCappedByLimits は、省いた項目の既定値が上限より大きいとき上限の値になり、
+// 上限が既定値以上なら既定値のままであることを確かめる(MAX_* を下げた環境で、上限を超える値が通らないようにするため)。
+func TestNewSpec_DefaultsCappedByLimits(test *testing.T) {
+	cases := []struct {
+		name   string
+		limits Limits
+		want   Resources
+		grace  int
+		wait   int
+	}{
+		{
+			"4 つの上限が既定値より小さければ、省いた項目は上限の値になる",
+			Limits{MaxCount: 100, MaxCPUMillis: 100, MaxMemoryMiB: 128, MaxEphemeralStorageMiB: 512, MaxDeployTimeoutSeconds: 60},
+			Resources{CPUMillis: 100, MemoryMiB: 128, EphemeralStorageMiB: 512}, 30, 60,
+		},
+		{
+			"上限が既定値ちょうどなら既定値のまま",
+			Limits{MaxCount: 100, MaxCPUMillis: 250, MaxMemoryMiB: 256, MaxEphemeralStorageMiB: 1024, MaxDeployTimeoutSeconds: 300},
+			Resources{CPUMillis: 250, MemoryMiB: 256, EphemeralStorageMiB: 1024}, 30, 300,
+		},
+		{
+			"上限が既定値より大きければ既定値のまま",
+			testLimits(),
+			Resources{CPUMillis: 250, MemoryMiB: 256, EphemeralStorageMiB: 1024}, 30, 300,
+		},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			spec, err := NewSpec("spec", validSpecInput(), testCase.limits)
+			if err != nil {
+				test.Fatal(err)
+			}
+			if spec.Resources() != testCase.want {
+				test.Errorf("資源が %+v のはずが %+v でした", testCase.want, spec.Resources())
+			}
+			if spec.StopGraceSeconds() != testCase.grace || spec.DeployTimeoutSeconds() != testCase.wait {
+				test.Errorf("猶予 %d、反映の待ち %d のはずが %d、%d でした",
+					testCase.grace, testCase.wait, spec.StopGraceSeconds(), spec.DeployTimeoutSeconds())
+			}
+		})
+	}
+}
+
 // TestNewSpec_Numbers は、資源と秒数の境界の値を確かめる。
 func TestNewSpec_Numbers(test *testing.T) {
 	cases := []struct {
