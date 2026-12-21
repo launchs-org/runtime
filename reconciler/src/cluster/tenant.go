@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -27,6 +29,7 @@ var ErrNotManaged = errors.New("実行基盤が作った namespace ではあり�
 // 種類ごとに型が違うので、読む、作る、置き換えるを関数で持ち、そろえる手順は共通にする。
 type managedObject struct {
 	kind        string
+	tenantID    string // ログに出す Tenant の ID
 	desiredHash string
 	// get は今あるものの manifest のハッシュを返す。無ければ found が false。
 	get func(ctx context.Context) (hash string, found bool, err error)
@@ -47,6 +50,7 @@ func (item managedObject) ensure(ctx context.Context) error {
 		if err := item.create(ctx); err != nil && !apierrors.IsAlreadyExists(err) {
 			return fmt.Errorf("%s の作成: %w", item.kind, err)
 		}
+		slog.InfoContext(ctx, "Kubernetes のものを作成しました", "kind", item.kind, "tenant_id", item.tenantID)
 		return nil
 	}
 	if hash == item.desiredHash {
@@ -55,6 +59,7 @@ func (item managedObject) ensure(ctx context.Context) error {
 	if err := item.update(ctx); err != nil {
 		return fmt.Errorf("%s の置き換え: %w", item.kind, err)
 	}
+	slog.InfoContext(ctx, "Kubernetes のものを置き換えました", "kind", item.kind, "tenant_id", item.tenantID)
 	return nil
 }
 
@@ -76,6 +81,11 @@ func mergeMeta(existing *metav1.ObjectMeta, desired metav1.ObjectMeta) {
 	}
 	maps.Copy(existing.Labels, desired.Labels)
 	maps.Copy(existing.Annotations, desired.Annotations)
+}
+
+// ownedBy は、ラベルが、実行基盤が作ったこの Tenant のものを示すかを返す。
+func ownedBy(labels map[string]string, tenant model.Tenant) bool {
+	return labels[sharedmodel.LabelManagedBy] == sharedmodel.ManagedByValue && labels[sharedmodel.LabelTenantID] == tenant.ID.String()
 }
 
 // Apply は、Tenant の namespace、ResourceQuota、NetworkPolicy を、あるべき姿にそろえる。
@@ -101,7 +111,7 @@ func (client *Client) ensureNamespace(ctx context.Context, tenant model.Tenant) 
 	desired.ObjectMeta = withHash(desired.ObjectMeta, hash)
 	var existing *corev1.Namespace
 	return managedObject{
-		kind: "namespace", desiredHash: hash,
+		kind: "namespace", tenantID: tenant.ID.String(), desiredHash: hash,
 		get: func(ctx context.Context) (string, bool, error) {
 			found, err := api.Get(ctx, desired.Name, metav1.GetOptions{})
 			if apierrors.IsNotFound(err) {
@@ -112,6 +122,10 @@ func (client *Client) ensureNamespace(ctx context.Context, tenant model.Tenant) 
 			}
 			if found.Status.Phase == corev1.NamespaceTerminating {
 				return "", false, ErrNamespaceTerminating
+			}
+			// 同じ名前の、実行基盤が作ったのではない namespace を、黙って自分のものにしない(Delete の安全網を無意味にしないため)
+			if !ownedBy(found.Labels, tenant) {
+				return "", false, ErrNotManaged
 			}
 			existing = found
 			return found.Annotations[sharedmodel.AnnotationManifestHash], true, nil
@@ -139,7 +153,7 @@ func (client *Client) ensureResourceQuota(ctx context.Context, tenant model.Tena
 	desired.ObjectMeta = withHash(desired.ObjectMeta, hash)
 	var existing *corev1.ResourceQuota
 	return managedObject{
-		kind: "ResourceQuota", desiredHash: hash,
+		kind: "ResourceQuota", tenantID: tenant.ID.String(), desiredHash: hash,
 		get: func(ctx context.Context) (string, bool, error) {
 			found, err := api.Get(ctx, desired.Name, metav1.GetOptions{})
 			if apierrors.IsNotFound(err) {
@@ -149,6 +163,11 @@ func (client *Client) ensureResourceQuota(ctx context.Context, tenant model.Tena
 				return "", false, err
 			}
 			existing = found
+			// 注釈のハッシュが同じでも、中身が手で書き換えられていれば、違うものとして置き換える
+			// (注釈を残したまま通信の制限や上限を外されても、次の回で直せるようにするため)
+			if !equality.Semantic.DeepEqual(found.Spec, desired.Spec) {
+				return "", true, nil
+			}
 			return found.Annotations[sharedmodel.AnnotationManifestHash], true, nil
 		},
 		create: func(ctx context.Context) error {
@@ -175,7 +194,7 @@ func (client *Client) ensureNetworkPolicy(ctx context.Context, tenant model.Tena
 	desired.ObjectMeta = withHash(desired.ObjectMeta, hash)
 	var existing *networkingv1.NetworkPolicy
 	return managedObject{
-		kind: "NetworkPolicy", desiredHash: hash,
+		kind: "NetworkPolicy", tenantID: tenant.ID.String(), desiredHash: hash,
 		get: func(ctx context.Context) (string, bool, error) {
 			found, err := api.Get(ctx, desired.Name, metav1.GetOptions{})
 			if apierrors.IsNotFound(err) {
@@ -185,6 +204,11 @@ func (client *Client) ensureNetworkPolicy(ctx context.Context, tenant model.Tena
 				return "", false, err
 			}
 			existing = found
+			// 注釈のハッシュが同じでも、中身が手で書き換えられていれば、違うものとして置き換える
+			// (注釈を残したまま通信の制限や上限を外されても、次の回で直せるようにするため)
+			if !equality.Semantic.DeepEqual(found.Spec, desired.Spec) {
+				return "", true, nil
+			}
 			return found.Annotations[sharedmodel.AnnotationManifestHash], true, nil
 		},
 		create: func(ctx context.Context) error {
@@ -212,7 +236,7 @@ func (client *Client) Delete(ctx context.Context, tenant model.Tenant) error {
 	if err != nil {
 		return fmt.Errorf("namespace の取得: %w", err)
 	}
-	if found.Labels[sharedmodel.LabelManagedBy] != sharedmodel.ManagedByValue {
+	if !ownedBy(found.Labels, tenant) {
 		return fmt.Errorf("namespace %s: %w", tenant.Namespace(), ErrNotManaged)
 	}
 	if found.DeletionTimestamp != nil {
@@ -222,5 +246,6 @@ func (client *Client) Delete(ctx context.Context, tenant model.Tenant) error {
 	if err := api.Delete(ctx, tenant.Namespace(), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("namespace の削除: %w", err)
 	}
+	slog.InfoContext(ctx, "namespace の削除を指示しました", "tenant_id", tenant.ID.String())
 	return nil
 }

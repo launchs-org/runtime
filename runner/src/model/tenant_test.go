@@ -28,6 +28,8 @@ func TestTenantName_New(test *testing.T) {
 		{"前後の空白は削る", "  org-1  ", "org-1", false},
 		{"空は断る", "", "", true},
 		{"空白だけは断る", " \t ", "", true},
+		{"NUL を含めば断る", "a\x00b", "", true},
+		{"改行などの制御文字を含めば断る", "a\nb", "", true},
 		{"256 文字は断る", strings.Repeat("あ", 256), "", true},
 	}
 	for _, testCase := range cases {
@@ -77,25 +79,25 @@ func TestQuotaInput_Overlay(test *testing.T) {
 	})
 }
 
-// TestTenantID_New は、ID が UUID v7 で、作った順に並ぶことと、namespace が t- + ID になることを確かめる。
+// TestTenantID_New は、ID が UUID v7 で、続けて作ると必ず昇順になることと、namespace が t- + ID になることを確かめる。
+// UUID の作り手は、同じプロセスの中で順序を保証するので、時間を空けずに確かめられる。
 func TestTenantID_New(test *testing.T) {
-	first, err := NewTenantID()
-	if err != nil {
-		test.Fatal(err)
-	}
-	time.Sleep(2 * time.Millisecond) // v7 は時刻の順に並ぶ(ミリ秒の精度)ので、少し空ける
-	second, err := NewTenantID()
-	if err != nil {
-		test.Fatal(err)
-	}
-	if first.String()[14] != '7' {
-		test.Errorf("UUID v7 のはずが %s でした", first)
-	}
-	if first >= second {
-		test.Errorf("作った順に並ぶはずが %s と %s でした", first, second)
-	}
-	if first.Namespace() != "t-"+first.String() {
-		test.Errorf("namespace が t- + ID のはずが %s でした", first.Namespace())
+	var previous model.TenantID
+	for range 50 {
+		id, err := NewTenantID()
+		if err != nil {
+			test.Fatal(err)
+		}
+		if id.String()[14] != '7' {
+			test.Fatalf("UUID v7 のはずが %s でした", id)
+		}
+		if id <= previous {
+			test.Fatalf("作った順に昇順のはずが %s の後に %s でした", previous, id)
+		}
+		if id.Namespace() != "t-"+id.String() {
+			test.Fatalf("namespace が t- + ID のはずが %s でした", id.Namespace())
+		}
+		previous = id
 	}
 	if _, err := ParseTenantID("not-a-uuid"); !errors.Is(err, ErrTenantNotFound) {
 		test.Errorf("UUID でなければ ErrTenantNotFound のはずが %v でした", err)

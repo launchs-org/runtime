@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,9 +22,9 @@ type TenantStatus string
 
 const (
 	// TenantCreating は、まだ使える状態になっていない(作っている途中、まだ一度も見ていない)。
-	TenantCreating TenantStatus = "creating"
+	TenantCreating TenantStatus = model.TenantStatusCreating
 	// TenantReady は、使える状態。watcher が確かめて書く。
-	TenantReady TenantStatus = "ready"
+	TenantReady TenantStatus = model.TenantStatusReady
 	// TenantDeleting は、削除を受け付けた。
 	TenantDeleting TenantStatus = "deleting"
 )
@@ -33,7 +34,7 @@ const (
 func NewTenantID() (model.TenantID, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("UUID v7 の作成: %w", err)
 	}
 	return model.TenantID(id.String()), nil
 }

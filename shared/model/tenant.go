@@ -3,6 +3,14 @@ package model
 // TenantID は Tenant の ID(UUID v7 の文字列)。runner が発行する。
 type TenantID string
 
+// Tenant の status 列に書く値(watcher が書く)。削除中(deleting)は、status ではなく delete_requested_at で表す。
+const (
+	// TenantStatusCreating は、まだ使える状態になっていない。
+	TenantStatusCreating = "creating"
+	// TenantStatusReady は、使える状態。
+	TenantStatusReady = "ready"
+)
+
 // namespacePrefix は、Tenant の namespace 名の先頭に付ける印。
 // 実行基盤の外の namespace(kube-system など)とぶつからず、名前を見れば Tenant のものと分かるようにする。
 const namespacePrefix = "t-"

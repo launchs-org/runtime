@@ -195,19 +195,31 @@ func assertNetworkPolicy(test *testing.T, id string) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	foundMetadata := false
+	// compose.k3s.yaml が渡した範囲(Pod、Service、Docker のネットワーク)と、必ず塞ぐメタデータが、except に入る
+	excepted := map[string]bool{}
 	for _, rule := range policy.Spec.Egress {
 		for _, peer := range rule.To {
-			if peer.IPBlock == nil {
-				continue
-			}
-			for _, except := range peer.IPBlock.Except {
-				foundMetadata = foundMetadata || except == "169.254.169.254/32"
+			if peer.IPBlock != nil {
+				for _, except := range peer.IPBlock.Except {
+					excepted[except] = true
+				}
 			}
 		}
 	}
-	if !foundMetadata {
-		test.Error("NetworkPolicy がメタデータのアドレスを塞ぐはずです")
+	for _, want := range []string{"10.42.0.0/16", "10.43.0.0/16", "172.28.0.0/16", "169.254.169.254/32"} {
+		if !excepted[want] {
+			test.Errorf("NetworkPolicy が %s を塞ぐはずが %v でした", want, excepted)
+		}
+	}
+	// Ingress コントローラーの namespace(検証用は kube-system)からの通信を許す
+	allowsIngress := false
+	for _, rule := range policy.Spec.Ingress {
+		for _, peer := range rule.From {
+			allowsIngress = allowsIngress || (peer.NamespaceSelector != nil && peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == "kube-system")
+		}
+	}
+	if !allowsIngress {
+		test.Error("NetworkPolicy が Ingress コントローラーの namespace からの通信を許すはずです")
 	}
 }
 

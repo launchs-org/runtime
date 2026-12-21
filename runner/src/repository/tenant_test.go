@@ -158,7 +158,6 @@ func TestTenantRepository_List(test *testing.T) {
 			test.Fatal(err)
 		}
 		created = append(created, tenant)
-		time.Sleep(2 * time.Millisecond) // UUID v7 がミリ秒の順に並ぶように空ける
 	}
 
 	var read []sharedmodel.TenantID
@@ -187,31 +186,55 @@ func TestTenantRepository_List(test *testing.T) {
 	}
 }
 
+// waitForLockWaiter は、行のロックを待っている接続が現れるのを待つ。
+// 時間で待つ代わりに、PostgreSQL に「ロックを待っている接続がある」ことを尋ねて、確かな順番を作る。
+func waitForLockWaiter(test *testing.T, db *gorm.DB) {
+	test.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var waiting int
+		if err := db.Raw("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()").Scan(&waiting).Error; err != nil {
+			test.Fatal(err)
+		}
+		if waiting > 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	test.Fatal("2 つ目の変更が、ロックを待つ状態になりませんでした(FOR UPDATE が効いていません)")
+}
+
 // TestTenantRepository_ConcurrentUpdate は、同時の変更が行ロックで順番に処理され、片方の更新が消えないことを確かめる。
+// 1 つ目がロックを持ったまま止まり、2 つ目がロックを待つのを確かめてから、1 つ目を進める。
 func TestTenantRepository_ConcurrentUpdate(test *testing.T) {
-	repo := NewTenantRepository(openTestDB(test))
+	db := openTestDB(test)
+	repo := NewTenantRepository(db)
 	tenant := newTenant(test, "org-1", time.Now())
 	if err := repo.Create(test.Context(), tenant); err != nil {
 		test.Fatal(err)
 	}
 	cpu, memory := 111, 222
+	locked, release := make(chan struct{}), make(chan struct{})
 	var group sync.WaitGroup
-	for _, change := range []model.TenantChange{
-		{Quota: model.QuotaInput{CPUMillis: &cpu}},
-		{Quota: model.QuotaInput{MemoryMiB: &memory}},
-	} {
-		group.Add(1)
-		go func() {
-			defer group.Done()
-			_, err := repo.Update(test.Context(), tenant.ID(), func(target *model.Tenant) error {
-				time.Sleep(100 * time.Millisecond) // ロックを持ったまま少し待ち、もう片方が先に読まないことを確かめる
-				return target.Apply(change, time.Now())
-			})
-			if err != nil {
-				test.Error(err)
+	run := func(change model.TenantChange, hold bool) {
+		defer group.Done()
+		_, err := repo.Update(test.Context(), tenant.ID(), func(target *model.Tenant) error {
+			if hold {
+				close(locked)
+				<-release
 			}
-		}()
+			return target.Apply(change, time.Now())
+		})
+		if err != nil {
+			test.Error(err)
+		}
 	}
+	group.Add(2)
+	go run(model.TenantChange{Quota: model.QuotaInput{CPUMillis: &cpu}}, true)
+	<-locked
+	go run(model.TenantChange{Quota: model.QuotaInput{MemoryMiB: &memory}}, false)
+	waitForLockWaiter(test, db)
+	close(release)
 	group.Wait()
 	got, err := repo.Get(test.Context(), tenant.ID())
 	if err != nil || got.Quota().CPUMillis != 111 || got.Quota().MemoryMiB != 222 {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/watcher/model"
@@ -71,11 +72,13 @@ func (step *TenantStep) observe(ctx context.Context, tenant model.Tenant) error 
 		if observation.NamespaceExists {
 			return nil
 		}
+		slog.InfoContext(ctx, "消え終わった Tenant の行を削除します", "tenant_id", tenant.ID.String())
 		return step.store.Delete(ctx, tenant.ID)
 	}
 	state := observation.Judge()
 	if tenant.Matches(state) {
 		return nil
 	}
+	slog.InfoContext(ctx, "Tenant の状態を更新します", "tenant_id", tenant.ID.String(), "status", state.Status)
 	return step.store.UpdateStatus(ctx, tenant.ID, state)
 }

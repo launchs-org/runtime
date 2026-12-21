@@ -14,6 +14,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	clienttesting "k8s.io/client-go/testing"
 
+	"github.com/launchs-org/reconciler/model"
 	"github.com/launchs-org/shared/kube"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -91,11 +92,62 @@ func TestClient_ApplyReplace(test *testing.T) {
 	}
 }
 
-// TestClient_ApplyRestoresNamespaceLabels は、namespace のラベルを消されても、置き換えて元に戻し、他のラベルは残すことを確かめる。
+// TestClient_ApplyReplaceNetworkPolicy は、塞ぐ範囲を変えると NetworkPolicy だけを update で置き換えることを確かめる。
+func TestClient_ApplyReplaceNetworkPolicy(test *testing.T) {
+	client, clientset := newTestClient()
+	if err := client.Apply(test.Context(), testTenant(), testRules(test)); err != nil {
+		test.Fatal(err)
+	}
+	clientset.ClearActions()
+
+	changed, err := model.NewNetworkRules("ingress-nginx", []string{"10.42.0.0/16"})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := client.Apply(test.Context(), testTenant(), changed); err != nil {
+		test.Fatal(err)
+	}
+	if got := strings.Join(actionNames(clientset), ","); got != "update networkpolicies" {
+		test.Fatalf("NetworkPolicy の update だけのはずが %s でした", got)
+	}
+	policy, err := clientset.NetworkingV1().NetworkPolicies(testTenant().Namespace()).Get(test.Context(), sharedmodel.TenantObjectName, metav1.GetOptions{})
+	if err != nil || policy.Spec.Ingress[0].From[1].NamespaceSelector.MatchLabels[namespaceNameLabel] != "ingress-nginx" {
+		test.Errorf("Ingress の namespace が置き換わるはずが %v、%v でした", policy.Spec.Ingress, err)
+	}
+}
+
+// TestClient_ApplyRepairsTamperedSpec は、注釈のハッシュを残したまま中身を書き換えられても、元に戻すことを確かめる。
+func TestClient_ApplyRepairsTamperedSpec(test *testing.T) {
+	client, clientset := newTestClient()
+	if err := client.Apply(test.Context(), testTenant(), testRules(test)); err != nil {
+		test.Fatal(err)
+	}
+	api := clientset.NetworkingV1().NetworkPolicies(testTenant().Namespace())
+	policy, err := api.Get(test.Context(), sharedmodel.TenantObjectName, metav1.GetOptions{})
+	if err != nil {
+		test.Fatal(err)
+	}
+	want := len(policy.Spec.Egress)
+	policy.Spec.Egress = nil // 通信の制限を外す(注釈はそのまま)
+	if _, err := api.Update(test.Context(), policy, metav1.UpdateOptions{}); err != nil {
+		test.Fatal(err)
+	}
+
+	if err := client.Apply(test.Context(), testTenant(), testRules(test)); err != nil {
+		test.Fatal(err)
+	}
+	repaired, err := api.Get(test.Context(), sharedmodel.TenantObjectName, metav1.GetOptions{})
+	if err != nil || len(repaired.Spec.Egress) != want {
+		test.Errorf("出ていく通信の制限が %d 個に戻るはずが %v、%v でした", want, repaired.Spec.Egress, err)
+	}
+}
+
+// TestClient_ApplyRestoresNamespaceLabels は、namespace の Pod Security のラベルを書き換えられても、置き換えて元に戻し、他のラベルは残すことを確かめる。
 func TestClient_ApplyRestoresNamespaceLabels(test *testing.T) {
 	tenant := testTenant()
 	existing := namespaceManifest(tenant)
-	existing.Labels = map[string]string{"kubernetes.io/metadata.name": tenant.Namespace(), "pod-security.kubernetes.io/enforce": "privileged"}
+	existing.Labels[sharedmodel.LabelPodSecurityEnforce] = "privileged"
+	existing.Labels["kubernetes.io/metadata.name"] = tenant.Namespace()
 	existing.Annotations = map[string]string{sharedmodel.AnnotationManifestHash: "stale"}
 	client, clientset := newTestClient(existing)
 
@@ -134,6 +186,14 @@ func TestClient_ApplyErrors(test *testing.T) {
 		changed.Quota.CPUMillis = 1
 		if err := client.Apply(test.Context(), changed, testRules(test)); !apierrors.IsConflict(err) {
 			test.Errorf("Conflict を返すはずが %v でした", err)
+		}
+	})
+	test.Run("実行基盤の印の無い同じ名前の namespace は、取り込まずに ErrNotManaged", func(test *testing.T) {
+		foreign := namespaceManifest(testTenant())
+		foreign.Labels = map[string]string{}
+		client, clientset := newTestClient(foreign)
+		if err := client.Apply(test.Context(), testTenant(), testRules(test)); !errors.Is(err, ErrNotManaged) || len(actionNames(clientset)) != 0 {
+			test.Errorf("ErrNotManaged で何も書かないはずが %v、%v でした", err, actionNames(clientset))
 		}
 	})
 	test.Run("namespace を消している途中なら、ErrNamespaceTerminating", func(test *testing.T) {

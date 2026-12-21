@@ -10,6 +10,10 @@ import (
 // List は Tenant を作った順に、1ページ分返す。
 // 1件多く読んで、続きがあるかを知る(件数がちょうど limit のときに、空のページを返さないため)。
 func (svc *TenantService) List(ctx context.Context, limit int, cursor string) (model.TenantPage, error) {
+	// 範囲の確認は controller が行うが、0 以下で呼ばれると、続きの位置の計算で範囲外を読んで panic するので、ここでも守る
+	if limit < 1 {
+		return model.TenantPage{}, &model.InputError{Problems: []model.FieldProblem{{Field: "limit", Message: "1 以上にしてください"}}}
+	}
 	var after *model.TenantCursor
 	if cursor != "" {
 		decoded, err := model.DecodeTenantCursor(cursor)

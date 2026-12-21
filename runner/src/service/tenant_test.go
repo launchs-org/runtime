@@ -250,6 +250,10 @@ func TestTenantService_ListEdges(test *testing.T) {
 	if _, err := svc.List(test.Context(), 2, "broken"); !errors.Is(err, model.ErrInvalidCursor) {
 		test.Errorf("壊れた cursor は ErrInvalidCursor のはずが %v でした", err)
 	}
+	var inputErr *model.InputError
+	if _, err := svc.List(test.Context(), 0, ""); !errors.As(err, &inputErr) {
+		test.Errorf("limit が 0 なら InputError のはずが %v でした", err)
+	}
 	store.failWith = errors.New("DB が落ちました")
 	if _, err := svc.List(test.Context(), 2, ""); !errors.Is(err, store.failWith) {
 		test.Errorf("失敗を包んで返すはずが %v でした", err)

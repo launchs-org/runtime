@@ -69,7 +69,7 @@ func TestTenantStep_Run(test *testing.T) {
 		{"DB の状態と同じなら書かない", model.Tenant{ID: "a", Status: stringPointer("ready")}, allThere(), ""},
 		{"削除を受け付けていて、namespace が消え終わっていれば、行を消す", model.Tenant{ID: "a", DeleteRequested: true}, model.TenantObservation{}, "delete a"},
 		{"削除を受け付けていて、namespace が残っていれば、何も書かない", model.Tenant{ID: "a", DeleteRequested: true}, allThere(), ""},
-		{"削除の指示が無いのに namespace が無い行は、消さずに creating のまま", model.Tenant{ID: "a", Status: stringPointer("creating"), Reason: stringPointer("namespace がまだありません")}, model.TenantObservation{}, ""},
+		{"削除の指示が無いのに namespace が無い行は、消さずに creating のまま", model.Tenant{ID: "a", Status: stringPointer("creating"), Reason: stringPointer("Tenant の領域がまだありません")}, model.TenantObservation{}, ""},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {

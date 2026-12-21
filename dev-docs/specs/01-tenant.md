@@ -16,7 +16,7 @@ PaaS が Tenant(= namespace)を作り、上限を変え、中身ごと消せる�
 | `INGRESS_NAMESPACE` | 必須にする(2026-12-21)。無ければ reconciler は起動しない。検証用の k3s は Traefik が kube-system にあるので、compose が `kube-system` を渡す |
 | `EGRESS_BLOCKED_CIDRS` | 必須(`concepts.md`)。メタデータ `169.254.169.254/32` は指定が無くても常に塞ぐ。検証用の環境では、Pod の `10.42.0.0/16`、Service の `10.43.0.0/16`、Docker のネットワーク(compose で `172.28.0.0/16` に固定)を渡す |
 | ID と namespace の名前 | ID は UUID v7(runner が発行)。namespace は `t-` + ID(`database.md`) |
-| 状態の決め方 | API の `status` は `database.md` の順(`delete_requested_at` があれば `deleting`、`status` 列があればそれ、無ければ `creating`)。`ready` にするのは watcher だけで、namespace が Active で、ResourceQuota と NetworkPolicy があるとき |
+| 状態の決め方 | API の `status` は `database.md` の順(`delete_requested_at` があれば `deleting`、`status` 列があればそれ、無ければ `creating`)。`ready` にするのは watcher だけで、namespace があって消している途中でなく(Terminating でない)、ResourceQuota と NetworkPolicy があるとき |
 | 削除の流れ | runner が `delete_requested_at` を入れる(2回目も 202)。reconciler が namespace を消す。watcher が namespace の無いことを確かめて行を消す(中の行は CASCADE)。消え終わると 404 |
 | 一覧 | 並びは作った順(`created_at`、`id`)。`cursor` は中身を見せない文字列(作った時刻と ID を符号化したもの)。`limit` は 1〜500、既定 100(`openapi.yaml`) |
 | 上限の値の範囲 | 各項目は 0 以上、`int32` の範囲まで。0 は許す(その Tenant では何も作れなくなる) |
@@ -186,4 +186,10 @@ PaaS が Tenant(= namespace)を作り、上限を変え、中身ごと消せる�
 - ResourceQuota に `requests.*` を使うので、Pod に requests が無いと作れない。Workload を作る段階 2 で、必ず requests を付ける。
 - 上限を使っている量より下げても、動いているものは止まらない(Kubernetes の ResourceQuota の挙動)。
 - 検証用の k3s のイメージ(1.34)では、NetworkPolicy は組み込みの kube-router が効かせる。manifest の形は、他の CNI(Calico など)でも通る標準の形だけを使う。
+- reconciler が一覧を読んだ後に、watcher が行を消すと、reconciler が namespace を作り直して、DB に行の無い namespace が残ることがある(孤児)。段階 9 の孤児の削除で消す。
+- Ingress コントローラーの namespace からの通信は、その namespace の全 Pod に許す(Pod までは絞らない)。その namespace には、Ingress コントローラーだけを置く(検証用の k3s は kube-system なので、他の Pod も届く)。
+- NetworkPolicy と ResourceQuota は、注釈のハッシュに加えて中身(Spec)も比べる。手で書き換えられても、次の回で元に戻る。
+- IPv6 の Pod と Service の範囲、IPv6 のメタデータは、`EGRESS_BLOCKED_CIDRS` に書かないと塞がらない(デュアルスタックのクラスタでは必ず書く)。
+- reconciler が一覧を読んだ後に watcher が行を消すと、namespace が作り直されて、DB に行の無い namespace が残ることがある(孤児)。段階 9 の孤児の削除で消す。
+- 毎回の反映で、Tenant ごとに Kubernetes を 3 回読む(reconciler と watcher のそれぞれ)。Tenant が増えたら informer にして負荷を減らす(段階 9 以降)。
 - E2E が増えて遅くなる。reconciler と watcher の間隔を 1 秒にして、待ちを短くする。

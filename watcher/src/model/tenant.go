@@ -3,12 +3,12 @@ package model
 
 import "github.com/launchs-org/shared/model"
 
-// Tenant の状態の値(DB の status 列。dev-docs/database.md)。
+// Tenant の状態の値は、runner と同じ意味で使うので、shared/model にある。
 const (
 	// StatusCreating は、まだ使える状態になっていない。
-	StatusCreating = "creating"
+	StatusCreating = model.TenantStatusCreating
 	// StatusReady は、使える状態。
-	StatusReady = "ready"
+	StatusReady = model.TenantStatusReady
 )
 
 // Tenant は、DB に書かれた Tenant のうち、watcher が状態を判断するのに要るもの。
@@ -56,13 +56,13 @@ type TenantObservation struct {
 func (observation TenantObservation) Judge() TenantState {
 	switch {
 	case !observation.NamespaceExists:
-		return creating("namespace がまだありません")
+		return creating("Tenant の領域がまだありません")
 	case observation.NamespaceTerminating:
-		return creating("namespace を消している途中です")
+		return creating("Tenant の領域を消している途中です")
 	case !observation.QuotaExists:
-		return creating("ResourceQuota がまだありません")
+		return creating("上限がまだ反映されていません")
 	case !observation.PolicyExists:
-		return creating("NetworkPolicy がまだありません")
+		return creating("通信の制限がまだ反映されていません")
 	default:
 		return TenantState{Status: StatusReady}
 	}
