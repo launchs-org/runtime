@@ -141,10 +141,43 @@ func TestTelemetry_Unreachable(test *testing.T) {
 	test.Run("送り先が落ちていても Setup は成功する", func(test *testing.T) {
 		clearEndpoints(test)
 		test.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
-		if _, err := Setup(test.Context(), LoadConfig("runner"), &bytes.Buffer{}); err != nil {
-			test.Errorf("Setup が成功するはずが %v でした", err)
+		telemetry, err := Setup(test.Context(), LoadConfig("runner"), &bytes.Buffer{})
+		if err != nil {
+			test.Fatalf("Setup が成功するはずが %v でした", err)
 		}
+		test.Cleanup(func() {
+			ctx, cancel := contextWithTimeout(test, 100*time.Millisecond)
+			defer cancel()
+			_ = telemetry.Shutdown(ctx) // 落ちている送り先には送れない。確かめたいのは、後片付けで固まらないこと
+		})
 	})
+}
+
+// TestTelemetry_InstanceID は、プロセスごとに違う instance ID が付くことを確かめる。
+// 複数台のリーダーの gauge が同じ系列に重ならないようにするため。
+func TestTelemetry_InstanceID(test *testing.T) {
+	clearEndpoints(test)
+	instanceIDOf := func() string {
+		telemetry, err := Setup(test.Context(), LoadConfig("reconciler"), &bytes.Buffer{})
+		if err != nil {
+			test.Fatal(err)
+		}
+		_, span := telemetry.TracerProvider().Tracer("test").Start(test.Context(), "仕事")
+		readable, ok := span.(sdktrace.ReadWriteSpan)
+		if !ok {
+			test.Fatal("区間の情報を読めません")
+		}
+		for _, attribute := range readable.Resource().Attributes() {
+			if string(attribute.Key) == "service.instance.id" {
+				return attribute.Value.AsString()
+			}
+		}
+		return ""
+	}
+	first, second := instanceIDOf(), instanceIDOf()
+	if first == "" || second == "" || first == second {
+		test.Errorf("Setup ごとに違う ID が付くはずが %q と %q でした", first, second)
+	}
 }
 
 func TestTelemetry_Logger(test *testing.T) {
@@ -175,6 +208,21 @@ func TestTelemetry_Logger(test *testing.T) {
 		}
 		if line["service"] != "watcher" || line["msg"] != "リーダーになりました" {
 			test.Errorf("key と値が snake_case のまま出るはずが %v でした", line)
+		}
+	})
+
+	test.Run("区間の中でも、ほかの key は snake_case のまま出る", func(test *testing.T) {
+		clearEndpoints(test)
+		var output bytes.Buffer
+		telemetry, err := Setup(test.Context(), LoadConfig("runner"), &output)
+		if err != nil {
+			test.Fatal(err)
+		}
+		ctx, span := telemetry.TracerProvider().Tracer("test").Start(test.Context(), "仕事")
+		defer span.End()
+		telemetry.Logger().InfoContext(ctx, "DB とクラスタの組み合わせを確かめました", "cluster_uid", "uid-a")
+		if line := decode(test, &output); line["cluster_uid"] != "uid-a" {
+			test.Errorf("key cluster_uid がそのまま出るはずが %v でした", line)
 		}
 	})
 
@@ -222,8 +270,12 @@ func TestTelemetry_Shutdown(test *testing.T) {
 		ctx, cancel := contextWithTimeout(test, 500*time.Millisecond)
 		defer cancel()
 		started := time.Now()
-		_ = telemetry.Shutdown(ctx) // 送れずに失敗してよい。確かめるのは、固まらずに戻ること
-		if elapsed := time.Since(started); elapsed > 5*time.Second {
+		err = telemetry.Shutdown(ctx)
+		if err == nil {
+			test.Error("送り切れなかったのに、エラーが返りませんでした")
+		}
+		// 上限は 500ms。少しの余裕を足しても、数秒は待たずに戻る
+		if elapsed := time.Since(started); elapsed > 3*time.Second {
 			test.Errorf("時間の上限(500ms)の後も %v 固まりました", elapsed)
 		}
 	})

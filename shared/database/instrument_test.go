@@ -113,6 +113,82 @@ func leaderGaugeValue(test *testing.T, reader metric.Reader) int64 {
 	return -1
 }
 
+// waitLeaderGauge は、リーダーの gauge が want になるのを、時間の上限まで待つ。
+func waitLeaderGauge(test *testing.T, reader metric.Reader, want int64, description string) {
+	test.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for leaderGaugeValue(test, reader) != want {
+		if time.Now().After(deadline) {
+			test.Fatalf("%s: gauge が %d になりませんでした", description, want)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// TestLeader_ObserveConnectionLoss は、接続が切れて止まれば gauge が 0 になり、もう一度リーダーになれば 1 に戻ることを確かめる。
+func TestLeader_ObserveConnectionLoss(test *testing.T) {
+	databaseURL := testdb.Create(test)
+	db, err := Open(databaseURL)
+	if err != nil {
+		test.Fatal(err)
+	}
+	leader, err := NewLeader(db, "observed-loss", testLeaderOptions())
+	if err != nil {
+		test.Fatal(err)
+	}
+	reader := metric.NewManualReader()
+	if err := leader.Observe(metric.NewMeterProvider(metric.WithReader(reader))); err != nil {
+		test.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(test.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- leader.Run(ctx, func(leaderCtx context.Context) error {
+			<-leaderCtx.Done()
+			return nil
+		})
+	}()
+	test.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	waitLeaderGauge(test, reader, 1, "最初のリーダー")
+
+	// ロックを持つ接続を PostgreSQL の側から切る(ネットワーク断の代わり)
+	admin, err := Open(databaseURL)
+	if err != nil {
+		test.Fatal(err)
+	}
+	terminateLockHolder(test, admin)
+
+	// 切れた直後に、リーダーはすぐ再選出されるので、0 の間が短すぎて見逃す。
+	// そこで、テストの接続がロックを先に取って、別の台がリーダーの間を作る(リーダーの再選出は、取れなければ待つ)
+	adminSQL, err := admin.DB()
+	if err != nil {
+		test.Fatal(err)
+	}
+	holdCtx, cancelHold := context.WithTimeout(test.Context(), 10*time.Second)
+	defer cancelHold()
+	holder, err := adminSQL.Conn(holdCtx)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := holder.ExecContext(holdCtx, "SELECT pg_advisory_lock($1)", leaderKey("observed-loss")); err != nil {
+		test.Fatalf("ロックを先に取れませんでした(リーダーが先に再選出された): %v", err)
+	}
+
+	// 切れたことに気づいて 0 になる。ロックを手放すと、もう一度リーダーになって 1 に戻る
+	waitLeaderGauge(test, reader, 0, "接続が切れた後")
+	if _, err := holder.ExecContext(holdCtx, "SELECT pg_advisory_unlock($1)", leaderKey("observed-loss")); err != nil {
+		test.Fatal(err)
+	}
+	waitLeaderGauge(test, reader, 1, "もう一度リーダーになった後")
+	if err := holder.Close(); err != nil {
+		test.Fatal(err)
+	}
+}
+
 // TestLeader_Observe は、リーダーの間だけ gauge が 1 になり、止まれば 0 に戻ることを確かめる。
 func TestLeader_Observe(test *testing.T) {
 	db, err := Open(testdb.Create(test))

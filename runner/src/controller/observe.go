@@ -62,6 +62,8 @@ func NewObserver(tracerProvider trace.TracerProvider, meterProvider metric.Meter
 
 // Wrap は next を計測つきの handler にして返す。
 // 受け取った traceparent があれば、その続きの区間にする(PaaS のトレースとつなげるため)。
+// 認証の前でも信用するのは、鍵の違いで断った呼び出しも、PaaS のトレースに残すため。形式が正しくない値は無視される。
+// 相手が任意のトレースの ID を指定できる点は、dev-docs/specs/00b-observability.md の「リスクと注意」で受け入れた。
 // 区間の属性とログには、メソッド、パスのひな形、番号だけを入れる。Authorization などのヘッダーと本文は入れない。
 func (observer *Observer) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -70,7 +72,7 @@ func (observer *Observer) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		ctx := propagation.TraceContext{}.Extract(request.Context(), propagation.HeaderCarrier(request.Header))
-		ctx, span := observer.tracer.Start(ctx, request.Method, trace.WithSpanKind(trace.SpanKindServer))
+		ctx, span := observer.tracer.Start(ctx, normalizeMethod(request.Method), trace.WithSpanKind(trace.SpanKindServer))
 		defer span.End()
 
 		recorder := &statusRecorder{ResponseWriter: writer, status: http.StatusOK}
@@ -78,10 +80,21 @@ func (observer *Observer) Wrap(next http.Handler) http.Handler {
 		// ルーターは当たったパスのひな形を、渡された request の Pattern に書く。
 		// context を付け替えた写しに書かれるので、読むのも同じ写しから行う
 		observed := request.WithContext(ctx)
-		next.ServeHTTP(recorder, observed)
-		elapsed := observer.now().Sub(started)
 
-		observer.record(ctx, span, apiCall{method: request.Method, route: routeOf(observed), status: recorder.status, elapsed: elapsed})
+		// handler が panic で抜けても、呼び出しを記録に残す(net/http が接続を閉じるので、500 として数える)
+		completed := false
+		defer func() {
+			status := recorder.status
+			if !completed {
+				status = http.StatusInternalServerError
+			}
+			observer.record(ctx, span, apiCall{
+				method: normalizeMethod(request.Method), route: routeOf(observed),
+				status: status, elapsed: observer.now().Sub(started),
+			})
+		}()
+		next.ServeHTTP(recorder, observed)
+		completed = true
 	})
 }
 
@@ -114,6 +127,19 @@ func (observer *Observer) record(ctx context.Context, span trace.Span, call apiC
 	}
 	slog.InfoContext(ctx, "API を処理しました",
 		"method", call.method, "route", call.route, "status", call.status, "duration_ms", call.elapsed.Milliseconds())
+}
+
+// normalizeMethod は、HTTP のメソッドを、知っているものだけにそろえる。
+// 認証の前の相手も任意の文字列をメソッドとして送れるので、そのまま属性にすると、
+// メトリクスの種類が送った分だけ増える。知らないものは固定の値(_OTHER)にまとめる。
+func normalizeMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodOptions, http.MethodConnect, http.MethodTrace:
+		return method
+	default:
+		return "_OTHER"
+	}
 }
 
 // routeOf は、当たったパスのひな形を返す。どれにも当たらなければ固定の値を返す。

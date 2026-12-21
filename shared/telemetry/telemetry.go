@@ -7,6 +7,8 @@ package telemetry
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -41,9 +43,13 @@ type Telemetry struct {
 // 送り手は最初の送信まで接続しないので、送り先が落ちていても Setup は成功し、サービスは起動できる。
 // logOutput はログの JSON の出力先(本番は標準出力)。
 func Setup(ctx context.Context, config Config, logOutput io.Writer) (*Telemetry, error) {
+	instanceID, err := newInstanceID()
+	if err != nil {
+		return nil, err
+	}
 	// 環境変数 OTEL_SERVICE_NAME と OTEL_RESOURCE_ATTRIBUTES が、渡された名前より優先される
 	res, err := resource.New(ctx,
-		resource.WithAttributes(serviceNameAttribute(config.ServiceName)),
+		resource.WithAttributes(serviceNameAttribute(config.ServiceName), instanceIDAttribute(instanceID)),
 		resource.WithFromEnv(),
 	)
 	if err != nil {
@@ -81,6 +87,17 @@ func Setup(ctx context.Context, config Config, logOutput io.Writer) (*Telemetry,
 	telemetry.meterProvider = sdkmetric.NewMeterProvider(metricOptions...)
 	telemetry.logger = slog.New(slog.NewMultiHandler(handlers...))
 	return telemetry, nil
+}
+
+// newInstanceID は、このプロセスを区別する ID を作る。
+// reconciler と watcher は複数台で動かすので、台ごとにメトリクスの系列を分けないと、
+// リーダーの gauge(1 と 0)が同じ系列に重なり、どの台がリーダーかが見えなくなる。
+func newInstanceID() (string, error) {
+	buffer := make([]byte, 8)
+	if _, err := rand.Read(buffer); err != nil {
+		return "", fmt.Errorf("インスタンスの ID の作成: %w", err)
+	}
+	return hex.EncodeToString(buffer), nil
 }
 
 // OTLPEnabled は、OTLP でも送っているか(送り先があるか)を返す。

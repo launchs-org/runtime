@@ -41,7 +41,7 @@ func run(args []string) error {
 	defer stop()
 
 	// 組み立てる途中で、DB とクラスタの組み合わせまで確かめる
-	app, err := wire(ctx, cfg)
+	app, err := wire(ctx, withoutTelemetryForHealthcheck(args, cfg))
 	if err != nil {
 		return err
 	}
@@ -51,6 +51,6 @@ func run(args []string) error {
 		// 組み立てられた(DB に接続でき、クラスタの ID が合う)ことが、ヘルスチェックの結果
 		return nil
 	}
-	slog.Info("watcher を起動しました。リーダーになるのを待ちます", "interval", cfg.Interval)
+	slog.InfoContext(ctx, "watcher を起動しました。リーダーになるのを待ちます", "interval", cfg.Interval)
 	return app.leader.Run(ctx, app.loop.Run)
 }

@@ -31,15 +31,15 @@ type application struct {
 // wire は、設定から部品を下の層から順に組み立てる。
 // 監視を最初に作り、以降のログにトレースの ID が付くようにする。
 func wire(ctx context.Context, cfg config.Config) (*application, error) {
-	tele, err := telemetry.Setup(ctx, cfg.Telemetry, os.Stdout)
+	monitoring, err := telemetry.Setup(ctx, cfg.Telemetry, os.Stdout)
 	if err != nil {
 		return nil, fmt.Errorf("監視の初期化: %w", err)
 	}
-	slog.SetDefault(tele.Logger())
+	slog.SetDefault(monitoring.Logger())
 
-	app, err := wireWithTelemetry(ctx, cfg, tele)
+	app, err := wireWithTelemetry(ctx, cfg, monitoring)
 	if err != nil {
-		tele.Close() // 組み立てに失敗したので、ここまでのログとトレースを送ってから止める
+		monitoring.Close() // 組み立てに失敗したので、ここまでのログとトレースを送ってから止める
 		return nil, err
 	}
 	return app, nil
@@ -47,7 +47,7 @@ func wire(ctx context.Context, cfg config.Config) (*application, error) {
 
 // wireWithTelemetry は、監視ができた後の部品を組み立てる。
 // 認証の間違いと、DB とクラスタの取り違えに、リーダーになる前(起動時)に気づけるよう、組み立ての途中で確かめる。
-func wireWithTelemetry(ctx context.Context, cfg config.Config, tele *telemetry.Telemetry) (*application, error) {
+func wireWithTelemetry(ctx context.Context, cfg config.Config, monitoring *telemetry.Telemetry) (*application, error) {
 	db, err := database.Open(cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("データベース接続: %w", err)
@@ -56,7 +56,7 @@ func wireWithTelemetry(ctx context.Context, cfg config.Config, tele *telemetry.T
 	if err != nil {
 		return nil, fmt.Errorf("コネクションプールの取得: %w", err)
 	}
-	app, err := wireWithDatabase(ctx, cfg, db, tele)
+	app, err := wireWithDatabase(ctx, cfg, db, monitoring)
 	if err != nil {
 		_ = sqlDB.Close() // 組み立てに失敗したので閉じるだけ。閉じる失敗は打つ手が無い
 		return nil, err
@@ -66,11 +66,11 @@ func wireWithTelemetry(ctx context.Context, cfg config.Config, tele *telemetry.T
 }
 
 // wireWithDatabase は、DB に接続した後の部品(クラスタの接続、リーダー、仕事の繰り返し)を組み立てる。
-func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, tele *telemetry.Telemetry) (*application, error) {
-	if err := database.Instrument(db, tele.TracerProvider(), tele.MeterProvider()); err != nil {
+func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monitoring *telemetry.Telemetry) (*application, error) {
+	if err := database.Instrument(db, monitoring.TracerProvider(), monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
-	clusterClient, err := cluster.NewClient(cfg.KubeContext, tele.TracerProvider())
+	clusterClient, err := cluster.NewClient(cfg.KubeContext, monitoring.TracerProvider())
 	if err != nil {
 		return nil, fmt.Errorf("Kubernetes クライアント作成: %w", err)
 	}
@@ -86,12 +86,12 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, tele 
 	if err != nil {
 		return nil, err
 	}
-	if err := leader.Observe(tele.MeterProvider()); err != nil {
+	if err := leader.Observe(monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
 	// 仕事(Step)は段階 1 以降で足す
-	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, nil, cfg.Interval).Instrument(tele.TracerProvider())
-	return &application{telemetry: tele, leader: leader, loop: loop}, nil
+	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, nil, cfg.Interval).Instrument(monitoring.TracerProvider())
+	return &application{telemetry: monitoring, leader: leader, loop: loop}, nil
 }
 
 // verifyCluster は、DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる。

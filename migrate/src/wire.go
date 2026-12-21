@@ -28,22 +28,22 @@ type application struct {
 // wire は、設定から部品を下の層から順に組み立てる。now は記録する時刻を作る時計で、テストで決められるよう外から受け取る。
 // 監視を最初に作り、以降のログにトレースの ID が付くようにする。
 func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*application, error) {
-	tele, err := telemetry.Setup(ctx, cfg.Telemetry, os.Stdout)
+	monitoring, err := telemetry.Setup(ctx, cfg.Telemetry, os.Stdout)
 	if err != nil {
 		return nil, fmt.Errorf("監視の初期化: %w", err)
 	}
-	slog.SetDefault(tele.Logger())
+	slog.SetDefault(monitoring.Logger())
 
-	app, err := wireWithTelemetry(ctx, cfg, now, tele)
+	app, err := wireWithTelemetry(ctx, cfg, now, monitoring)
 	if err != nil {
-		tele.Close() // 組み立てに失敗したので、ここまでのログとトレースを送ってから止める
+		monitoring.Close() // 組み立てに失敗したので、ここまでのログとトレースを送ってから止める
 		return nil, err
 	}
 	return app, nil
 }
 
 // wireWithTelemetry は、監視ができた後の部品を組み立てる。
-func wireWithTelemetry(ctx context.Context, cfg config.Config, now func() time.Time, tele *telemetry.Telemetry) (*application, error) {
+func wireWithTelemetry(ctx context.Context, cfg config.Config, now func() time.Time, monitoring *telemetry.Telemetry) (*application, error) {
 	db, err := database.Open(cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("データベース接続: %w", err)
@@ -52,7 +52,7 @@ func wireWithTelemetry(ctx context.Context, cfg config.Config, now func() time.T
 	if err != nil {
 		return nil, fmt.Errorf("コネクションプールの取得: %w", err)
 	}
-	app, err := wireWithDatabase(ctx, cfg, db, now, tele)
+	app, err := wireWithDatabase(ctx, cfg, db, now, monitoring)
 	if err != nil {
 		_ = sqlDB.Close() // 組み立てに失敗したので閉じるだけ。閉じる失敗は打つ手が無い
 		return nil, err
@@ -61,15 +61,15 @@ func wireWithTelemetry(ctx context.Context, cfg config.Config, now func() time.T
 }
 
 // wireWithDatabase は、DB に接続した後の部品を組み立てる。
-func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, now func() time.Time, tele *telemetry.Telemetry) (*application, error) {
+func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, now func() time.Time, monitoring *telemetry.Telemetry) (*application, error) {
 	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, fmt.Errorf("コネクションプールの取得: %w", err)
 	}
-	if err := database.Instrument(db, tele.TracerProvider(), tele.MeterProvider()); err != nil {
+	if err := database.Instrument(db, monitoring.TracerProvider(), monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
-	clusterClient, err := cluster.NewClient(cfg.KubeContext, tele.TracerProvider())
+	clusterClient, err := cluster.NewClient(cfg.KubeContext, monitoring.TracerProvider())
 	if err != nil {
 		return nil, fmt.Errorf("Kubernetes クライアント作成: %w", err)
 	}
@@ -83,7 +83,7 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, now f
 		repository.NewClusterRepository(db),
 		now,
 	)
-	return &application{sqlDB: sqlDB, telemetry: tele, service: svc}, nil
+	return &application{sqlDB: sqlDB, telemetry: monitoring, service: svc}, nil
 }
 
 // close は、組み立てた部品が持つ接続を閉じる。

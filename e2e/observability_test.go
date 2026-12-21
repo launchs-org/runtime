@@ -73,12 +73,22 @@ func TestObservability_LeaderGaugeReachesCollector(test *testing.T) {
 	eventually(test, observabilityTimeout, "reconciler と watcher の launchs.leader.active が Collector に届くこと",
 		func() (bool, string, error) {
 			logs := containerLogs(test, env.collector)
-			hasGauge := strings.Contains(logs, "launchs.leader.active")
-			hasReconciler := strings.Contains(logs, "service.name: Str(reconciler)")
-			hasWatcher := strings.Contains(logs, "service.name: Str(watcher)")
-			return hasGauge && hasReconciler && hasWatcher,
-				"gauge: " + boolText(hasGauge) + "、reconciler: " + boolText(hasReconciler) + "、watcher: " + boolText(hasWatcher), nil
+			hasReconciler := metricSentBy(logs, "reconciler", "launchs.leader.active")
+			hasWatcher := metricSentBy(logs, "watcher", "launchs.leader.active")
+			return hasReconciler && hasWatcher, "reconciler: " + boolText(hasReconciler) + "、watcher: " + boolText(hasWatcher), nil
 		})
+}
+
+// metricSentBy は、Collector のログの中で、決めたサービスの ResourceMetrics の塊に、決めたメトリクスがあるかを返す。
+// ログ全体に両方の文字列があるだけでは、別のサービスのものでも通ってしまうので、塊ごとに見る。
+// 出力の細かい形には頼らず、塊の区切り(ResourceMetrics)、サービス名、メトリクスの名前だけを見る。
+func metricSentBy(logs, service, metric string) bool {
+	for _, block := range strings.Split(logs, "ResourceMetrics #") {
+		if strings.Contains(block, "service.name: Str("+service+")") && strings.Contains(block, metric) {
+			return true
+		}
+	}
+	return false
 }
 
 // boolText は、待っている間の説明に使う「ある」「無い」を返す。
