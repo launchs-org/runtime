@@ -94,6 +94,9 @@
 - 2026-12-21: リポジトリをパブリックにした(非公開だと GitHub Actions の実行時間を消費するため)。main にブランチの保護をかけた(PR 必須、CI の2つの確認が必須、force push と削除は不可。管理者には強制しない)。
 - 2026-12-21: このリポジトリは SHA-256 の形式なので、CI では actions/checkout を使わず、同じ形式で git init して取り出す。
 - 2026-12-21: GitHub の main は古いコードを消した状態(ファイル無し)だったので、dev/quality に取り込み、中身は dev/quality のものを残した。
+- 2026-12-21: 実装規約の強化を決めた(dev-docs/specs/dev-conventions.md)。DI は手で組み立て(wire.go)、モックは手書きの fake、interface は使う側に置き、グローバルな状態と init を禁止。service は手順と他を見る判定、model は1つの中で決まる規則と処理(状態の判断も model のメソッド)。意味のある値は専用の型。
+- 2026-12-21: 書き方を決めた。すべての型と関数にコメント(なぜを書く)、型は役割の接尾辞、テストは Test<型>_<メソッド>、ファイル 300 行と関数 60 行などの上限、2つ以上のサービスで使うものは shared。Docker は digest 固定と build、test、実行用の3ステージ、hadolint、ヘルスチェック。
+- 2026-12-21: ハーネスを足すと決めた。サービスの一覧と足し忘れの検出、service:new、Stop と SessionStart の hook、列を書くサービスの確認、k8s の patch 禁止、openapi と文書の検査。PR #1 を先にマージし、dev/conventions で作る。
 
 ## まだ無いもの
 
