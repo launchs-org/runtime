@@ -40,12 +40,12 @@ func (ctrl *HealthController) handle(writer http.ResponseWriter, request *http.R
 
 	if err := ctrl.database.Ping(ctx); err != nil {
 		// 原因はログにだけ出す(認証なしで呼べる API なので、中の様子を応答に出さない)
-		slog.Warn("DB に接続できません", "error", err)
+		slog.WarnContext(ctx, "DB に接続できません", "error", err)
 		writeError(writer, http.StatusServiceUnavailable, codeDatabaseUnavailable, "DB に接続できません")
 		return
 	}
 	if err := ctrl.cluster.Ping(ctx); err != nil {
-		slog.Warn("Kubernetes に接続できません", "error", err)
+		slog.WarnContext(ctx, "Kubernetes に接続できません", "error", err)
 		writeError(writer, http.StatusServiceUnavailable, codeClusterUnavailable, "Kubernetes に接続できません")
 		return
 	}

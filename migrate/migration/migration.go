@@ -36,7 +36,7 @@ func Up(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("マイグレーションの適用: %w", err)
 	}
 	for _, result := range results {
-		slog.Info("マイグレーションを適用しました", "version", result.Source.Version, "file", result.Source.Path, "duration", result.Duration)
+		slog.InfoContext(ctx, "マイグレーションを適用しました", "version", result.Source.Version, "file", result.Source.Path, "duration", result.Duration)
 	}
 	return nil
 }

@@ -1,0 +1,25 @@
+# 検証用の環境(task k3s:up)の OTel Collector の設定。
+# 実行基盤のサービスが OTLP で送ってきたものを受け取り、標準出力に出す(E2E テストがコンテナのログを読んで確かめる)。
+# 本番の送り先(Datadog Agent など)は運用で用意するので、ここには含めない(dev-docs/operations.md)。
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+exporters:
+  # トレースの ID、メトリクスの名前、ログの本文まで出す
+  debug:
+    verbosity: detailed
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      exporters: [debug]
+    logs:
+      receivers: [otlp]
+      exporters: [debug]

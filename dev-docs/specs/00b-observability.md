@@ -1,6 +1,6 @@
 # 段階 0 の残り(2): 監視(OpenTelemetry)
 
-- 状態: 下書き
+- 状態: 承認済み(2026-12-21)
 - ブランチ: `runner/observability`
 - 元の計画: `dev-docs/plan.md` の段階 0(2026-12-21 に追加した項目)。Kubernetes のバージョンの確認は `dev-docs/specs/00a-k8s-version.md`
 
@@ -34,21 +34,21 @@ migrate、runner、reconciler、watcher が、OpenTelemetry(OTel)でトレース
 | shared | `shared/kube` | Kubernetes への HTTP 呼び出しの区間(client-go の transport を包む) |
 | controller | `runner/src/controller/` | HTTP の middleware(区間、呼び出しの数、応答時間、エラーの数)。`/healthz` は区間にしない(頻繁なため) |
 | wire、main | 4サービスの `wire.go` | `telemetry.Setup` を最初に呼び、止めるときに `Shutdown` する。`main.go` は起動と停止だけのまま |
-| lint | `.golangci.yml` | sloglint の `context` を有効にする(決まりの変更。利用者の承認が要る) |
+| lint | `.golangci.yml` | sloglint の `context: scope` を有効にする(context が使える場所だけ。PR #4 で承認済み) |
 | 検証用の環境 | `compose.k3s.yaml` | `otel-collector` を足し、4サービスに `OTEL_EXPORTER_OTLP_ENDPOINT` を渡す |
 | E2E | e2e の observability_test.go(新規) | 下の受け入れ条件 |
 | ドキュメント | `architecture.md`、`memory.md`、`testing.md`、`operations.md`、`conventions.md`、`00-foundation.md` | 今の形、決めたこと、ログの書き方 |
 
 ## 受け入れ条件
 
-- [ ] (E2E)runner の API を呼ぶと、Collector の標準出力にトレースとメトリクスが出る
-- [ ] (E2E)runner のログに、そのトレースの ID(`trace_id`)が入っている
-- [ ] (E2E)送り先を渡さずに起動した runner が、標準出力の JSON のログだけで動く
-- [ ] (単体テスト)送り先が無ければ OTLP の提供者を作らない
-- [ ] (単体テスト)ログの JSON に `trace_id` と `span_id` が入る(区間の中のときだけ)
-- [ ] (単体テスト)API の呼び出しで区間とメトリクスができ、メトリクスのラベルに ID が入らない
-- [ ] (DB のテスト)リーダーの間は gauge が 1、止まれば 0。DB の区間ができる
-- [ ] `task check` と `task e2e` が通る
+- [x] (E2E)runner の API を呼ぶと、Collector の標準出力にトレースとメトリクスが出る
+- [x] (E2E)runner のログに、そのトレースの ID(`trace_id`)が入っている
+- [x] (単体テスト)送り先を渡さずに Setup すると、標準出力の JSON のログだけで動く(E2E は、別の runner を立てると遅くなるので、単体に回した)
+- [x] (単体テスト)送り先が無ければ OTLP の提供者を作らない
+- [x] (単体テスト)ログの JSON に `trace_id` と `span_id` が入る(区間の中のときだけ)
+- [x] (単体テスト)API の呼び出しで区間とメトリクスができ、メトリクスのラベルに ID が入らない
+- [x] (DB のテスト)リーダーの間は gauge が 1、止まれば 0。DB の区間ができる
+- [x] `task check` と `task e2e` が通る
 
 ## テストケース
 
@@ -103,7 +103,7 @@ migrate、runner、reconciler、watcher が、OpenTelemetry(OTel)でトレース
 | runner の API(401 になる呼び出しでもよい)を呼ぶと、Collector の標準出力に、その呼び出しのトレースと runner のメトリクスが出る | 受け入れ条件 | E2E(Collector のコンテナのログを `docker logs` で読み、条件を満たすまで繰り返し確かめる) |
 | 同じトレースの ID が、runner のログに入っている | 受け入れ条件 | E2E(runner のコンテナのログ) |
 | reconciler と watcher が、Collector に `leader` の gauge を送っている | 決めること「出すメトリクス」 | E2E |
-| 送り先を渡さずに起動した runner が、`/healthz` に 200 を返し、ログは JSON だけ | 受け入れ条件 | E2E(別の runner を使い捨てで起動。重ければ単体に回す) |
+| 送り先を渡さずに起動したときの動き | 受け入れ条件 | 単体に回した(`TestLoadConfig_Endpoint`、`TestTelemetry_Setup`)。別の runner を立てると遅くなるため |
 
 ## やらないこと
 

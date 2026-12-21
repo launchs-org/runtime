@@ -1,0 +1,143 @@
+package controller
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+)
+
+// healthPath は、監視の対象から外すパス。ヘルスチェックは頻繁に呼ばれ、区間とログで埋まってしまうため。
+const healthPath = "/healthz"
+
+// unmatchedRoute は、どのパスのひな形にも当たらなかったときの、メトリクスと区間の route の値。
+// 実際のパスをそのまま入れると、ID や任意の文字列でメトリクスの種類が際限なく増えてしまうため、固定の値にする。
+const unmatchedRoute = "unmatched"
+
+// Observer は API の呼び出しを計測する。1回の呼び出しごとに区間を作り、呼び出しの数、応答時間、エラーの数を記録する。
+//
+// メトリクスの route には、パスのひな形(`GET /api/v1/tenants/{id}` など)だけを入れる。
+// Tenant や Workload の ID を入れると、メトリクスの種類が増えて保存先が重くなる。
+type Observer struct {
+	tracer   trace.Tracer
+	requests metric.Int64Counter
+	errors   metric.Int64Counter
+	duration metric.Float64Histogram
+	now      func() time.Time // 応答時間を測る時計(テストで決められるように外から渡す)
+}
+
+// NewObserver は Observer を作る。now は応答時間を測る時計。
+func NewObserver(tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, now func() time.Time) (*Observer, error) {
+	meter := meterProvider.Meter("launchs.runner.api")
+	requests, err := meter.Int64Counter("launchs.api.requests",
+		metric.WithDescription("API の呼び出しの数(パスのひな形と HTTP の番号ごと)"))
+	if err != nil {
+		return nil, fmt.Errorf("呼び出しの数のメトリクスの作成: %w", err)
+	}
+	errorCount, err := meter.Int64Counter("launchs.api.errors",
+		metric.WithDescription("エラーで終わった API の呼び出しの数(HTTP の番号が 400 以上)"))
+	if err != nil {
+		return nil, fmt.Errorf("エラーの数のメトリクスの作成: %w", err)
+	}
+	duration, err := meter.Float64Histogram("launchs.api.request.duration",
+		metric.WithUnit("s"), metric.WithDescription("API の応答時間"))
+	if err != nil {
+		return nil, fmt.Errorf("応答時間のメトリクスの作成: %w", err)
+	}
+	return &Observer{
+		tracer:   tracerProvider.Tracer("launchs.runner.api"),
+		requests: requests,
+		errors:   errorCount,
+		duration: duration,
+		now:      now,
+	}, nil
+}
+
+// Wrap は next を計測つきの handler にして返す。
+// 受け取った traceparent があれば、その続きの区間にする(PaaS のトレースとつなげるため)。
+// 区間の属性とログには、メソッド、パスのひな形、番号だけを入れる。Authorization などのヘッダーと本文は入れない。
+func (observer *Observer) Wrap(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == healthPath {
+			next.ServeHTTP(writer, request)
+			return
+		}
+		ctx := propagation.TraceContext{}.Extract(request.Context(), propagation.HeaderCarrier(request.Header))
+		ctx, span := observer.tracer.Start(ctx, request.Method, trace.WithSpanKind(trace.SpanKindServer))
+		defer span.End()
+
+		recorder := &statusRecorder{ResponseWriter: writer, status: http.StatusOK}
+		started := observer.now()
+		// ルーターは当たったパスのひな形を、渡された request の Pattern に書く。
+		// context を付け替えた写しに書かれるので、読むのも同じ写しから行う
+		observed := request.WithContext(ctx)
+		next.ServeHTTP(recorder, observed)
+		elapsed := observer.now().Sub(started)
+
+		observer.record(ctx, span, apiCall{method: request.Method, route: routeOf(observed), status: recorder.status, elapsed: elapsed})
+	})
+}
+
+// apiCall は、計測する1回の API の呼び出しの結果。
+type apiCall struct {
+	method  string        // HTTP のメソッド
+	route   string        // パスのひな形(実際の ID の入ったパスではない)
+	status  int           // 応答の HTTP の番号
+	elapsed time.Duration // 応答にかかった時間
+}
+
+// record は、1回の呼び出しの結果を、区間、メトリクス、ログに残す。
+func (observer *Observer) record(ctx context.Context, span trace.Span, call apiCall) {
+	span.SetName(call.method + " " + call.route)
+	attributes := []attribute.KeyValue{
+		attribute.String("http.request.method", call.method),
+		attribute.String("http.route", call.route),
+		attribute.Int("http.response.status_code", call.status),
+	}
+	span.SetAttributes(attributes...)
+	if call.status >= http.StatusInternalServerError {
+		span.SetStatus(codes.Error, http.StatusText(call.status))
+	}
+
+	options := metric.WithAttributes(attributes...)
+	observer.requests.Add(ctx, 1, options)
+	observer.duration.Record(ctx, call.elapsed.Seconds(), options)
+	if call.status >= http.StatusBadRequest {
+		observer.errors.Add(ctx, 1, options)
+	}
+	slog.InfoContext(ctx, "API を処理しました",
+		"method", call.method, "route", call.route, "status", call.status, "duration_ms", call.elapsed.Milliseconds())
+}
+
+// routeOf は、当たったパスのひな形を返す。どれにも当たらなければ固定の値を返す。
+func routeOf(request *http.Request) string {
+	// 知らないパスは "/" のひな形(404 を返す手)に当たるので、実際のパスを入れずに固定の値にする
+	if request.Pattern == "" || request.Pattern == "/" {
+		return unmatchedRoute
+	}
+	return request.Pattern
+}
+
+// statusRecorder は、応答の HTTP の番号を覚えておく。計測のために、あとで読むだけで、応答の中身は変えない。
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+// WriteHeader は、番号を覚えてから、元の ResponseWriter に渡す。
+func (recorder *statusRecorder) WriteHeader(status int) {
+	recorder.status = status
+	recorder.ResponseWriter.WriteHeader(status)
+}
+
+// Unwrap は、元の ResponseWriter を返す(http.ResponseController が Flush などを使えるようにするため)。
+func (recorder *statusRecorder) Unwrap() http.ResponseWriter {
+	return recorder.ResponseWriter
+}

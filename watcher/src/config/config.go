@@ -6,18 +6,22 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	"github.com/launchs-org/shared/telemetry"
 )
 
 // Config は watcher の設定値をまとめた構造体。
 type Config struct {
-	DatabaseURL string        // PostgreSQL の接続文字列
-	KubeContext string        // 使用する kubeconfig のコンテキスト(空なら current-context)
-	Interval    time.Duration // クラスタの状態を読んで DB に書き戻す間隔
+	Telemetry   telemetry.Config // 監視の設定(OTLP の送り先があるか)
+	DatabaseURL string           // PostgreSQL の接続文字列
+	KubeContext string           // 使用する kubeconfig のコンテキスト(空なら current-context)
+	Interval    time.Duration    // クラスタの状態を読んで DB に書き戻す間隔
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無い場合や、値が不正な場合はエラーを返す。
 func Load() (Config, error) {
 	cfg := Config{
+		Telemetry:   telemetry.LoadConfig("watcher"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		KubeContext: os.Getenv("KUBE_CONTEXT"),
 	}

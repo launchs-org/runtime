@@ -12,9 +12,16 @@ x-k3s-platform: &k3s-platform
   depends_on:
     k3s:
       condition: service_healthy
-  environment:
+    # 起動直後のログとトレースも受け取れるよう、Collector を先に起動する
+    otel-collector:
+      condition: service_started
+  environment: &k3s-environment
     # .env の設定に影響されないように固定する
     KUBE_CONTEXT: ""
+    # 監視のデータを、検証用の Collector に送る(OTel の標準の環境変数)
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    # 既定の 60 秒だと E2E が待つので、短くする
+    OTEL_METRIC_EXPORT_INTERVAL: "1000"
   volumes:
     # ホストの kubeconfig の代わりに k3s の kubeconfig を渡す(同じ場所なので置き換わる)
     - ./.k3s/kubeconfig:/kube/config:ro
@@ -37,6 +44,13 @@ services:
       timeout: 5s
       retries: 60
 
+  # 監視のデータの受け口。受け取ったものを標準出力に出す
+  otel-collector:
+    image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel/collector.yaml:/etc/otelcol/config.yaml:ro
+
   postgres:
     # !override で compose.yaml のポート設定を置き換える
     ports: !override
@@ -47,7 +61,7 @@ services:
   runner:
     <<: *k3s-platform
     environment:
-      KUBE_CONTEXT: ""
+      <<: *k3s-environment
       # E2E テストと同じ鍵にする(検証用の環境だけで使う値)
       PAAS_API_KEY: e2e-paas-api-key-00000000000000000000
     ports: !override

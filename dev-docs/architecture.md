@@ -26,6 +26,7 @@ shared/
   kube/               Kubernetes への接続
   database/           PostgreSQL への接続、リーダーの選出、クラスタの確認(ClusterRepository)
   service/            reconciler と watcher が共通で使う、リーダーの間の仕事の繰り返し(Loop)
+  telemetry/          監視(OTel のトレース、メトリクス、ログ)の初期化。全サービスが使う
 migrate/
   Dockerfile / docs/
   migration/          番号付きの SQL(goose)。Go のパッケージに埋め込む
@@ -42,6 +43,7 @@ reconciler/
 watcher/
   Dockerfile / docs/
   src/                main.go / wire.go / healthcheck.go / config / cluster(仕事は段階 1 以降で service、repository を足す)
+otel/collector.yaml    検証用の OTel Collector の設定(受け取ったものを標準出力に出す)
 e2e/                  E2E テスト(task e2e)
 tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)
 tools/service_new.py  task service:new の本体(新しいサービスの骨組みと登録)
@@ -77,6 +79,15 @@ dev-docs/             開発者向けドキュメント
 - ロックは専用の接続に結び付けて持ち、5 秒ごとにその接続が生きているかを確かめる。切れていたら仕事を止め、もう一度リーダーになるのを試す。
 - 使い終わった接続はプールに戻さずに捨てる。ロックを持ったままの接続が使い回されないようにするため。
 - DB の接続には、切断に早く気づくための設定(`idle_in_transaction_session_timeout`、TCP の keepalive)を付ける(`shared/database`)。
+
+## 監視
+
+- migrate、runner、reconciler、watcher は、起動の最初に `shared/telemetry` の `Setup` で、トレース、メトリクス、ログの提供者を作る。止めるときに、溜まったものを送り切る(上限 5 秒)。
+- 送り先は OTel の標準の環境変数(`OTEL_EXPORTER_OTLP_ENDPOINT` など)。1つも無ければ OTLP では送らず、ログは標準出力の JSON だけ。送り先が落ちていても、サービスは起動できる。
+- ログは `log/slog`。標準出力の JSON に、区間の中なら `trace_id` と `span_id` が付く。
+- トレース: runner は API の呼び出し1回(`/healthz` を除く)、reconciler と watcher は仕事(Step)1回ごとに区間を作る。DB(GORM。SQL の値は属性に入れない)と Kubernetes(HTTP の呼び出し)は、その中の区間になる。
+- メトリクス: runner は API の呼び出しの数、応答時間、エラーの数(パスのひな形と HTTP の番号ごと。ID の入ったパスは入れない)。reconciler と watcher はリーダーかどうか(`launchs.leader.active`)。全サービスは DB の接続の数と待ちの回数と時間。
+- 検証用の環境(`compose.k3s.yaml`)には OTel Collector を置き、受け取ったものを標準出力に出す。E2E はそのログを読んで確かめる。
 
 ## API の認証
 

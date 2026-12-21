@@ -72,7 +72,7 @@ slog.Info("リーダーになりました", "service", leader.name)
 ```
 
 - 秘密の値はログに出さない。Spec や env を丸ごとログに渡さない。
-- 段階 0 の監視の追加(OpenTelemetry)の後は、context を渡して、トレースの ID が付くようにする(`slog.InfoContext`)。
+- context が使える場所では、context を持つ呼び出し(`slog.InfoContext`)にする。トレースの ID(`trace_id`)がログに付く(機械: sloglint の `context: scope`)。`main` の起動の前など context が無い場所は、`slog.Info` のままでよい。
 
 ## context と時間
 

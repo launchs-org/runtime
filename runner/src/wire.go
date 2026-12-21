@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"gorm.io/gorm"
@@ -17,6 +18,7 @@ import (
 	"github.com/launchs-org/runner/repository"
 	"github.com/launchs-org/runner/service"
 	"github.com/launchs-org/shared/database"
+	"github.com/launchs-org/shared/telemetry"
 )
 
 // verifyTimeout は、起動時の、クラスタの ID の取得と DB との照合に待つ上限。
@@ -24,18 +26,35 @@ const verifyTimeout = 10 * time.Second
 
 // application は、組み立てた部品一式。
 type application struct {
-	sqlDB  *sql.DB      // 閉じるために持つ
-	server *http.Server // 起動する HTTP サーバー
+	sqlDB     *sql.DB              // 閉じるために持つ
+	telemetry *telemetry.Telemetry // 止めるときに、溜まった監視のデータを送り切る
+	server    *http.Server         // 起動する HTTP サーバー
 }
 
 // wire は、設定から部品を下の層から順に組み立てる。
-// 認証の間違いと、DB とクラスタの取り違えに、起動時に気づけるよう、組み立ての途中で確かめる。
-func wire(ctx context.Context, cfg config.Config) (*application, error) {
+// 監視を最初に作り、以降のログにトレースの ID が付くようにする。
+func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*application, error) {
 	paasKey, err := model.NewPaaSKey(cfg.PaaSAPIKey)
 	if err != nil {
 		return nil, err
 	}
+	tele, err := telemetry.Setup(ctx, cfg.Telemetry, os.Stdout)
+	if err != nil {
+		return nil, fmt.Errorf("監視の初期化: %w", err)
+	}
+	slog.SetDefault(tele.Logger())
 
+	app, err := wireWithTelemetry(ctx, cfg, paasKey, tele, now)
+	if err != nil {
+		tele.Close() // 組み立てに失敗したので、ここまでのログとトレースを送ってから止める
+		return nil, err
+	}
+	return app, nil
+}
+
+// wireWithTelemetry は、監視ができた後の部品を組み立てる。
+// 認証の間違いと、DB とクラスタの取り違えに、起動時に気づけるよう、組み立ての途中で確かめる。
+func wireWithTelemetry(ctx context.Context, cfg config.Config, paasKey model.PaaSKey, tele *telemetry.Telemetry, now func() time.Time) (*application, error) {
 	// PostgreSQL に接続する(テーブルは事前に migrate が作成する)
 	db, err := database.Open(cfg.DatabaseURL)
 	if err != nil {
@@ -46,23 +65,35 @@ func wire(ctx context.Context, cfg config.Config) (*application, error) {
 		return nil, fmt.Errorf("コネクションプールの取得: %w", err)
 	}
 
-	app, err := wireWithDatabase(ctx, cfg, paasKey, sqlDB, db)
+	app, err := wireWithDatabase(ctx, cfg, paasKey, db, tele)
 	if err != nil {
 		_ = sqlDB.Close() // 組み立てに失敗したので閉じるだけ。閉じる失敗は打つ手が無い
 		return nil, err
 	}
+	app.sqlDB = sqlDB
+
+	// 全部の API を計測で包む(/healthz は Wrap の中で外す)
+	observer, err := controller.NewObserver(tele.TracerProvider(), tele.MeterProvider(), now)
+	if err != nil {
+		_ = sqlDB.Close() // 同上
+		return nil, err
+	}
+	app.server.Handler = observer.Wrap(app.server.Handler)
 	return app, nil
 }
 
 // wireWithDatabase は、DB に接続した後の部品を組み立てる。
-func wireWithDatabase(ctx context.Context, cfg config.Config, paasKey model.PaaSKey, sqlDB *sql.DB, db *gorm.DB) (*application, error) {
+func wireWithDatabase(ctx context.Context, cfg config.Config, paasKey model.PaaSKey, db *gorm.DB, tele *telemetry.Telemetry) (*application, error) {
+	if err := database.Instrument(db, tele.TracerProvider(), tele.MeterProvider()); err != nil {
+		return nil, err
+	}
 	// Kubernetes クライアントを作成する(この時点ではまだクラスタと通信しない)
-	clusterClient, err := cluster.NewClient(cfg.KubeContext)
+	clusterClient, err := cluster.NewClient(cfg.KubeContext, tele.TracerProvider())
 	if err != nil {
 		return nil, fmt.Errorf("Kubernetes クライアント作成: %w", err)
 	}
 	// 意図しないクラスタに向いていないか確認できるように接続先を出力する
-	slog.Info("Kubernetes 接続先", "host", clusterClient.Host())
+	slog.InfoContext(ctx, "Kubernetes 接続先", "host", clusterClient.Host())
 
 	checkCtx, cancel := context.WithTimeout(ctx, verifyTimeout)
 	defer cancel()
@@ -73,7 +104,7 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, paasKey model.PaaS
 	if err := database.NewClusterRepository(db).Verify(checkCtx, clusterUID); err != nil {
 		return nil, err
 	}
-	slog.Info("DB とクラスタの組み合わせを確かめました", "cluster_uid", clusterUID)
+	slog.InfoContext(ctx, "DB とクラスタの組み合わせを確かめました", "cluster_uid", clusterUID)
 
 	databaseHealth, err := repository.NewDatabaseHealth(db)
 	if err != nil {
@@ -83,7 +114,7 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, paasKey model.PaaS
 		controller.NewHealthController(databaseHealth, clusterClient),
 		service.NewAuthService(paasKey),
 	)
-	return &application{sqlDB: sqlDB, server: newServer(cfg.Addr, router)}, nil
+	return &application{telemetry: tele, server: newServer(cfg.Addr, router)}, nil
 }
 
 // newServer は、タイムアウトを設定した HTTP サーバーを作る。遅いクライアントに接続を占有されないようにするため。
@@ -99,6 +130,8 @@ func newServer(addr string, handler http.Handler) *http.Server {
 }
 
 // close は、組み立てた部品が持つ接続を閉じる。
+// 接続を閉じてから、監視のデータを送り切る。
 func (app *application) close() {
 	_ = app.sqlDB.Close() // 終了時の後片付けで、失敗しても打つ手が無い
+	app.telemetry.Close()
 }

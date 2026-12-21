@@ -45,7 +45,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	app, err := wire(ctx, cfg)
+	app, err := wire(ctx, cfg, time.Now)
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func serve(ctx context.Context, server *http.Server) error {
 	// ListenAndServe は止まるまで戻らないので、別の goroutine で実行する
 	serverErr := make(chan error, 1)
 	go func() {
-		slog.Info("runner を起動しました", "addr", server.Addr)
+		slog.InfoContext(ctx, "runner を起動しました", "addr", server.Addr)
 		serverErr <- server.ListenAndServe()
 	}()
 
@@ -71,7 +71,7 @@ func serve(ctx context.Context, server *http.Server) error {
 		return nil
 	case <-ctx.Done():
 		// 処理中のリクエストが終わるのを待ってから停止する
-		slog.Info("停止処理を開始します")
+		slog.InfoContext(ctx, "停止処理を開始します")
 		// ctx はキャンセル済みなので、キャンセルだけを切り離した context で、停止処理に上限時間を付ける
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()

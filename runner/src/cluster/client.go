@@ -5,6 +5,8 @@ package cluster
 import (
 	"context"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/launchs-org/shared/kube"
 )
 
@@ -15,8 +17,8 @@ type Client struct {
 }
 
 // NewClient は Client を作る(この時点ではまだクラスタと通信しない)。
-func NewClient(kubeContext string) (*Client, error) {
-	client, err := kube.NewClient(kubeContext)
+func NewClient(kubeContext string, tracerProvider trace.TracerProvider) (*Client, error) {
+	client, err := kube.NewClient(kubeContext, tracerProvider)
 	if err != nil {
 		return nil, err
 	}
