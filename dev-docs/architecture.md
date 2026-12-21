@@ -8,7 +8,7 @@
 
 | サービス | 役割 | 状態 |
 |---|---|---|
-| migrate | DB のマイグレーションと、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
+| migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
 | runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 0(認証、エラーの形、`/healthz`) |
 | reconciler | DB → Kubernetes(作る、変える、消す) | 段階 0(リーダーの選出、クラスタの確認) |
 | watcher | Kubernetes → DB(状態の書き戻し) | 段階 0(リーダーの選出、クラスタの確認) |
@@ -30,7 +30,7 @@ migrate/
   Dockerfile / docs/
   migration/          番号付きの SQL(goose)。Go のパッケージに埋め込む
     testdb/           DB を使うテストのための、使い捨てのデータベース
-  src/                main.go / wire.go / config / repository / cluster / service
+  src/                main.go / wire.go / config / model(Kubernetes のバージョンの範囲) / repository / cluster / service
 runner/
   Dockerfile
   docs/openapi.yaml   API 仕様(新しい設計の全体。まだ一部しか実装していない)
@@ -62,7 +62,7 @@ dev-docs/             開発者向けドキュメント
 ## 起動の順番
 
 1. PostgreSQL
-2. migrate: マイグレーションを適用し、kube-system の UID を `cluster` テーブルに記録する(記録があれば同じかを確かめる)。失敗したら他のサービスは起動しない。
+2. migrate: Kubernetes のバージョンが動かせる範囲(1.32 から 1.35)の中かを確かめ、マイグレーションを適用し、kube-system の UID を `cluster` テーブルに記録する(記録があれば同じかを確かめる)。範囲の外なら、DB にもクラスタの記録にも触れずに失敗する。失敗したら他のサービスは起動しない。
 3. runner、reconciler、watcher: 起動時に、DB に記録したクラスタと接続先が同じかを確かめ、違えば止まる。
 
 ## Kubernetes への接続認証

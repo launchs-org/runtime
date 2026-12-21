@@ -22,7 +22,7 @@
 | 層 | 中身 | 状態 |
 |---|---|---|
 | migrate | goose の SQL の適用、`cluster` テーブルにクラスタの ID を記録 | 作った |
-| migrate | Kubernetes のバージョンの確認(1.32〜1.35) | まだ |
+| migrate | Kubernetes のバージョンの確認(1.32〜1.35) | 作った(`00a-k8s-version.md`) |
 | runner | PaaS の鍵での認証、エラーの形、Content-Type の確認、`/healthz` | 作った |
 | reconciler、watcher | リーダーの選出、クラスタの確認、DB 接続のタイムアウト | 作った |
 | 全サービス | 監視(OTel のメトリクス、トレース、ログ) | まだ |
@@ -36,7 +36,7 @@
 - [x] (DB のテスト)migrate を2回動かしても、2回目は何もしない
 - [x] (DB のテスト)`cluster` の ID が違うと、reconciler と watcher は何もせずに止まる
 - [x] (DB のテスト)リーダーは1つだけ。リーダーの接続を切ると、もう1つがリーダーになる
-- [ ] (単体テスト)Kubernetes のバージョンが範囲の外なら migrate が失敗する
+- [x] (単体テスト)Kubernetes のバージョンが範囲の外なら migrate が失敗する
 
 ## テストケース
 
@@ -52,8 +52,8 @@
 | 記録したクラスタと同じなら通り、違えば `ErrClusterMismatch` | ある | 同上 |
 | PaaS の鍵は 32 文字以上で作れる。31 文字と空は断る | ある | `runner/src/model/principal_test.go` |
 | PaaS の鍵は同じ文字列だけ合う(短い、長い、中身が違うものは合わない) | ある | 同上 |
-| Kubernetes のバージョン: 1.31 は断る、1.32 と 1.35 は通る、1.36 は断る | まだ | |
-| Kubernetes のバージョン: `v1.34.1+k3s1` のような形を読める。読めない文字列は断る | まだ | |
+| Kubernetes のバージョン: 1.31 は断る、1.32 と 1.35 は通る、1.36 は断る | ある | `00a-k8s-version.md` |
+| Kubernetes のバージョン: `v1.34.1+k3s1` のような形を読める。読めない文字列は断る | ある | `00a-k8s-version.md` |
 
 ### service
 
@@ -63,7 +63,7 @@
 | migrate: マイグレーション → ID の取得 → 記録 → 確認の順に行う | ある | `migrate/src/service/migrate_test.go` |
 | migrate: マイグレーションに失敗したら、クラスタには触れない | ある | 同上 |
 | migrate: クラスタが違えば、または ID が取れなければエラー | ある | 同上 |
-| migrate: Kubernetes のバージョンが範囲の外なら、クラスタの記録の前に失敗する | まだ | |
+| migrate: Kubernetes のバージョンが範囲の外なら、クラスタの記録の前に失敗する | ある | `00a-k8s-version.md` |
 | reconciler、watcher: クラスタが違えば、または ID が取れなければ、仕事をせずに止まる | ある | `shared/service/loop_test.go`(reconciler と watcher の共通) |
 | reconciler、watcher: 仕事を繰り返し、1つが失敗しても次の仕事を続ける | ある | 同上 |
 
