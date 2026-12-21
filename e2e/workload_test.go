@@ -210,10 +210,17 @@ func TestWorkload_Scale(test *testing.T) {
 		return current.ObservedSpecVersion != nil && *current.ObservedSpecVersion == 1 && current.Status == "stopped"
 	})
 	namespace := "t-" + tenantRow.ID
-	deployment, err := env.kube.AppsV1().Deployments(namespace).Get(test.Context(), "idle", metav1.GetOptions{})
-	if err != nil || *deployment.Spec.Replicas != 0 || deployment.Annotations["launchs.org/manifest-hash"] == "" {
-		test.Fatalf("replicas 0 でハッシュ付きの Deployment があるはずが %+v、%v でした", deployment, err)
-	}
+	// Deployment は、watcher が stopped と書いた後(Pod が無いので stopped と判断できる)に、reconciler が作ることもある。待つ
+	eventually(test, 60*time.Second, "replicas 0 でハッシュ付きの Deployment ができること", func() (bool, string, error) {
+		deployment, err := env.kube.AppsV1().Deployments(namespace).Get(test.Context(), "idle", metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return false, "Deployment がまだありません", nil
+		}
+		if err != nil {
+			return false, "", err
+		}
+		return *deployment.Spec.Replicas == 0 && deployment.Annotations["launchs.org/manifest-hash"] != "", "ハッシュがまだありません", nil
+	})
 	if _, err := env.kube.CoreV1().Services(namespace).Get(test.Context(), "idle", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		test.Errorf("ポートが無ければ Service を作らないはずが %v でした", err)
 	}
