@@ -1,6 +1,6 @@
 # 段階 0 の残り(1): Kubernetes のバージョンの確認
 
-- 状態: 下書き
+- 状態: 承認済み(2026-12-21)
 - ブランチ: `migrate/k8s-version-check`
 - 元の計画: `dev-docs/plan.md` の段階 0(2026-12-21 に追加した項目)。残りの監視は `dev-docs/specs/00b-observability.md`
 
@@ -26,14 +26,14 @@ migrate が起動時に Kubernetes のバージョンを確かめ、動かせる
 | service | `migrate/src/service/migrate.go` | `VersionReader` interface を足し、`Run` の最初で確かめる |
 | cluster | migrate/src/cluster の version.go(新規) | `/version` を読んで `gitVersion` を返す |
 | wire | `migrate/src/wire.go` | 組み立てに足す |
-| ドキュメント | `architecture.md`、`memory.md`、`testing.md`、`00-foundation.md` | 起動の順番に「バージョンの確認」を足す。段階 0 の表の「まだ」を「作った」にする |
+| ドキュメント | `architecture.md`、`memory.md`、`00-foundation.md`(`testing.md` には、すでに同じ項目がある) | 起動の順番に「バージョンの確認」を足す。段階 0 の表の「まだ」を「作った」にする |
 
 ## 受け入れ条件
 
-- [ ] (E2E)検証用の k3s(v1.34.1)で migrate が成功する(範囲の中)
-- [ ] (単体テスト)Kubernetes のバージョンが範囲の外なら migrate が失敗し、マイグレーションとクラスタの記録を呼ばない
-- [ ] (単体テスト)範囲の境目(1.31 と 1.36 は断る、1.32 と 1.35 は通る)
-- [ ] `task check` と `task e2e` が通る
+- [x] (E2E)検証用の k3s(v1.34.1)で migrate が成功する(範囲の中)
+- [x] (単体テスト)Kubernetes のバージョンが範囲の外なら migrate が失敗し、マイグレーションとクラスタの記録を呼ばない
+- [x] (単体テスト)範囲の境目(1.31 と 1.36 は断る、1.32 と 1.35 は通る)
+- [x] `task check` と `task e2e` が通る
 
 ## テストケース
 

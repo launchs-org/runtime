@@ -39,6 +39,7 @@ func wire(cfg config.Config, now func() time.Time) (*application, error) {
 	slog.Info("Kubernetes 接続先", "host", clusterClient.Host())
 
 	svc := service.NewMigrateService(
+		clusterClient,
 		repository.NewMigrationRepository(sqlDB),
 		clusterClient,
 		repository.NewClusterRepository(db),
