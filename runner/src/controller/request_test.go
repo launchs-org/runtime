@@ -13,7 +13,7 @@ type sample struct {
 	Count int    `json:"count"`
 }
 
-func TestDecodeJSON(test *testing.T) {
+func TestRequest_DecodeJSON(test *testing.T) {
 	cases := []struct {
 		name        string
 		contentType string

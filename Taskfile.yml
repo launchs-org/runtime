@@ -73,7 +73,7 @@ tasks:
       # モジュールごとに vet とテストを行う。1つでも失敗したら止まる。
       # テストの結果を画面に出しつつ、カバレッジの下限を確かめる(dev-docs/testing.md)
       - for: { var: GO_MODULES, split: " " }
-        cmd: set -o pipefail; cd {{.ITEM}} && go vet ./... && go test -cover ./... | tee /dev/stderr | {{.TOOLS_BIN}}/checks coverage
+        cmd: set -o pipefail; cd {{.ITEM}} && go vet -tags dbtest ./... && go test -tags dbtest -cover ./... | tee /dev/stderr | {{.TOOLS_BIN}}/checks coverage
       # E2E テストは検証用の k3s が要るので、ここでは vet だけ行う(実行は task e2e)
       - cd e2e && go vet ./...
 

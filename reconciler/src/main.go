@@ -2,11 +2,7 @@
 //
 // reconciler は DB の「あるべき状態」を Kubernetes に反映するサービス(DB → Kubernetes)。
 // 複数台で動かしてよいが、PostgreSQL のロックで選んだリーダーの1台だけが仕事をする。
-// このファイルでは次のことだけを行い、業務ロジックは持たない。
-//   - 設定の読み込み
-//   - PostgreSQL と Kubernetes への接続と、DB とクラスタの組み合わせの確認
-//   - repository / cluster -> service の組み立て
-//   - リーダーの選出と、仕事の繰り返しの開始と停止
+// このファイルは起動と停止だけを行い、部品の組み立ては wire.go、業務ロジックは持たない。
 package main
 
 import (
@@ -16,26 +12,24 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
-	"github.com/launchs-org/reconciler/cluster"
 	"github.com/launchs-org/reconciler/config"
-	"github.com/launchs-org/reconciler/repository"
-	"github.com/launchs-org/reconciler/service"
-	"github.com/launchs-org/shared/database"
 )
 
 // serviceName はログとリーダーの選出に使う名前。同じ名前のサービスの中から1台を選ぶ。
 const serviceName = "reconciler"
 
+// main はプログラムの開始地点。実際の処理は run に任せ、ここではエラー時の終了コードだけを扱う。
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		slog.Error("reconciler が異常終了しました", "error", err)
+		// 終了コード 1 で異常終了を呼び出し元(Docker など)に伝える
 		os.Exit(1)
 	}
 }
 
-func run() error {
+// run は起動処理の本体。os.Exit を直接呼ぶと defer が実行されないため、エラーは戻り値で返す。
+func run(args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("設定の読み込み: %w", err)
@@ -45,43 +39,17 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	db, err := database.Open(cfg.DatabaseURL)
-	if err != nil {
-		return fmt.Errorf("データベース接続: %w", err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		return fmt.Errorf("コネクションプールの取得: %w", err)
-	}
-	defer sqlDB.Close()
-
-	clusterClient, err := cluster.NewClient(cfg.KubeContext)
-	if err != nil {
-		return fmt.Errorf("Kubernetes クライアント作成: %w", err)
-	}
-	// 意図しないクラスタに向いていないか確認できるように接続先を出力する
-	slog.Info("Kubernetes 接続先", "host", clusterClient.Host())
-
-	// DB とクラスタの取り違えに、リーダーになる前(起動時)に気づけるようにする
-	clusterRepository := repository.NewClusterRepository(db)
-	checkCtx, cancelCheck := context.WithTimeout(ctx, 10*time.Second)
-	defer cancelCheck()
-	clusterUID, err := clusterClient.ClusterUID(checkCtx)
-	if err != nil {
-		return fmt.Errorf("Kubernetes の認証確認: %w", err)
-	}
-	if err := clusterRepository.Verify(checkCtx, clusterUID); err != nil {
-		return err
-	}
-	slog.Info("DB とクラスタの組み合わせを確かめました", "cluster_uid", clusterUID)
-
-	// 仕事(Step)は段階 1 以降で足す
-	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, nil, cfg.Interval)
-
-	leader, err := database.NewLeader(db, serviceName, database.LeaderOptions{})
+	// 組み立てる途中で、DB とクラスタの組み合わせまで確かめる
+	app, err := wire(ctx, cfg)
 	if err != nil {
 		return err
+	}
+	defer app.close()
+
+	if isHealthcheck(args) {
+		// 組み立てられた(DB に接続でき、クラスタの ID が合う)ことが、ヘルスチェックの結果
+		return nil
 	}
 	slog.Info("reconciler を起動しました。リーダーになるのを待ちます", "interval", cfg.Interval)
-	return leader.Run(ctx, loop.Run)
+	return app.leader.Run(ctx, app.loop.Run)
 }

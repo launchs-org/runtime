@@ -1,3 +1,5 @@
+//go:build dbtest
+
 package database
 
 import (
@@ -9,7 +11,7 @@ import (
 	"github.com/launchs-org/shared/model"
 )
 
-func TestVerifyCluster(test *testing.T) {
+func TestDatabase_VerifyCluster(test *testing.T) {
 	db, err := Open(testdb.Create(test))
 	if err != nil {
 		test.Fatal(err)

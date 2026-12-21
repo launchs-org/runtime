@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// TestCheckShortNames は、1文字の名前を宣言のどの場所でも見つけ、長い名前と `_` は指摘しないことを確かめる。
-func TestCheckShortNames(test *testing.T) {
+// TestCheckShortNames_Declarations は、1文字の名前を宣言のどの場所でも見つけ、長い名前と `_` は指摘しないことを確かめる。
+func TestCheckShortNames_Declarations(test *testing.T) {
 	source := `package sample
 
 import "testing"
@@ -63,21 +63,14 @@ func ok(name string, _ int) (count int) { return len(name) }
 	}
 }
 
-// TestCheckLayout は、internal/ と、サービスに要るファイルの不足を見つけることを確かめる。
-func TestCheckLayout(test *testing.T) {
-	root := test.TempDir()
-	for _, service := range services {
-		for _, dir := range []string{filepath.Join(service, "docs"), filepath.Join(service, "src")} {
-			if err := os.MkdirAll(filepath.Join(root, dir), 0o750); err != nil {
-				test.Fatal(err)
-			}
-		}
-		for _, file := range []string{filepath.Join(service, "Dockerfile"), filepath.Join(service, "src", "main.go")} {
-			if err := os.WriteFile(filepath.Join(root, file), []byte("package main\n"), 0o600); err != nil {
-				test.Fatal(err)
-			}
-		}
-	}
+// TestRun_Layout は、決まりどおりのリポジトリは通り、internal/ とサービスのファイルの不足は指摘することを確かめる。
+func TestRun_Layout(test *testing.T) {
+	root := fullRepository(test)
+	writeFile(test, root, "shared/go.mod", "module x\n\ngo 1.27.5\n")
+	writeFile(test, root, "alpha/Dockerfile", dockerfileFor("alpha"))
+	writeFile(test, root, "alpha/docs/README.md", "例\n")
+	writeFile(test, root, "alpha/src/main.go", "// Package main は例。\npackage main\n")
+
 	findings, err := run(root)
 	if err != nil {
 		test.Fatal(err)
@@ -86,10 +79,10 @@ func TestCheckLayout(test *testing.T) {
 		test.Fatalf("決まりどおりの形なのに指摘がありました: %v", findings)
 	}
 
-	if err := os.MkdirAll(filepath.Join(root, "runner", "src", "internal"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "alpha", "src", "internal"), 0o750); err != nil {
 		test.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(root, "watcher", "Dockerfile")); err != nil {
+	if err := os.Remove(filepath.Join(root, "alpha", "Dockerfile")); err != nil {
 		test.Fatal(err)
 	}
 	findings, err = run(root)

@@ -10,7 +10,9 @@ import (
 )
 
 // httpClient は runner に送るときの HTTP クライアント。応答が無いまま待ち続けないよう上限を付ける。
-var httpClient = &http.Client{Timeout: 30 * time.Second}
+//
+// テストの補助で、全テストが同じものを使う(TestMain の外に持ち回れないため、グローバルに持つ)。
+var httpClient = &http.Client{Timeout: 30 * time.Second} //nolint:gochecknoglobals // 上のとおり
 
 // apiResponse は runner の応答。
 type apiResponse struct {

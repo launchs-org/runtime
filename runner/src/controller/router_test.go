@@ -56,7 +56,7 @@ func decodeError(test *testing.T, recorder *httptest.ResponseRecorder) errorCont
 	return body.Error
 }
 
-func TestHealthz(test *testing.T) {
+func TestRouter_Healthz(test *testing.T) {
 	cases := []struct {
 		name        string
 		databaseErr error
@@ -88,7 +88,7 @@ func TestHealthz(test *testing.T) {
 	}
 }
 
-func TestAPIRequiresAuth(test *testing.T) {
+func TestRouter_APIRequiresAuth(test *testing.T) {
 	cases := []struct {
 		name          string
 		authorization string
@@ -124,7 +124,7 @@ func TestAPIRequiresAuth(test *testing.T) {
 	}
 }
 
-func TestUnknownPathOutsideAPI(test *testing.T) {
+func TestRouter_UnknownPathOutsideAPI(test *testing.T) {
 	recorder := httptest.NewRecorder()
 	newTestRouter(nil, nil).ServeHTTP(recorder, httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/unknown", nil))
 	if recorder.Code != http.StatusNotFound {

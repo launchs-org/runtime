@@ -17,13 +17,15 @@ import (
 // PostgreSQL がそれに気づくまで、古いリーダーのロックが残り、新しいリーダーを選べない。
 // また、古いリーダーと新しいリーダーが同時に動く時間も長くなる。
 // そこで、切断に早く気づくための値を付ける(concepts.md の「状態の合わせ方」)。
-var sessionParameters = map[string]string{
-	// トランザクションの途中で止まった接続を、30 秒で切る(行ロックを持ったまま残らないようにする)
-	"idle_in_transaction_session_timeout": "30s",
-	// 相手からの応答が無い接続を、10 秒 + 5 秒 × 3 回 = 約 25 秒で切れたとみなす
-	"tcp_keepalives_idle":     "10",
-	"tcp_keepalives_interval": "5",
-	"tcp_keepalives_count":    "3",
+func sessionParameters() map[string]string {
+	return map[string]string{
+		// トランザクションの途中で止まった接続を、30 秒で切る(行ロックを持ったまま残らないようにする)
+		"idle_in_transaction_session_timeout": "30s",
+		// 相手からの応答が無い接続を、10 秒 + 5 秒 × 3 回 = 約 25 秒で切れたとみなす
+		"tcp_keepalives_idle":     "10",
+		"tcp_keepalives_interval": "5",
+		"tcp_keepalives_count":    "3",
+	}
 }
 
 // Open は GORM で PostgreSQL に接続する。
@@ -54,7 +56,7 @@ func addSessionParameters(databaseURL string) (string, error) {
 		return "", fmt.Errorf("DATABASE_URL は postgres:// で始めてください")
 	}
 	query := parsed.Query()
-	for key, value := range sessionParameters {
+	for key, value := range sessionParameters() {
 		if query.Get(key) == "" {
 			query.Set(key, value)
 		}

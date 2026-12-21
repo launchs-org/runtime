@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestNewPaaSKey(test *testing.T) {
+func TestPaaSKey_New(test *testing.T) {
 	cases := []struct {
 		name    string
 		value   string
@@ -28,7 +28,7 @@ func TestNewPaaSKey(test *testing.T) {
 	}
 }
 
-func TestPaaSKeyMatches(test *testing.T) {
+func TestPaaSKey_Matches(test *testing.T) {
 	key, err := NewPaaSKey(strings.Repeat("k", 40))
 	if err != nil {
 		test.Fatal(err)

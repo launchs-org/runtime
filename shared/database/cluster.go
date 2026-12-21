@@ -24,3 +24,19 @@ func VerifyCluster(ctx context.Context, db *gorm.DB, actualUID string) error {
 	}
 	return cluster.Verify(actualUID)
 }
+
+// ClusterRepository は、DB に記録したクラスタを読む(書くのは migrate だけ。dev-docs/database.md)。
+// runner、reconciler、watcher が、起動時とリーダーになるときに、DB とクラスタの組み合わせを確かめるのに使う。
+type ClusterRepository struct {
+	db *gorm.DB
+}
+
+// NewClusterRepository は ClusterRepository を作る。
+func NewClusterRepository(db *gorm.DB) *ClusterRepository {
+	return &ClusterRepository{db: db}
+}
+
+// Verify は、記録したクラスタと今のクラスタが同じかを確かめる。
+func (repo *ClusterRepository) Verify(ctx context.Context, actualUID string) error {
+	return VerifyCluster(ctx, repo.db, actualUID)
+}

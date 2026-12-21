@@ -18,7 +18,9 @@ import (
 )
 
 // env はテストの設定。task e2e:run が環境変数で渡す。
-var env struct {
+//
+// TestMain が1回だけ設定し、全テストが読む(go test の仕組み上、引数では渡せないため、グローバルに持つ)。
+var env struct { //nolint:gochecknoglobals // 上のとおり
 	runnerURL   string               // runner の URL
 	paasAPIKey  string               // PaaS の鍵
 	databaseURL string               // 検証用の DB(DB を直接確かめるテストで使う)

@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// TestLoadRequiresSecrets は、接続文字列と鍵が無ければ起動を止めることを確かめる。
+// TestConfig_LoadRequiresSecrets は、接続文字列と鍵が無ければ起動を止めることを確かめる。
 // どちらも秘密の値で既定値を持たせないため、無いまま動き出さないようにする(conventions.md の「設定」)。
-func TestLoadRequiresSecrets(test *testing.T) {
+func TestConfig_LoadRequiresSecrets(test *testing.T) {
 	cases := []struct {
 		name        string
 		databaseURL string

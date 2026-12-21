@@ -9,7 +9,7 @@ import (
 	"github.com/launchs-org/runner/model"
 )
 
-func TestAuthenticate(test *testing.T) {
+func TestAuthService_Authenticate(test *testing.T) {
 	secret := strings.Repeat("p", 40)
 	key, err := model.NewPaaSKey(secret)
 	if err != nil {

@@ -5,6 +5,7 @@
 //   - DB とクラスタの組み合わせを記録し、確かめる
 //
 // 失敗したら終了コード 1 で終わる。compose はそのとき他のサービスを起動しない。
+// このファイルは起動と停止だけを行い、部品の組み立ては wire.go、業務ロジックは持たない。
 package main
 
 import (
@@ -16,13 +17,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/launchs-org/migrate/cluster"
 	"github.com/launchs-org/migrate/config"
-	"github.com/launchs-org/migrate/repository"
-	"github.com/launchs-org/migrate/service"
-	"github.com/launchs-org/shared/database"
 )
 
+// runTimeout は、migrate 全体の上限時間。固まったまま他のサービスの起動を止め続けないため。
+const runTimeout = 10 * time.Minute
+
+// main はプログラムの開始地点。実際の処理は run に任せ、ここではエラー時の終了コードだけを扱う。
 func main() {
 	if err := run(); err != nil {
 		slog.Error("migrate が失敗しました", "error", err)
@@ -31,6 +32,7 @@ func main() {
 	slog.Info("migrate が終わりました")
 }
 
+// run は起動処理の本体。os.Exit を直接呼ぶと defer が実行されないため、エラーは戻り値で返す。
 func run() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -40,32 +42,13 @@ func run() error {
 	// 停止の指示を受けたら途中でやめる。マイグレーションは SQL ごとのトランザクションなので、途中でやめても壊れない
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// 固まったまま他のサービスの起動を止め続けないよう、全体に上限時間を付ける
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, runTimeout)
 	defer cancel()
 
-	db, err := database.Open(cfg.DatabaseURL)
+	app, err := wire(cfg, time.Now)
 	if err != nil {
-		return fmt.Errorf("データベース接続: %w", err)
+		return err
 	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		return fmt.Errorf("コネクションプールの取得: %w", err)
-	}
-	defer sqlDB.Close()
-
-	clusterClient, err := cluster.NewClient(cfg.KubeContext)
-	if err != nil {
-		return fmt.Errorf("Kubernetes クライアント作成: %w", err)
-	}
-	// 意図しないクラスタに向いていないか確認できるように接続先を出力する
-	slog.Info("Kubernetes 接続先", "host", clusterClient.Host())
-
-	svc := service.NewMigrateService(
-		repository.NewMigrationRepository(sqlDB),
-		clusterClient,
-		repository.NewClusterRepository(db),
-		time.Now,
-	)
-	return svc.Run(ctx)
+	defer app.close()
+	return app.service.Run(ctx)
 }

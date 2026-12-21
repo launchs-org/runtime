@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// TestLoadRequiresDatabaseURL は、接続文字列が無ければ起動を止めることを確かめる。
+// TestConfig_LoadRequiresDatabaseURL は、接続文字列が無ければ起動を止めることを確かめる。
 // 秘密の値で既定値を持たせないため、無いまま動き出さないようにする(conventions.md の「設定」)。
-func TestLoadRequiresDatabaseURL(test *testing.T) {
+func TestConfig_LoadRequiresDatabaseURL(test *testing.T) {
 	cases := []struct {
 		name        string
 		databaseURL string

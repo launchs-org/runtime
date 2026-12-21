@@ -22,6 +22,7 @@ type errorBody struct {
 	Error errorContent `json:"error"`
 }
 
+// errorContent はエラーの応答の中身。code は PaaS が判断に使う変わらない文字列。
 type errorContent struct {
 	Code    string        `json:"code"`
 	Message string        `json:"message"`

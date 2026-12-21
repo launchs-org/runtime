@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// TestCheckCoverage は、model と service だけを数え、下限を下回るものとテストの無いものを指摘することを確かめる。
-func TestCheckCoverage(test *testing.T) {
+// TestCheckCoverage_Minimum は、model と service だけを数え、下限を下回るものとテストの無いものを指摘することを確かめる。
+func TestCheckCoverage_Minimum(test *testing.T) {
 	output := strings.Join([]string{
 		"ok  	github.com/launchs-org/runner/model	0.007s	coverage: 83.3% of statements",
 		"ok  	github.com/launchs-org/runner/service	0.006s	coverage: 79.9% of statements",
