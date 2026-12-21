@@ -345,6 +345,8 @@ linters:
           msg: 標準出力には書かず、log/slog を使う(dev-docs/conventions.md のログ)
         - pattern: ^log\.(Print|Fatal|Panic).*$
           msg: log ではなく log/slog を使う
+        - pattern: \.Save$
+          msg: GORM の Save は全部の列を書くので使わない。書く列を Select や Updates で決める(他のサービスの列を上書きしないため。dev-docs/database.md)
         - pattern: \.AutoMigrate$
           msg: マイグレーションは migrate/migration の SQL で行う
         - pattern: ^os\.Exit$

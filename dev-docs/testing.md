@@ -255,3 +255,29 @@ hooks が壊れると、実クラスタへの kubectl や main への push を�
 | pre-push | `main`、`master`、`x:main` への push | ブランチへの push |
 
 - main の上での早送りのマージ(マージのコミットを作らないもの)は、git が hook を呼ばないので git の hooks では止まらない。Claude の操作は `guard_bash.py`、人の操作は pre-push と GitHub のブランチの保護が止める。この前提もテストに書き、知らないうちに変わらないようにする。
+
+**終わるときと開始時の hook(`stop_check.py`、`session_start.py`)**
+
+使い捨ての git のリポジトリで確かめる。
+
+| hook | 場面 | 期待 |
+|---|---|---|
+| stop_check | 変わったファイルが無い。Go 以外のファイルだけ変わった | 続けさせない |
+| stop_check | Go のファイルが変わっていて、`task check` を通した印(`.tools/last-check-ok`)が無い、または変えた後より古い | 続けさせる(理由に変えたファイル名が入る) |
+| stop_check | 印が変えた後より新しい。続けさせた後にもう一度止まったとき(`stop_hook_active`) | 続けさせない(無限に続けない) |
+| session_start | 道具、git の hooks が入っていない。main の上にいる。承認待ちの仕様書がある | それぞれを知らせる(承認済みの仕様書は出さない) |
+
+**API の文書の hook(`api_docs_reminder.py`)**
+
+| 場面 | 期待 |
+|---|---|
+| runner の controller(テストでないもの)を編集し、`openapi.yaml` と `api.http` が両方変わっていない | 両方を名指しで知らせる |
+| 片方だけ変わっている | 変わっていないほうだけ知らせる |
+| 両方変わっている。テストのファイル、他のパッケージ、他のサービスの controller | 何も知らせない |
+
+**サービスを足す(`tools/service_new.py`)**
+
+| 場面 | 期待 |
+|---|---|
+| `logger` を足す | `services.txt`、compose、Taskfile、`architecture.md` に足され、`tools/checks` の指摘に `logger` が出ない。`go.mod` のモジュール名が置き換わっている |
+| 既にある名前、不正な名前、引数が無い | 作らずに失敗する |

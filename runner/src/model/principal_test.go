@@ -42,3 +42,13 @@ func TestPaaSKey_Matches(test *testing.T) {
 		}
 	}
 }
+
+func TestPrincipal_NewPaaSPrincipal(test *testing.T) {
+	principal := NewPaaSPrincipal()
+	if !principal.IsPaaS() {
+		test.Error("PaaS の呼び出し元のはずが、PaaS ではありません")
+	}
+	if (Principal{}).IsPaaS() {
+		test.Error("何も設定していない呼び出し元が PaaS になっています")
+	}
+}

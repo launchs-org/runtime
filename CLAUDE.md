@@ -27,6 +27,7 @@ task test          # すべての go vet と go test(DB を使うテストも含
 task fmt           # 整形
 task e2e           # 検証用クラスタを立てて E2E テスト
 task migrate:run   # DB マイグレーション(ホストで実行)
+task service:new -- 名前  # 新しいサービスの骨組みと登録
 task k3s:up        # 検証用クラスタで起動(動作確認はこれを使う)
 task k3s:down      # 検証用クラスタを削除
 ```

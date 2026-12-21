@@ -20,6 +20,9 @@
 
 - 型の名前は、実行基盤の用語(`dev-docs/concepts.md`)を使う。Kubernetes の言葉(Deployment、Pod など)は `cluster` 層の中だけで使う。
 - 略さない(`cfg` と `ctx`、上の表のレシーバーは例外)。
+- 型には役割の接尾辞を付ける: `WorkloadService`、`WorkloadRepository`、`WorkloadController`。model には付けない(`Workload`、`Tenant`)。コンストラクタは `NewXxx`、決まりを破ったときのエラーは `ErrXxx`。
+- interface は役割の名前にする(`WorkloadStore`、`ClusterReader`)。メソッドが1つなら `-er` でもよい。`I...` や `...Interface` は付けない。
+- テストの名前は `Test<型>_<メソッドか場面>`(例: `TestWorkloadService_Scale`)。ケースの名前は日本語で、確かめることを書く(機械: `tools/checks`)。
 
 ## 層とファイル
 
@@ -28,7 +31,20 @@
   - `service` は `model` だけを使い、DB と Kubernetes は interface で受け取る。
   - `controller` は `service` を interface で受け取る。DB と Kubernetes を直接使わない(`/healthz` も interface を通す)。
   - `repository` は DB だけ、`cluster` は Kubernetes だけを扱う。
-- interface は使う側(`service`、`controller`)に置く。必要なメソッドだけを持たせる。
+- interface は使う側(`service`、`controller`)に置く。必要なメソッドだけを持たせる。`New...` は interface ではなく、具体の型を返す。
+- 層は、構造体とメソッドで書く。依存は `NewXxx()` の引数で受け取り、フィールドに持つ。型を埋め込んで継承のように使わない。
+  - controller、service、repository、cluster のパッケージが公開する関数は `New...` だけ(機械: `tools/checks`)。
+- 手順と判断の分け方:
+  - `service` は手順を組み立てる。他のデータを見ないと決まらない判定(Workload の数の上限、Volume が他の Workload にマウントされているか)も `service` が行う。
+  - `model` は、1つのオブジェクトの中で決まる規則と処理を持つ(検証、状態の変更、状態の判断。例: `Workload.Judge(pods, now)`)。
+- 意味のある値は専用の型にする(`Name`、`WorkloadID`、`ImageRef`、`CPU`、`Memory`、`Quota`、`Port` など)。`string` や `int` のまま持ち回らない。
+- model の置き場所は、サービスごとに自分の関心を持つ(runner は作る規則と検証、reconciler は manifest の組み立て、watcher は状態の判断)。`shared/model` には、値の型と、全員が同じ意味で使うもの(`Cluster` など)だけを置く。DB の行の構造体もサービスごとに持ち、自分が書く列だけを入れる。
+- 2つ以上のサービスで使うものは `shared/` に置く。サービスどうしの import は禁止(機械: depguard)。
+- 組み立て(DI)は手で書く。`main.go` は起動と停止だけで、部品を作ってつなぐ処理は各サービスの `wire.go` に置く。DI のライブラリは使わない。
+- モックは、そのテストのファイルに、手書きの fake を置く。モックのライブラリは使わない(機械: depguard)。
+- 次は禁止(機械: gochecknoglobals、gochecknoinits、forbidigo)。例外は定数と `Err...` の変数だけ。
+  - `init()`、グローバルな状態、シングルトン。
+  - `time.Now` の直接呼び出し(時計を `func() time.Time` で外から受け取る。`main.go` とテストは除く)。
 - ファイルは操作ごとに分ける(`create.go`、`scale.go`、`delete.go`)。1つのファイルに、関係の無い操作を混ぜない。
 - 複数のサービスで使うものは `shared/` に置き、サービスごとに写さない。
 - `internal/` は作らない(機械: `tools/checks`)。
@@ -74,25 +90,45 @@ slog.Info("リーダーになりました", "service", leader.name)
 
 - GORM を使う。`AutoMigrate` は使わない(機械: forbidigo)。テーブルの変更は `migrate/migration/` の番号付きの SQL で行う。
 - SQL の文字列に値を埋め込まない。値は必ず引数(`?` か `$1`)で渡す(機械: gosec)。
-- 書いてよい列は `dev-docs/database.md` の「書く」の列のサービスだけ。
+- 書いてよい列は `dev-docs/database.md` の「書く」の列のサービスだけ。行の構造体(`TableName()` を持つ型)は、自分が書く列だけを持つ(機械: `tools/checks`)。GORM の `Save` は使わない(機械: forbidigo)。
 - 確認と書き込みは1つのトランザクションで行い、ロックの順番は Tenant → Volume → Workload にする(`dev-docs/database.md`)。
 
 ## Kubernetes(cluster)
 
-- 更新は `update`(resourceVersion 付き)で行い、`patch` は使わない(`dev-docs/rbac.md`)。
+- 更新は `update`(resourceVersion 付き)で行い、`patch` は使わない(`dev-docs/rbac.md`)(機械: forbidigo)。
 - 作るものには必ず `app.kubernetes.io/managed-by=runner` と `launchs.org/...` のラベルを付ける(`dev-docs/database.md` のラベル)。
 
 ## コメント
 
 - 日本語で書く。何をするかに加えて、なぜそうするかを書く。
-- 公開する型と関数には、名前から始まるコメントを付ける。
+- すべての型、関数、パッケージにコメントを付ける。非公開のものも同じ。生成コードと `_test.go` は対象外(機械: `tools/checks`)。
+- コメントは名前から始める(`// Foo は...`)(機械: `tools/checks`)。
+- 関数の中のコメントは、「なぜ」が読み取れない行にだけ付ける。何をしているかが読めばわかる行には付けない。
 - 決まりを外すとき(`//nolint` や `_ =`)は、理由を必ず書く(機械: nolintlint)。
+
+## 大きさ
+
+- ファイルは 300 行まで(テストは 500 行)(機械: `tools/checks`)。
+- 関数は 60 行まで(コメントを除く)、循環的複雑度は 15 まで、引数は 5 個まで(機械: funlen、gocyclo、revive)。超えそうなら分ける。
+
+## Docker
+
+- ベースイメージはタグと `@sha256:` の両方で固定する。Go のイメージの版は `go.mod`、Taskfile、CI と同じにする(機械: `tools/checks`)。
+- ステージは3つ: build、test(`go vet` と、DB を使わない単体テスト)、実行用(distroless の nonroot)(機械: `tools/checks`)。
+- サービス名を除いて、4つの Dockerfile は同じ形にする(機械: `tools/checks`)。hadolint で確かめる(`task lint:docker`)。
+- `HEALTHCHECK` を付ける。distroless にはシェルが無いので、バイナリの `healthcheck` サブコマンドを使う(reconciler と watcher は、DB に接続でき、クラスタの ID が合うこと。リーダーかどうかは見ない)。
+
+## サービスを足す
+
+- `services.txt` に足す。`task service:new -- 名前` が、骨組みと登録(compose、compose.k3s、Taskfile、`architecture.md`)を行う。
+- 足し忘れは `tools/checks` が `services.txt` と突き合わせて止める(機械)。
 
 ## テスト
 
 - 表で回すテストにする(`cases` と `testCase`、`test.Run(testCase.name, ...)`)。名前は日本語で、確かめることを書く。
 - 偽物は、そのテストのファイルに置き、呼ばれた順番や受け取った値を記録できるようにする。
 - DB を使うテストは本物の PostgreSQL で動かし、`testdb.Create(test)` で使い捨てのデータベースを作る。接続先が無ければ失敗にする(飛ばさない)。
+  - DB を使うテストのファイルには `//go:build dbtest` を付ける(機械: `tools/checks`)。`task test` は常に `-tags dbtest` で全部動かし、Docker の test ステージは付けずに単体テストだけ動かす。
 - 補助関数の先頭で `test.Helper()` を呼ぶ(機械: thelper)。
 - context は `test.Context()` を使う(機械: usetesting)。
 - `model` と `service` のカバレッジは 80% 以上(機械: `task test`)。
@@ -100,5 +136,6 @@ slog.Info("リーダーになりました", "service", leader.name)
 
 ## API
 
-- API を足したり変えたりしたら、`runner/docs/openapi.yaml` と `runner/docs/api.http` も直す。
+- API を足したり変えたりしたら、`runner/docs/openapi.yaml` と `runner/docs/api.http` も直す。controller を直したときは、Claude の hook が、まだ変わっていない文書を知らせる。`openapi.yaml` の書き方は `task lint:openapi` で確かめる(機械)。
+- 文書の中の、ファイルの経路(`dev-docs/...` など)は実在するものだけを書く(機械: `tools/checks`)。
 - エラーは `{error: {code, message, details}}`。`code` は openapi.yaml の一覧にあるものだけを使う。

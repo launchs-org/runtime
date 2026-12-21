@@ -28,6 +28,8 @@ func fullRepository(test *testing.T) string {
 	writeFile(test, root, "compose.k3s.yaml", "services:\n  alpha: *platform\n")
 	writeFile(test, root, "Taskfile.yml", "vars:\n  GO_MODULES: shared alpha/src\ntasks:\n  alpha:run:\n    cmds: []\n  scan:\n    cmds:\n      - for: [alpha, beta]\n")
 	writeFile(test, root, "dev-docs/architecture.md", "| サービス | 役割 |\n|---|---|\n| alpha | 例 |\n")
+	writeFile(test, root, "dev-docs/database.md", "# DB\n")
+	writeFile(test, root, "CLAUDE.md", "# 見本\n")
 	return root
 }
 

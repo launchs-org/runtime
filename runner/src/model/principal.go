@@ -29,6 +29,12 @@ type Principal struct {
 	Kind PrincipalKind
 }
 
+// NewPaaSPrincipal は、PaaS の鍵で認証を通った呼び出し元を作る。
+// Kind を外から書き換えて、鍵を確かめずに PaaS を名乗れないようにするため、作り方を1つにする。
+func NewPaaSPrincipal() Principal {
+	return Principal{Kind: PrincipalPaaS}
+}
+
 // IsPaaS は PaaS の鍵で呼ばれたかを返す。
 func (principal Principal) IsPaaS() bool {
 	return principal.Kind == PrincipalPaaS
@@ -51,7 +57,11 @@ func NewPaaSKey(value string) (PaaSKey, error) {
 
 // Matches は送られた鍵が PaaS の鍵と同じかを返す。
 // 長さが違っても比べる時間が変わらないよう、ハッシュどうしを一定時間で比べる。
+// 空の鍵は、鍵が送られていないということなので、常に一致しない。
 func (key PaaSKey) Matches(token string) bool {
+	if token == "" {
+		return false
+	}
 	tokenDigest := sha256.Sum256([]byte(token))
 	return subtle.ConstantTimeCompare(key.digest[:], tokenDigest[:]) == 1
 }

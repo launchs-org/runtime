@@ -20,28 +20,31 @@
 ```
 CLAUDE.md
 compose.yaml / compose.k3s.yaml / Taskfile.yml / README.md
+services.txt          サービスの一覧(足し忘れの確認の元。task service:new が足す)
 shared/
-  model/              サービスで共有するモデル
+  model/              全員が同じ意味で使う値のモデル(Cluster など)
   kube/               Kubernetes への接続
-  database/           PostgreSQL への接続、リーダーの選出、クラスタの確認
+  database/           PostgreSQL への接続、リーダーの選出、クラスタの確認(ClusterRepository)
+  service/            reconciler と watcher が共通で使う、リーダーの間の仕事の繰り返し(Loop)
 migrate/
   Dockerfile / docs/
   migration/          番号付きの SQL(goose)。Go のパッケージに埋め込む
     testdb/           DB を使うテストのための、使い捨てのデータベース
-  src/                main.go / config / repository / cluster / service
+  src/                main.go / wire.go / config / repository / cluster / service
 runner/
   Dockerfile
   docs/openapi.yaml   API 仕様(新しい設計の全体。まだ一部しか実装していない)
   docs/api.http       REST Client 用リクエスト(実装済みの API だけ)
-  src/                main.go / config / model / controller / service / repository / cluster
+  src/                main.go / wire.go / healthcheck.go / config / model / controller / service / repository / cluster
 reconciler/
   Dockerfile / docs/
-  src/                main.go / config / service / repository / cluster
+  src/                main.go / wire.go / healthcheck.go / config / cluster(仕事は段階 1 以降で service、repository を足す)
 watcher/
   Dockerfile / docs/
-  src/                main.go / config / service / repository / cluster
+  src/                main.go / wire.go / healthcheck.go / config / cluster(仕事は段階 1 以降で service、repository を足す)
 e2e/                  E2E テスト(task e2e)
-tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、カバレッジの下限)
+tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)
+tools/service_new.py  task service:new の本体(新しいサービスの骨組みと登録)
 dev-docs/             開発者向けドキュメント
   specs/              段階ごとの仕様書(template.md から作る)
 .golangci.yml         lint の設定(層の依存なども止める)

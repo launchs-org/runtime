@@ -19,7 +19,10 @@
 | いつ | 何が | 確かめること |
 |---|---|---|
 | Go のファイルを編集した直後 | Claude Code の hook(`.claude/hooks/after_edit.py`) | 整形(gofmt、goimports)、golangci-lint、1文字の名前とディレクトリの形(`tools/checks`)。問題があれば Claude に返して直させる |
+| Go のファイルを編集した直後(runner の controller) | Claude Code の hook(`.claude/hooks/api_docs_reminder.py`) | `openapi.yaml` と `api.http` がまだ変わっていなければ、直すよう知らせる(止めはしない) |
 | Bash を実行する前 | Claude Code の hook(`.claude/hooks/guard_bash.py`) | 検証用でない kubectl、main への commit / merge / push、force push、`--no-verify`、hooks の場所の変更、`.k3s` / `.env` / `.tools` と `git add -f` を断る |
+| セッションの開始 | Claude Code の hook(`.claude/hooks/session_start.py`) | ブランチ、道具、git の hooks、承認待ちの仕様書を知らせる |
+| 終わろうとしたとき | Claude Code の hook(`.claude/hooks/stop_check.py`) | Go のファイルを変えたのに `task check` を通していなければ、続けさせる(`task check` が `.tools/last-check-ok` を作る) |
 | コミットの前 | git の pre-commit(`.githooks/`) | main の上でないこと、`task check:commit`(lint、ステージしたものの秘密の値、テストとカバレッジ) |
 | main へのマージと push | git の pre-merge-commit、pre-push | main の上でのマージと、main への push を断る |
 | PR | GitHub Actions(`.github/workflows/ci.yml`) | `task check` の全部、E2E、コンテナイメージの脆弱性 |
@@ -31,9 +34,9 @@
 
 | タスク | 中身 |
 |---|---|
-| `task lint` | golangci-lint(`.golangci.yml`。層の依存、エラーの扱い、セキュリティ、ログの書き方など)と `tools/checks`(1文字の名前、ディレクトリの形) |
+| `task lint` | golangci-lint(`.golangci.yml`。層の依存、グローバルな状態、関数の大きさ、エラーの扱い、セキュリティ、ログの書き方など)、`tools/checks`(1文字の名前、ディレクトリの形、コメント、ファイルの行数、層の公開関数、テストの名前、`dbtest` の build タグ、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の中のファイルの参照)、hadolint(`task lint:docker`)、redocly(`task lint:openapi`) |
 | `task test` | go vet、go test(DB を使うテストを含む)、`model` と `service` のカバレッジ 80% 以上 |
-| `task hooks:test` | 品質の仕組みそのもののテスト(危ない操作を断る hook、編集の後の hook、git の hooks)。テストケースは `testing.md` の「品質の仕組み」 |
+| `task hooks:test` | 品質の仕組みそのもののテスト(危ない操作を断る hook、編集の後の hook、終わるときと開始時の hook、API の文書の hook、git の hooks、`service:new`)。テストケースは `testing.md` の「品質の仕組み」 |
 | `task vuln` | govulncheck(Go の依存と Go の版の脆弱性) |
 | `task secrets` | gitleaks(コミットの履歴に秘密の値が無いか) |
 | `task image:scan` | trivy(コンテナイメージの、修正版のある重大な脆弱性。CI で動かす) |
@@ -52,7 +55,8 @@
 - [ ] Kubernetes の更新は `update` で、`patch` を使っていない。作るものにラベルを付けた。
 - [ ] 秘密の値を、ログ、エラーの文、API の応答に出していない。
 - [ ] API を変えたら `openapi.yaml` と `api.http` を直した。
-- [ ] サービスを足したら `compose.yaml`、`compose.k3s.yaml`、`Taskfile.yml` に足した。
+- [ ] サービスを足したら `task service:new` を使い、`compose.yaml`、`compose.k3s.yaml`、`Taskfile.yml`、`architecture.md` に足した。
+- [ ] 規則と処理が1つのオブジェクトの中で決まるものは model のメソッドにあり、意味のある値は専用の型にした。依存は `NewXxx()` の引数で渡し、組み立ては `wire.go` だけにある。
 - [ ] 決めたことは `dev-docs/memory.md` に、今のコードの形の変化は `dev-docs/architecture.md` に書いた。
 
 ### 段階の終わり(レビュー用の agent が見る)

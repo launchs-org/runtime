@@ -20,8 +20,8 @@ func NewAuthService(paasKey model.PaaSKey) *AuthService {
 
 // Authenticate は鍵を確かめる。正しくなければ model.ErrUnauthorized を返す。
 func (svc *AuthService) Authenticate(_ context.Context, token string) (model.Principal, error) {
-	if token != "" && svc.paasKey.Matches(token) {
-		return model.Principal{Kind: model.PrincipalPaaS}, nil
+	if svc.paasKey.Matches(token) {
+		return model.NewPaaSPrincipal(), nil
 	}
 	return model.Principal{}, model.ErrUnauthorized
 }

@@ -81,6 +81,16 @@ func run(root string) ([]finding, error) {
 	findings := checkLayout(root, services)
 	findings = append(findings, checkRegistrations(root, services)...)
 	findings = append(findings, checkDockerfiles(root, services)...)
+	columnFindings, err := checkColumnWriters(root, services)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, columnFindings...)
+	referenceFindings, err := checkDocReferences(root, services)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, referenceFindings...)
 	packages := newPackageComments()
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
