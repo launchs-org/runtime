@@ -151,17 +151,13 @@
 - `testdb.Create` を使うテストに build タグを付けるので、タグ無しで `go test` を直接動かすと DB のテストが動かない。`task test` は常にタグを付ける。タグを付け忘れたファイルは `tools/checks` が止める。
 - digest の固定は、意図した更新のときに手で直す。更新のたびに digest も調べる手間が増える。
 
-## 実装での変更と、まだ無いもの(2026-12-21)
+## 実装での変更(2026-12-21)
 
-仕様書のとおりには作らなかったもの。次の段階の前に、必要なら足す。
+仕様書のとおりには作らなかったもの。Stop の hook の仕様書の確認、lint の専用テスト、`service:new` の lint とテストの確認、reconciler と watcher の `healthcheck` の単体テスト(`verifyCluster`)は、同じ日にこのブランチで足した。
 
 | 仕様書 | 実装 | 理由 |
 |---|---|---|
 | API を変えたときの文書の確認を `tools/checks` で止める | Claude の hook(`api_docs_reminder.py`)で知らせるだけ。`openapi.yaml` の書き方は `task lint:openapi` | `tools/checks` は差分を見ない作りで、止めるには比べる元のブランチを知る必要がある。controller の直しがすべて API の変更とは限らないので、止めずに知らせる |
-| Stop の hook が、承認済みでない仕様書のブランチで `src/` を変えていたら指摘する | 未実装(`session_start.py` が承認待ちの仕様書を知らせるところまで) | 仕様書とブランチの対応を決める決まりがまだ無い |
 | Stop の hook が終了コード 2 で続けさせる | JSON の `decision: block` で続けさせる | Claude Code の hook の正式な返し方に合わせた |
-| lint の「決まりを破るコードを作って止まることを確かめる」テスト | 未実装(lint の設定は、既存のコードで通ることだけ確かめた) | 設定の追加時に、実際のコードの指摘を直して確かめた。専用のテストは後で足す |
-| `task service:new` で作った一式に `task lint` と `task test` を通す | `tools/checks` の足し忘れの確認だけ通す(`tools/test_service_new.py`) | 骨組みは watcher の写しで、`TODO` の説明を書く前提。lint とテストまでは通していない |
 | Dockerfile の `ラベル` | 付けていない | 使う場面が無い |
-| `healthcheck` が DB と ID が合うときに 0、合わないときに 1 を返すテスト | runner は単体テストあり。reconciler と watcher は `wire` を通る処理なので、E2E と compose の実行で確かめる(単体テストは無い) | `wire` が DB と Kubernetes に実際につなぐため |
 | `Principal` などの値の型 | `PaaSKey` は元から値の型。空の鍵の判定を `PaaSKey.Matches` に、呼び出し元の作り方を `NewPaaSPrincipal` に移した | 鍵の文字列(`token`)を専用の型にするのは、Workload の鍵を足す段階 8 で一緒に行う |

@@ -265,6 +265,7 @@ hooks が壊れると、実クラスタへの kubectl や main への push を�
 | stop_check | 変わったファイルが無い。Go 以外のファイルだけ変わった | 続けさせない |
 | stop_check | Go のファイルが変わっていて、`task check` を通した印(`.tools/last-check-ok`)が無い、または変えた後より古い | 続けさせる(理由に変えたファイル名が入る) |
 | stop_check | 印が変えた後より新しい。続けさせた後にもう一度止まったとき(`stop_hook_active`) | 続けさせない(無限に続けない) |
+| stop_check | 承認前の仕様書(「ブランチ:」が今のブランチ)があり、サービスの `src/` が変わっている | 続けさせる。承認済み、完了、別のブランチの仕様書、`src/` の変更が無いときは続けさせない |
 | session_start | 道具、git の hooks が入っていない。main の上にいる。承認待ちの仕様書がある | それぞれを知らせる(承認済みの仕様書は出さない) |
 
 **API の文書の hook(`api_docs_reminder.py`)**
@@ -281,3 +282,16 @@ hooks が壊れると、実クラスタへの kubectl や main への push を�
 |---|---|
 | `logger` を足す | `services.txt`、compose、Taskfile、`architecture.md` に足され、`tools/checks` の指摘に `logger` が出ない。`go.mod` のモジュール名が置き換わっている |
 | 既にある名前、不正な名前、引数が無い | 作らずに失敗する |
+
+**lint の設定(`tools/test_lint_rules.py`)**
+
+使い捨てのモジュールに、決まりを破るコードを置き、本物の golangci-lint が狙った linter で止めることを見る。
+
+| 場面 | 期待 |
+|---|---|
+| グローバルな変数、`init()` | gochecknoglobals、gochecknoinits が止める。`Err...` の変数と定数は通る |
+| `time.Now` | forbidigo が止める。`main.go` では通る |
+| 61 行の関数、複雑度 16、引数 6 個 | funlen、gocyclo、revive(argument-limit)が止める。50 行、複雑度 11 は通る |
+| Kubernetes の `Patch`、GORM の `Save` | forbidigo が止める |
+| モックのライブラリ、別のサービスの import | depguard が止める |
+

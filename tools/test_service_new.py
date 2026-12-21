@@ -44,6 +44,9 @@ class ServiceNewTest(unittest.TestCase):
             cwd=os.path.join(ROOT, "tools", "checks"), capture_output=True, text=True, check=False,
             env={**os.environ, "GOTOOLCHAIN": "go1.27.5"},
         )
+        # 生成した Go のコードが整形済みであること(並び順が崩れていると lint が失敗する)
+        formatted = subprocess.run(["gofmt", "-l", os.path.join(self.directory, "logger")], capture_output=True, text=True, check=False)
+        self.assertEqual(formatted.stdout.strip(), "")
         # 足し忘れがあれば、指摘に新しいサービスの名前が出る(写し元が一部だけなので、他の指摘は見ない)
         self.assertNotIn("logger", result.stderr)
 

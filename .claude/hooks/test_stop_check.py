@@ -67,6 +67,50 @@ class StopCheckTest(unittest.TestCase):
         self.assertEqual(stop_check.decide({}, self.directory)["decision"], "block")
 
 
+class SpecStateTest(unittest.TestCase):
+    """承認前の仕様書のブランチで src/ を変えたときだけ止めることを確かめる。"""
+
+    def setUp(self):
+        self.directory = tempfile.mkdtemp()
+        make_repository(self.directory)
+
+    def write(self, name, text):
+        path = os.path.join(self.directory, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def spec(self, state, branch="work"):
+        self.write("dev-docs/specs/01-a.md", f"# x\n\n- 状態: {state}\n- ブランチ: `{branch}`\n")
+
+    def test_unapproved_spec_and_source_change_blocks(self):
+        self.spec("下書き")
+        self.write("runner/src/note.txt", "x")
+        result = stop_check.decide({}, self.directory)
+        self.assertEqual(result["decision"], "block")
+        self.assertIn("01-a.md", result["reason"])
+
+    def test_approved_or_done_spec_does_not_block(self):
+        for state in ("承認済み(2026-12-21)", "完了(2026-12-22)"):
+            self.spec(state)
+            self.write("runner/src/note.txt", "x")
+            self.assertIsNone(stop_check.decide({}, self.directory))
+
+    def test_other_branch_spec_or_no_source_change_does_not_block(self):
+        self.spec("下書き", branch="other")
+        self.write("runner/src/note.txt", "x")
+        self.assertIsNone(stop_check.decide({}, self.directory))
+        self.spec("下書き")
+        os.remove(os.path.join(self.directory, "runner/src/note.txt"))
+        self.write("dev-docs/note.md", "x")
+        self.assertIsNone(stop_check.decide({}, self.directory))
+
+    def test_does_not_loop(self):
+        self.spec("下書き")
+        self.write("runner/src/note.txt", "x")
+        self.assertIsNone(stop_check.decide({"stop_hook_active": True}, self.directory))
+
+
 class SessionStartTest(unittest.TestCase):
     """状態の説明文に、必要な注意が入ることを確かめる。"""
 

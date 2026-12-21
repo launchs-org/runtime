@@ -8,6 +8,7 @@
 import os
 import re
 import shutil
+import subprocess
 import sys
 
 TEMPLATE = "watcher"
@@ -43,6 +44,8 @@ def copy_skeleton(root, name):
                 continue
             text = read(path).replace(TEMPLATE, name).replace(TEMPLATE.capitalize(), name.capitalize())
             write(path, text)
+    # 名前が変わると import の並び順が変わるので、整形し直す(整形していないと lint が失敗する)
+    subprocess.run(["gofmt", "-w", target], check=True)
 
 
 def insert_after(text, anchor, addition, count=1):
