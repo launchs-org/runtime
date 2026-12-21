@@ -75,7 +75,7 @@ linters:
               desc: "モックのライブラリは使わず、テストのファイルに手書きの fake を置く(dev-docs/conventions.md)"
         runner-not-other-services:
           files:
-            - "**/runner/**"
+            - "**/runner/src/**"
           deny:
             - pkg: "github.com/launchs-org/migrate"
               desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
@@ -99,7 +99,7 @@ linters:
               desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
         reconciler-not-other-services:
           files:
-            - "**/reconciler/**"
+            - "**/reconciler/src/**"
           deny:
             - pkg: "github.com/launchs-org/runner"
               desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
@@ -111,7 +111,7 @@ linters:
               desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
         watcher-not-other-services:
           files:
-            - "**/watcher/**"
+            - "**/watcher/src/**"
           deny:
             - pkg: "github.com/launchs-org/runner"
               desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"

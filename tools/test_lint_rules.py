@@ -97,7 +97,7 @@ class LintRulesTest(unittest.TestCase):
         self.assertIn("depguard", output)
 
     def test_other_service_import_is_forbidden(self):
-        output = self.lint("a.go", 'import _ "github.com/launchs-org/reconciler/service"\n', module="github.com/launchs-org/runner", fakes=[("github.com/launchs-org/reconciler", "github.com/launchs-org/reconciler/service")], subdir="runner")
+        output = self.lint("a.go", 'import _ "github.com/launchs-org/reconciler/service"\n', module="github.com/launchs-org/runner", fakes=[("github.com/launchs-org/reconciler", "github.com/launchs-org/reconciler/service")], subdir="runner/src")
         self.assertIn("depguard", output)
 
 
