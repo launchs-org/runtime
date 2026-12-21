@@ -105,10 +105,11 @@
 - 2026-12-21: 段階 0(土台)が完了した(PR #1、#2、#3、#5、#6)。次は段階 1(Tenant)。Tenant の既定の上限は小さめ(CPU 2000、メモリ 4096MiB、一時的なディスク 10240MiB、Volume 50GiB、Workload 10個)で環境変数で変えられる。INGRESS_NAMESPACE は EGRESS_BLOCKED_CIDRS と同じく必須。
 - 2026-12-22: 段階 1(Tenant)の仕様書(dev-docs/specs/01-tenant.md)を PR #7 で承認。既定の上限は小さめで、INGRESS_NAMESPACE は必須。
 - 2026-12-22: 段階 1 を runner/tenant で実装した。Kubernetes の manifest は、層の規則(model は k8s.io を使えない)に合わせて、reconciler の model ではなく cluster で組み立てる。Tenant の namespace の中の NetworkPolicy と ResourceQuota の名前は固定(launchs-tenant)。reconciler は namespace にラベル(managed-by、tenant-id、Pod Security の baseline)を付け、実行基盤の印の無い namespace は消さない。watcher は3つがそろって初めて ready にする。行を読むだけの構造体は TableName を持たせず、Table で指す(列を書く確認に引っかからないため)。
+- 2026-12-22: 段階 2a(Workload の runner と DB)を runner/workload で実装した。API は DB に書くだけで、反映は 2b。暗号化は shared/secret(AES-GCM、鍵は環境変数 SECRET_ENCRYPTION_KEY、鍵の ID は鍵の SHA-256 の先頭 8 バイト)。秘密の値は型(Value)で包み、文字列、JSON、ログに値が出ない。イメージは go-containerregistry で digest に固定し、トランザクションの外で問い合わせる(401、403、404 は image_not_found、429、5xx、時間切れは registry_unavailable)。まだ使えない項目は受け取った上で 400 にする。model は受け取った入力(SpecInput)を検証してから Spec にし、版と digest は Publish で決める。Workload の数は削除中も数え、Tenant を FOR UPDATE でロックして数える。
 
 ## まだ無いもの
 
-- 段階 2 以降のすべて(Workload、Spec、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
+- 段階 2b 以降のすべて(Workload の反映と書き戻し、Spec の送信、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
 - Workload の鍵による認証(今は PaaS の鍵だけ)。
 - クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
 - architecture.drawio は段階 0 より前の形のまま。

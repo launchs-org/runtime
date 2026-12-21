@@ -6,8 +6,13 @@ info:
     PaaS(backend)と、実行基盤の上で動く Workload から呼ぶ API。
     設計は dev-docs/concepts.md にある。
 
-    **設計中**: 今の runner はまだこの API になっていない(今のコードは /api/v1/deployments)。
-    実装するときに docs/api.http もこれに合わせて書き直す。
+    **実装の状況**: この API は設計の全体で、段階ごとに実装している。実装済みは次のとおり(docs/api.http も実装済みのものだけを書く)。
+    - Tenant の API(段階 1)
+    - Workload の作成、一覧、取得、台数の変更、削除、Spec の取得と一覧、Instance の一覧(段階 2)。`long_running` だけ。
+      Spec は v1 だけを持つ。まだ使えない項目は、各項目の説明に書いてある(送ると 400)。
+    - 上の他は、まだ実装していない(Spec の送信、巻き戻し、再起動は段階 3、`job` は段階 4、Volume は段階 5、Route は段階 6、
+      ログは段階 7、Workload の鍵と呼び出し回数の制限は段階 8)。実装前の操作を呼ぶと 404 になる。
+    - 今は PaaS の鍵だけが使える(Workload の鍵は段階 8)。
 
     ## 共通の決まり
     - 作成、更新、削除は DB に書いた時点で 202 を返す。クラスタへの反映は reconciler が後で行う。
@@ -228,13 +233,18 @@ paths:
         `spec` は v1 になる。イメージがタグで指定されていたら、ここで digest に固定する。
 
         - `long_running`: `count` は必須。0 なら `stopped` から始まる。
-        - `job`: `count` は送らない(送ると 400)。作ったら1回だけ実行する。
+        - `job`: `count` は送らない(送ると 400)。作ったら1回だけ実行する。**段階 4 までは使えない**(`type: job` は 400)。
+
+        **まだ使えない項目**(段階 2 の時点): `type: job`、`spec.health_check`、空でない `spec.mounts`、空でない `spec.api_permissions`、
+        `spec.image_pull_auth`。黙って捨てずに、400(`invalid_request`、`details` に項目名)で「まだ使えません」と返す。空の配列は通す。
+        `spec.retries` と `spec.timeout_seconds` は、`long_running` では常に 400。
 
         断る主な場合:
-        - 400: 入力が不正、イメージがレジストリに無い(`image_not_found`)、env と files が合わせて 1MiB を超える(`spec_too_large`)
+        - 400: 入力が不正(誤りはすべて `details` に項目の場所つきで返す)、イメージがレジストリに無い(`image_not_found`)、env と files が合わせて 1MiB を超える(`spec_too_large`)
         - 403: `api_permissions` を含む Spec を Workload の鍵で送った(権限を与えられるのは PaaS の鍵だけ)
-        - 409: 同じ name が Tenant の中にある(削除中も含む)、Workload の数が上限を超える(`quota_exceeded`)、
-          マウントする Volume が無いか削除中、専有の Volume を他の Workload が使っている、専有の Volume を使うのに `count` が 2 以上
+        - 404: Tenant が無い
+        - 409: Tenant が削除中(`deleting`)、同じ name が Tenant の中にある(削除中も含む。`name_taken`)、Workload の数が上限を超える(`quota_exceeded`。削除中のものも、消え終わるまで数える)、
+          マウントする Volume が無いか削除中、専有の Volume を他の Workload が使っている、専有の Volume を使うのに `count` が 2 以上(Volume は段階 5)
         - 502: レジストリに問い合わせられない(`registry_unavailable`)
       operationId: createWorkload
       requestBody:
@@ -267,7 +277,9 @@ paths:
     get:
       tags: [workloads]
       summary: Workload の一覧
-      description: "Workload の鍵: `workload.read` の権限があれば、その Workload だけが返る。"
+      description: |
+        Tenant の中の Workload を、作った順(`created_at`、`id`)に返す。Tenant が無ければ 404。
+        Workload の鍵: `workload.read` の権限があれば、その Workload だけが返る。
       operationId: listWorkloads
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -303,6 +315,7 @@ paths:
       description: |
         反映の完了は `spec_version` と `observed_spec_version` が同じで `status` が `running` のとき。
         失敗は `status` が `degraded`(job は `failed`)で、理由は `reasons` にある。
+        段階 2 では、`degraded` と理由は出ない(段階 3)。Tenant が削除中なら、中の Workload の `status` は `deleting`。
 
         Workload の鍵: `workload.read`
       operationId: getWorkload
@@ -324,7 +337,9 @@ paths:
       summary: 台数を変える
       description: |
         `long_running` だけ(`job` は 409)。0 で停止する。Spec は作らない。
-        専有の Volume を使う Workload は 1 まで(2 以上は 409)。
+        専有の Volume を使う Workload は 1 まで(2 以上は 409。Volume は段階 5)。
+        台数がそろうまで `status` は `progressing`、そろうと `running`。`observed_spec_version` は変わらない。
+        削除中の Workload と、削除中の Tenant の中の Workload は 409(`deleting`)。
 
         Workload の鍵: `workload.scale`
       operationId: scaleWorkload
@@ -357,8 +372,9 @@ paths:
       tags: [workloads]
       summary: Workload を削除する
       description: |
-        Route が向いている Workload は 409(先に Route を消すか付け替える)。
+        Route が向いている Workload は 409(先に Route を消すか付け替える。Route は段階 6)。
         `job` は、実行中でも止めて消す(停止 = 削除)。
+        削除中にもう一度呼んでも 202(最初の受け付けの時刻のまま)。Tenant が削除中でも受け付ける。
         ログは保存期間が過ぎるまで残り、`GET /api/v1/tenants/{tenant_id}/logs?workload_id=...` で取得できる。
         消え終わるまで、同じ name では作れない。
       operationId: deleteWorkload
@@ -385,6 +401,8 @@ paths:
       tags: [workloads]
       summary: 中身を変えずに入れ替える(再起動)
       description: |
+        **まだ実装していない(段階 3)。**
+
         `long_running` だけ(`job` は 409)。`restart_generation` を 1 増やし、ローリング更新で順に入れ替える。
         版は作らない。`count` が 0 のときは何も起きない(`restart_generation` だけ増える)。
 
@@ -413,6 +431,8 @@ paths:
       tags: [workloads]
       summary: 古い版に戻す
       description: |
+        **まだ実装していない(段階 3)。**
+
         `long_running` だけ(`job` は 409)。`spec_version` を指定した版に向け直す。新しい版は作らない。
         新しい版を送るときと同じ確認をする。
 
@@ -454,6 +474,8 @@ paths:
       tags: [specs]
       summary: 新しい Spec を送る(デプロイ)
       description: |
+        **まだ実装していない(段階 3)。**
+
         `long_running` だけ(`job` は 409)。
         中身が今の版と違うときだけ新しい版を作り、`spec_version` を切り替える(ローリング更新になる)。
         同じ中身なら版を作らず、今の版のまま 202 を返す。比べるのは、イメージを digest に固定し、秘密の値を復号した後の中身。
@@ -491,7 +513,9 @@ paths:
     get:
       tags: [specs]
       summary: Spec の版の一覧
-      description: "新しい版から並ぶ。Workload の鍵: `workload.read`"
+      description: |
+        新しい版から並ぶ。cursor は版。段階 2 では v1 だけが返る。
+        秘密の値は返さない(`secret: true` だけを返す)。Workload の鍵: `workload.read`
       operationId: listSpecs
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -554,7 +578,8 @@ paths:
       tags: [instances]
       summary: 動いている Instance の一覧
       description: |
-        DB には持たず、Kubernetes から読む。ローリング更新中は新旧の版が混ざる。
+        DB には持たず、Kubernetes から読む。ローリング更新中は新旧の版が混ざる。名前の順に返す。
+        Kubernetes に問い合わせられなければ 503(`cluster_unavailable`)。
         終わった `job` は Pod を消しているので、空になる(結果は Workload の `exit_code` と `finished_at`)。
 
         Workload の鍵: `workload.read`
@@ -1286,6 +1311,13 @@ components:
       description: |
         何を動かすか。他のものを参照せず、中身をすべて持つ。env と files は合わせて 1MiB まで。
         `long_running` だけの項目と `job` だけの項目を、違う種類で送ると 400。
+
+        **まだ使えない項目**(送ると 400、`details` に項目名。空の配列は通す): `health_check`(段階 3)、`mounts`(段階 5)、
+        `api_permissions`(段階 8)、`image_pull_auth`(後)。`retries` と `timeout_seconds` は `job`(段階 4)だけの項目で、`long_running` では常に 400。
+
+        NUL 文字は、command、args、env、files、image のどこでも 400。command と args は合わせて 64KiB まで。
+        command と args に書いた `$` は、そのままコンテナに渡る(`$(NAME)` が環境変数に置き換わることはない)。
+        env と files の誤りは、すべて `details` に項目の場所(`spec.env[0].name` など)つきで返す。
       required: [image]
       properties:
         image:
@@ -1392,6 +1424,9 @@ components:
       properties:
         name:
           type: string
+          description: |
+            英字、数字、`-`、`_`、`.` だけで、数字で始めない(1〜253 文字)。重複は 400。
+            `LAUNCHS_` で始まる名前は、実行基盤が使うので 400。1000 個まで。
           example: DATABASE_URL
         value:
           type: string
@@ -1419,7 +1454,9 @@ components:
       properties:
         path:
           type: string
-          description: コンテナの中の絶対パス
+          description: |
+            コンテナの中の絶対パス。`..`、`//`、末尾の `/` を含まない整えた形で、`/` と `:` を含まない(4096 バイトまで)。
+            `/proc`、`/sys`、`/dev` の下は 400。重複と、片方がもう片方の親になる組(`/a` と `/a/b`)も 400。100 個まで。
           example: /etc/nginx/conf.d/default.conf
         content:
           type: string
@@ -1455,7 +1492,9 @@ components:
         protocol:
           type: string
           enum: [http, tcp, udp]
-          description: Route で外に出せるのは http だけ
+          description: |
+            Route で外に出せるのは http だけ。`http` と `tcp` は同じ TCP なので、同じ番号は同時に使えない(`tcp` 53 と `udp` 53 は使える)。
+            name の重複と、番号と通信の種類の組の重複は 400。50 個まで。
 
     Resources:
       type: object
@@ -1577,6 +1616,10 @@ components:
         state:
           type: string
           enum: [starting, running, failed, terminated]
+          description: |
+            Pod が消えている途中か、終わっていれば `terminated`。Pod が失敗していれば `failed`。コンテナが動いていて準備できていれば `running`。
+            待ちの理由が `CrashLoopBackOff`、`ImagePullBackOff`、`ErrImagePull`、`InvalidImageName`、`CreateContainerConfigError`、
+            `CreateContainerError`、`RunContainerError` のどれかなら `failed`。それ以外は `starting`。
         restarts:
           type: integer
           description: Kubernetes が自動で再起動した回数
@@ -1587,7 +1630,9 @@ components:
         last_error:
           type: string
           nullable: true
-          description: 前に落ちたときの理由(終了コード、OOMKilled など)
+          description: |
+            待ちの理由と、前に終わったときの理由と終了コード(例: `CrashLoopBackOff、前回: OOMKilled(終了コード 137)`)。
+            Kubernetes が返す自由文は、環境の情報が混ざることがあるので入れない
 
     # ---------------------------------------------------------- ログ
     LogEntry:

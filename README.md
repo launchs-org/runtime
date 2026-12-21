@@ -58,6 +58,8 @@ task down          # 停止
 | 名前 | デフォルト | 内容 |
 |---|---|---|
 | `PAAS_API_KEY` | ローカル開発用の値 | PaaS の鍵(runner) |
+| `SECRET_ENCRYPTION_KEY` | なし(必須) | 秘密の値を暗号化する鍵(runner)。base64 で 32 バイト(`openssl rand -base64 32`)。`.env` に書く |
+| `MAX_COUNT` ほか `MAX_*` | `dev-docs/concepts.md` の「指定できる値の上限」 | PaaS が指定できる値の上限(runner) |
 | `DATABASE_URL` | compose の PostgreSQL | 接続文字列 |
 | `KUBECONFIG_PATH` | `~/.kube/config` | `task up` でコンテナに渡す kubeconfig |
 | `KUBE_CONTEXT` | current-context | 使用するコンテキスト(全サービスで同じにする) |

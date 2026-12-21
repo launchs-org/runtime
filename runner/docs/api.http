@@ -72,3 +72,90 @@ name=org-1
 ### Tenant を中身ごと削除する(202、status は deleting。namespace が消えた後は 404)
 DELETE {{baseUrl}}/api/v1/tenants/{{tenantId}}
 Authorization: Bearer {{paasApiKey}}
+
+# ---------------------------------------------------------------- Workload(段階 2: long_running だけ。Spec は v1 だけ)
+
+### Workload を作る(202、status は progressing。image はタグで送ると digest に固定される。Tenant を作った後で送る)
+# @name createWorkload
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{
+  "name": "web",
+  "type": "long_running",
+  "count": 2,
+  "spec": {
+    "image": "nginx:1.27-alpine",
+    "env": [
+      { "name": "MODE", "value": "demo" },
+      { "name": "API_TOKEN", "value": "secret-value", "secret": true }
+    ],
+    "files": [
+      { "path": "/etc/app/config.txt", "content": "hello" }
+    ],
+    "ports": [
+      { "name": "http", "port": 80, "protocol": "http" }
+    ],
+    "resources": { "cpu_millis": 250, "memory_mib": 256 }
+  }
+}
+
+### 作った Workload の ID(上のリクエストを送った後で使える)
+@workloadId = {{createWorkload.response.body.$.id}}
+
+### Workload を取得する(反映は reconciler の仕事なので、2a の間は progressing のまま)
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}
+Authorization: Bearer {{paasApiKey}}
+
+### Tenant の中の Workload の一覧(作った順。limit と cursor で区切る)
+GET {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads?limit=2
+Authorization: Bearer {{paasApiKey}}
+
+### 台数を変える(202。0 で停止)
+PATCH {{baseUrl}}/api/v1/workloads/{{workloadId}}
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "count": 3 }
+
+### Spec の版を取得する(秘密の値は返らず、secret: true だけが返る)
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs/1
+Authorization: Bearer {{paasApiKey}}
+
+### Spec の版の一覧(新しい版から)
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs
+Authorization: Bearer {{paasApiKey}}
+
+### 動いている Instance の一覧(Kubernetes から読む)
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/instances
+Authorization: Bearer {{paasApiKey}}
+
+### 同じ name は 409(name_taken)
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "name": "web", "type": "long_running", "count": 1, "spec": { "image": "nginx:1.27-alpine" } }
+
+### 誤りは、項目の場所つきでまとめて 400(invalid_request)。まだ使えない項目も 400
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{
+  "name": "Bad_Name",
+  "type": "long_running",
+  "spec": { "image": "nginx", "ports": [{ "name": "a", "port": 0, "protocol": "http" }], "health_check": { "readiness": { "type": "tcp" } } }
+}
+
+### 無いイメージは 400(image_not_found)
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "name": "ghost", "type": "long_running", "count": 1, "spec": { "image": "nginx:no-such-tag-launchs" } }
+
+### Workload を削除する(202、status は deleting。消え終わった後は 404)
+DELETE {{baseUrl}}/api/v1/workloads/{{workloadId}}
+Authorization: Bearer {{paasApiKey}}

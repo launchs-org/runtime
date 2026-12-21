@@ -9,7 +9,7 @@
 | サービス | 役割 | 状態 |
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
-| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 1(Tenant の API)。段階 0: 認証、エラーの形、`/healthz` |
+| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 2(Workload の API。long_running で、Spec は v1 だけ。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
 | reconciler | DB → Kubernetes(作る、変える、消す) | 段階 1(Tenant の namespace、NetworkPolicy、ResourceQuota)。段階 0: リーダーの選出、クラスタの確認 |
 | watcher | Kubernetes → DB(状態の書き戻し) | 段階 1(Tenant の状態の書き戻しと、消え終わった行の削除)。段階 0: リーダーの選出、クラスタの確認 |
 | logger | ログを受け取って DB に書く | 段階 7 で作る |
@@ -24,6 +24,7 @@ services.txt          サービスの一覧(足し忘れの確認の元。task s
 shared/
   model/              全員が同じ意味で使う値のモデル(Cluster など)
   kube/               Kubernetes への接続
+  secret/             秘密の値の型(値が出力に出ない)と、AES-GCM の暗号化(runner が暗号化、reconciler が復号)
   database/           PostgreSQL への接続、リーダーの選出、クラスタの確認(ClusterRepository)
   service/            reconciler と watcher が共通で使う、リーダーの間の仕事の繰り返し(Loop)
   telemetry/          監視(OTel のトレース、メトリクス、ログ)の初期化。全サービスが使う
@@ -36,7 +37,7 @@ runner/
   Dockerfile
   docs/openapi.yaml   API 仕様(新しい設計の全体。まだ一部しか実装していない)
   docs/api.http       REST Client 用リクエスト(実装済みの API だけ)
-  src/                main.go / wire.go / healthcheck.go / config / model / controller / service / repository / cluster
+  src/                main.go / wire.go / healthcheck.go / config / model / controller / service / registry(イメージの digest への固定) / repository / cluster(Instance の読み出し)
 reconciler/
   Dockerfile / docs/
   src/                main.go / wire.go / healthcheck.go / config / model(Tenant と通信の制限の決まり) / service(Step) / repository / cluster(manifest の組み立てと、作る、置き換える、消す)
@@ -88,6 +89,14 @@ dev-docs/             開発者向けドキュメント
 - トレース: runner は API の呼び出し1回(`/healthz` を除く)、reconciler と watcher は仕事(Step)1回ごとに区間を作る。DB(GORM。SQL の値は属性に入れない)と Kubernetes(HTTP の呼び出し)は、その中の区間になる。
 - メトリクス: runner は API の呼び出しの数、応答時間、エラーの数(パスのひな形と HTTP の番号ごと。ID の入ったパスは入れない)。reconciler と watcher はリーダーかどうか(`launchs.leader.active`)。全サービスは DB の接続の数と待ちの回数と時間。
 - 検証用の環境(`compose.k3s.yaml`)には OTel Collector を置き、受け取ったものを標準出力に出す。E2E はそのログを読んで確かめる。
+
+## Workload の API(段階 2)
+
+- runner は Workload と Spec(v1)を DB に書くだけで、クラスタには何も作らない(反映は段階 2b の reconciler)。`status` は `progressing`(count が 0 なら `stopped`)のまま。
+- 作成は、入力の確認(model)→ Tenant の確認 → レジストリでイメージを digest に固定(`runner/src/registry`。DB のトランザクションの外)→ 秘密の値の暗号化 → 保存(Tenant を `FOR UPDATE` でロックして Workload の数を数え、Workload と Spec を1つのトランザクションで書く)の順。台数の変更と削除は Tenant を `FOR SHARE`、Workload を `FOR UPDATE` でロックする(順番は Tenant → Workload)。
+- 秘密の値(`secret: true` の env と files)は `shared/secret` の `Value` で持ち、出力(文字列、JSON、ログ)に値が出ない。DB には AES-GCM の暗号文と鍵の ID だけが入る。鍵は環境変数 `SECRET_ENCRYPTION_KEY`。
+- Instance の一覧は DB に持たず、runner が Kubernetes の Pod を読む(`runner/src/cluster`)。読めなければ 503。
+- 値の上限は環境変数 `MAX_*`(`runner/src/config`)で変えられる。
 
 ## API の認証
 
