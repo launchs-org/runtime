@@ -10,8 +10,8 @@
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
 | runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 2(Workload の API。long_running で、Spec は v1 だけ。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
-| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 1(Tenant の namespace、NetworkPolicy、ResourceQuota)。段階 0: リーダーの選出、クラスタの確認 |
-| watcher | Kubernetes → DB(状態の書き戻し) | 段階 1(Tenant の状態の書き戻しと、消え終わった行の削除)。段階 0: リーダーの選出、クラスタの確認 |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
+| watcher | Kubernetes → DB(状態の書き戻し) | 段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | ログを受け取って DB に書く | 段階 7 で作る |
 | backend | PaaS | 未着手 |
 
@@ -40,10 +40,10 @@ runner/
   src/                main.go / wire.go / healthcheck.go / config / model / controller / service / registry(イメージの digest への固定) / repository / cluster(Instance の読み出し)
 reconciler/
   Dockerfile / docs/
-  src/                main.go / wire.go / healthcheck.go / config / model(Tenant と通信の制限の決まり) / service(Step) / repository / cluster(manifest の組み立てと、作る、置き換える、消す)
+  src/                main.go / wire.go / healthcheck.go / config / model(Tenant と通信の制限の決まり、反映する Workload と Spec の復元) / service(Step) / repository(読むだけ) / cluster(manifest の組み立てと、作る、置き換える、消す)
 watcher/
   Dockerfile / docs/
-  src/                main.go / wire.go / healthcheck.go / config / model(状態の判断) / service(Step) / repository(状態の書き込み) / cluster(読むだけ)
+  src/                main.go / wire.go / healthcheck.go / config / model(Tenant と Workload の状態の判断) / service(Step) / repository(状態の書き込み) / cluster(読むだけ)
 otel/collector.yaml    検証用の OTel Collector の設定(受け取ったものを標準出力に出す)
 e2e/                  E2E テスト(task e2e)
 tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)
@@ -96,7 +96,7 @@ dev-docs/             開発者向けドキュメント
 
 ## Workload の API(段階 2)
 
-- runner は Workload と Spec(v1)を DB に書くだけで、クラスタには何も作らない(反映は段階 2b の reconciler)。`status` は `progressing`(count が 0 なら `stopped`)のまま。
+- runner は Workload と Spec(v1)を DB に書くだけで、クラスタには何も作らない。反映は reconciler(下の「Workload の反映(段階 2b)」)、状態の書き戻しは watcher。
 - 作成は、入力の確認(model)→ Tenant の確認 → レジストリでイメージを digest に固定(`runner/src/registry`。DB のトランザクションの外)→ 秘密の値の暗号化 → 保存(Tenant を `FOR UPDATE` でロックして Workload の数を数え、Workload と Spec を1つのトランザクションで書く)の順。台数の変更と削除は Tenant を `FOR SHARE`、Workload を `FOR UPDATE` でロックする(順番は Tenant → Workload)。
 - 秘密の値(`secret: true` の env と files)は `shared/secret` の `Value` で持ち、出力(文字列、JSON、ログ)に値が出ない。DB には AES-GCM の暗号文と鍵の ID だけが入る。鍵は環境変数 `SECRET_ENCRYPTION_KEY`。
 - Instance の一覧は DB に持たず、runner が Kubernetes の Pod を読む(`runner/src/cluster`)。読めなければ 503。
@@ -104,6 +104,16 @@ dev-docs/             開発者向けドキュメント
 - 暗号文は置き場所(Workload の ID、版、env か file、名前)に結び付ける(AES-GCM の追加認証データ。`shared/secret` の `Slot`)。DB に書ける人が、暗号文を別の場所に写しても復号できない。
 - `workloads.generation`(runner。台数を変えるたびに +1)と `observed_generation`(watcher)が違う間、API は `progressing` を返す(変えた直後に古い `running` が返らない)。同じ台数への変更は増やさない。
 - Instance の問い合わせには 5 秒の上限がある。`last_error` は、失敗とみなす待ちの理由と、一番新しい終了だけを入れる。
+
+## Workload の反映(段階 2b)
+
+- reconciler の Step `workload` は Tenant の Step の後に動く。Tenant の `status` が `ready` で削除中でないものだけを反映する(通信の制限と上限が無いまま Pod を動かさないため)。削除は `ready` を待たない。Tenant が削除中なら何もしない(namespace ごと消える)。1つの失敗(復号の失敗を含む)で他を止めない。
+- 作る順番(`dev-docs/rbac.md`): Deployment を `replicas: 0`、ハッシュの注釈なしで作る → その UID を持ち主にして ConfigMap と Secret(`<name>-v<版>`、`immutable`)→ Service(ポートがあれば)→ あるべき姿(replicas は count、ハッシュ付き)に置き換える。途中で落ちてもハッシュが無いので、次の回に続きから行く。Deployment を新しく作る直前に、DB の行を読み直し、消えているか削除中なら作らない。
+- 反映の差は、注釈のハッシュと、replicas の実際の値で見つける。Service は、こちらが決める項目(selector とポート)だけを比べる。Conflict は上書きせず失敗を返し、次の回に任せる。ConfigMap と Secret は読まない(作って `AlreadyExists` なら作ってあるとみなす)。`patch` は使わない。
+- 削除は Foreground で、UID を条件に付ける。`launchs.org/workload-id` が違うものは触らない。
+- Pod: イメージは `image_digest`、トークンを渡さない、`enableServiceLinks: false`、seccomp RuntimeDefault、RuntimeClass(環境変数 `RUNTIME_CLASS_NAME`。空なら付けず、起動時に警告)。メモリと一時的なディスクは requests と limits が同じ、CPU は requests だけ。env の値は ConfigMap か Secret の参照にし、直接書かない。command と args の `$` は `$$` にする。files は subPath で読み取り専用。
+- watcher の Step `workload` は Deployment と Pod だけを読む。`status`、`reasons`(空の配列)、`ready_count`、`observed_spec_version`、`observed_generation` を1回の更新で書く。`observed_generation` は、判断に使った行を読んだときの `generation`。`running` は、Deployment の世代、Pod のひな形の版、replicas、更新済みと使える数が、すべて今のものと count のとき。`stopped` は count が 0 で、消えている途中のものを含めて Pod が無いとき。削除を受け付けた行は、Deployment が無いことを確かめてから消す(読めなければ残す)。
+- reconciler は秘密の値を `SECRET_ENCRYPTION_KEY` で復号し、Secret を作るときだけ平文にする(`secret.Value` で包み、ログとエラーに出さない)。
 
 ## API の認証
 

@@ -108,10 +108,11 @@
 - 2026-12-22: 段階 2a(Workload の runner と DB)を runner/workload で実装した。API は DB に書くだけで、反映は 2b。暗号化は shared/secret(AES-GCM、鍵は環境変数 SECRET_ENCRYPTION_KEY、鍵の ID は鍵の SHA-256 の先頭 8 バイト)。秘密の値は型(Value)で包み、文字列、JSON、ログに値が出ない。イメージは go-containerregistry で digest に固定し、トランザクションの外で問い合わせる(401、403、404 は image_not_found、429、5xx、時間切れは registry_unavailable)。まだ使えない項目は受け取った上で 400 にする。model は受け取った入力(SpecInput)を検証してから Spec にし、版と digest は Publish で決める。Workload の数は削除中も数え、Tenant を FOR UPDATE でロックして数える。
 - 2026-12-22: 段階 2a のレビューの指摘を直した。秘密の値の型は中身をポインターで持ち(非公開のフィールドに入れても fmt が値を出さない)、暗号文は置き場所(Workload の ID、版、種類、名前)に結び付ける。value と content は必須。generation と observed_generation で、変えた直後の古い running を返さない。レジストリは接続の直前に実際の IP を確かめ(SSRF)、REGISTRY_ALLOWED_CIDRS で許す範囲を足せる。レジストリの応答の本文はエラーの文に入れない。Spec の一覧の limit は 1 から 20(既定 10)。
 - 2026-12-22(決めたこと): 公開のアドレスかの判断は netip の IsGlobalUnicast だけに頼らず、範囲の一覧(CGNAT、198.18/15、240/4、NAT64、6to4 など)も見る。6to4(2002::/16)は、公開のアドレスを指していても全体を断る(今は使われず、内部を指す抜け道になるため)。
+- 2026-12-22: 段階 2b(reconciler、watcher、E2E)を reconciler/workload で実装した。Workload の反映は、Deployment を replicas 0 で作ってから、持ち主つきで ConfigMap と Secret、Service、ハッシュ付きの置き換えの順(途中で落ちたらハッシュが無いので続きから)。Deployment を作る直前に DB の行を読み直す。Service は selector とポートだけを比べる。持ち主(workload-id)の違うものは、reconciler は触らず、watcher は無いものとして扱う(削除が終わらなくならないため)。watcher の stopped は、count 0 で Pod が無く、Deployment があれば replicas も 0 のとき。E2E は nginx:1.27-alpine だけを使い、通信の制限は同じ Pod から届くはずの先にも届くことを確かめる。
 
 ## まだ無いもの
 
-- 段階 2b 以降のすべて(Workload の反映と書き戻し、Spec の送信、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
+- 段階 3 以降のすべて(Spec の送信、失敗の判断、job、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
 - Workload の鍵による認証(今は PaaS の鍵だけ)。
 - クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
 - architecture.drawio は段階 0 より前の形のまま。
