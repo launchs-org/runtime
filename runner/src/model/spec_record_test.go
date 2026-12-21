@@ -11,15 +11,17 @@ import (
 // fakeSealer は、暗号化の偽物。値を逆さにして「暗号文」にし、呼ばれた値を記録する。
 type fakeSealer struct {
 	sealed []string
+	slots  []secret.Slot // 暗号化した置き場所
 	err    error
 }
 
-// Seal は値を記録して、暗号文の形の値を返す。
-func (fake *fakeSealer) Seal(value secret.Value) (secret.Sealed, error) {
+// Seal は値と置き場所を記録して、暗号文の形の値を返す。
+func (fake *fakeSealer) Seal(value secret.Value, slot secret.Slot) (secret.Sealed, error) {
 	if fake.err != nil {
 		return secret.Sealed{}, fake.err
 	}
 	fake.sealed = append(fake.sealed, value.Reveal())
+	fake.slots = append(fake.slots, slot)
 	return secret.Sealed{Ciphertext: "sealed-" + strings.Repeat("x", len(value.Reveal())), KeyID: "key-1"}, nil
 }
 
@@ -27,14 +29,14 @@ func (fake *fakeSealer) Seal(value secret.Value) (secret.Sealed, error) {
 func secretSpec(test *testing.T) Spec {
 	test.Helper()
 	input := validSpecInput()
-	input.Env = []EnvInput{{Name: "PLAIN", Value: "visible"}, {Name: "TOKEN", Value: "s3cr3t", Secret: true}}
-	input.Files = []FileInput{{Path: "/etc/a", Content: "file-visible"}, {Path: "/etc/b", Content: "file-s3cr3t", Secret: true}}
+	input.Env = []EnvInput{{Name: "PLAIN", Value: plain("visible")}, {Name: "TOKEN", Value: plain("s3cr3t"), Secret: true}}
+	input.Files = []FileInput{{Path: "/etc/a", Content: plain("file-visible")}, {Path: "/etc/b", Content: plain("file-s3cr3t"), Secret: true}}
 	input.Ports = []PortInput{{Name: "web", Port: 80, Protocol: "http"}}
 	spec, err := NewSpec("spec", input, testLimits())
 	if err != nil {
 		test.Fatal(err)
 	}
-	return spec.Publish(1, "docker.io/library/nginx@sha256:abc", testNow())
+	return spec.Publish(1, ImageDigest("docker.io/library/nginx@sha256:abc"), testNow())
 }
 
 // TestSpec_Record は、秘密の値だけが暗号化され、平文が記録に入らないことを確かめる。

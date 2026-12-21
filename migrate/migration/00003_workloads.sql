@@ -16,12 +16,17 @@ CREATE TABLE workloads (
     spec_version integer NOT NULL CHECK (spec_version >= 1),
     -- 再起動を指示した回数。job は NULL
     restart_generation integer CHECK (restart_generation >= 0),
+    -- あるべき状態(台数。段階 3 からは版と再起動も)を変えるたびに 1 増やす(runner)。watcher が observed_generation と比べて、変えた後を見たかを知る
+    generation bigint NOT NULL DEFAULT 1 CHECK (generation >= 1),
     -- 削除を受け付けた時刻(runner)。NULL でなければ削除中
     delete_requested_at timestamptz,
     -- ここから下は watcher が書く(migrate は作り方の移行に失敗したときだけ status と reasons を書く)。NULL はまだ一度も見ていない
     status text CHECK (status IN ('progressing', 'running', 'degraded', 'stopped', 'succeeded', 'failed')),
+    -- 理由が無ければ空の配列。行を作るときに runner が書かなくても、DB の既定値で空の配列になる(他の watcher の列は NULL のまま)
     reasons jsonb NOT NULL DEFAULT '[]',
     observed_spec_version integer,
+    -- status を判断したときに見た generation(watcher。status と一緒に書く)
+    observed_generation bigint,
     ready_count integer CHECK (ready_count >= 0),
     -- デプロイの後に ready_count < count になった時刻。1 分続いたら degraded にするため
     unready_since timestamptz,

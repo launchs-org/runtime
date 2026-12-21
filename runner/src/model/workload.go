@@ -73,6 +73,8 @@ type WorkloadRecord struct {
 	Count             *int
 	SpecVersion       int
 	RestartGeneration *int
+	// Generation は、あるべき状態(台数、段階 3 からは版と再起動)を変えるたびに 1 増える。1 から始まる。runner が書く。
+	Generation        int64
 	DeleteRequestedAt *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
@@ -81,8 +83,10 @@ type WorkloadRecord struct {
 	Reasons             []Reason
 	ObservedSpecVersion *int
 	ReadyCount          *int
-	ExitCode            *int
-	FinishedAt          *time.Time
+	// ObservedGeneration は、watcher が Status を判断したときに見た Generation。Status と一緒に書かれる。
+	ObservedGeneration *int64
+	ExitCode           *int
+	FinishedAt         *time.Time
 
 	// 次の2つは、他の表から読んで補う値(Workload の行にある列ではない)
 	TenantDeleting bool // Tenant が削除中か
@@ -99,10 +103,10 @@ type Workload struct {
 // 時刻は DB の精度(マイクロ秒)にそろえる。一覧の cursor が、DB の値と食い違わないようにするため。
 func NewWorkload(id sharedmodel.WorkloadID, tenantID sharedmodel.TenantID, request WorkloadRequest, now time.Time) Workload {
 	stamp := now.UTC().Truncate(time.Microsecond)
-	count, generation := request.Count().Int(), 0
+	count, restarts := request.Count().Int(), 0
 	return Workload{record: WorkloadRecord{
 		ID: id, TenantID: tenantID, Name: request.Name().String(), Type: sharedmodel.WorkloadTypeLongRunning,
-		Count: &count, SpecVersion: 1, RestartGeneration: &generation,
+		Count: &count, SpecVersion: InitialSpecVersion, RestartGeneration: &restarts, Generation: 1,
 		CreatedAt: stamp, UpdatedAt: stamp,
 		Reasons: []Reason{}, HasPorts: len(request.Spec().Ports()) > 0,
 	}}
@@ -141,8 +145,9 @@ func (workload Workload) ObservedSpecVersion() *int { return workload.record.Obs
 func (workload Workload) RestartGeneration() *int { return workload.record.RestartGeneration }
 
 // Reasons は、状態の理由の一覧を返す。無ければ空。
+// 変えた後を watcher がまだ見ていない間は、古い理由を返さず、空にする(状態が progressing になるのと同じ理由)。
 func (workload Workload) Reasons() []Reason {
-	if workload.record.Reasons == nil {
+	if workload.record.Reasons == nil || workload.awaitingObservation() {
 		return []Reason{}
 	}
 	return workload.record.Reasons
@@ -165,12 +170,27 @@ func (workload Workload) FinishedAt() *time.Time { return workload.record.Finish
 // CreatedAt は作った時刻を返す。
 func (workload Workload) CreatedAt() time.Time { return workload.record.CreatedAt }
 
+// awaitingObservation は、watcher が status を書いた後で、あるべき状態が変わり、まだ見直していないかを返す。
+// observed_generation が NULL(status があるのに無い)のときも、見直していないものとして扱う(安全な側に倒す)。
+func (workload Workload) awaitingObservation() bool {
+	if workload.record.Status == nil {
+		return false
+	}
+	observed := workload.record.ObservedGeneration
+	return observed == nil || *observed != workload.record.Generation
+}
+
 // Status は、API で返す状態を決める(dev-docs/database.md の「状態と削除の列の分け方」)。
 // 削除の受け付けか、Tenant の削除があれば、status に関係なく deleting。
+// 次に、status があっても、あるべき状態を変えた後を watcher がまだ見ていなければ progressing
+// (変えた直後に古い running を返すと、PaaS が反映の前に成功とみなすため)。
 // status が NULL なら、まだ一度も見ていないので最初の状態(count が 0 なら stopped、それ以外は progressing)。
 func (workload Workload) Status() WorkloadStatus {
 	if workload.record.DeleteRequestedAt != nil || workload.record.TenantDeleting {
 		return WorkloadDeleting
+	}
+	if workload.awaitingObservation() {
+		return WorkloadProgressing
 	}
 	if workload.record.Status != nil {
 		return WorkloadStatus(*workload.record.Status)
@@ -209,12 +229,18 @@ func (workload Workload) checkChangeable() error {
 
 // Scale は台数を変える。削除中なら ErrWorkloadDeleting か ErrTenantDeleting。
 // 台数を変えても Spec は作らず、observed_spec_version も変わらない(watcher が台数がそろったかを見て決める)。
+// 同じ台数への変更は何も変わらないので、generation も updated_at も変えない
+// (PaaS が送り直すたびに progressing に戻って、成功の判断が遅れないようにするため)。
 func (workload *Workload) Scale(count Count, now time.Time) error {
 	if err := workload.checkChangeable(); err != nil {
 		return err
 	}
 	value := count.Int()
+	if workload.record.Count != nil && *workload.record.Count == value {
+		return nil
+	}
 	workload.record.Count = &value
+	workload.record.Generation++
 	workload.record.UpdatedAt = now.UTC().Truncate(time.Microsecond)
 	return nil
 }

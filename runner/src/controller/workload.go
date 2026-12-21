@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -72,7 +71,7 @@ func (ctrl *WorkloadController) list(writer http.ResponseWriter, request *http.R
 	if !ok {
 		return
 	}
-	limit, ok := listLimit(writer, request)
+	limit, ok := listLimit(writer, request, defaultListLimit, maxListLimit)
 	if !ok {
 		return
 	}
@@ -119,47 +118,6 @@ func (ctrl *WorkloadController) remove(writer http.ResponseWriter, request *http
 		return
 	}
 	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
-}
-
-// getSpec は GET /api/v1/workloads/{workload_id}/specs/{version}。版が数でなければ、あり得ない版なので 404。
-func (ctrl *WorkloadController) getSpec(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
-	if !ok {
-		return
-	}
-	version, err := strconv.Atoi(request.PathValue("version"))
-	if err != nil || version < 1 {
-		writeWorkloadError(request.Context(), writer, model.ErrSpecNotFound)
-		return
-	}
-	spec, err := ctrl.workloads.GetSpec(request.Context(), id, version)
-	if err != nil {
-		writeWorkloadError(request.Context(), writer, err)
-		return
-	}
-	writeJSON(writer, http.StatusOK, newSpecResponse(spec))
-}
-
-// listSpecs は GET /api/v1/workloads/{workload_id}/specs。版の新しい順に、limit と cursor で区切る。
-func (ctrl *WorkloadController) listSpecs(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
-	if !ok {
-		return
-	}
-	limit, ok := listLimit(writer, request)
-	if !ok {
-		return
-	}
-	page, err := ctrl.workloads.ListSpecs(request.Context(), id, limit, request.URL.Query().Get("cursor"))
-	if err != nil {
-		writeWorkloadError(request.Context(), writer, err)
-		return
-	}
-	items := make([]specResponse, 0, len(page.Items))
-	for _, spec := range page.Items {
-		items = append(items, newSpecResponse(spec))
-	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
 }
 
 // nextCursor は、次の cursor を応答の形にする。最後のページなら null。

@@ -15,8 +15,14 @@ const (
 	maxContentBytes = 1 << 20
 	// maxCommandBytes は、command と args の合計の上限(64KiB)。
 	maxCommandBytes = 64 << 10
+	// maxCommandItems は、command と args を合わせた個数の上限。
+	maxCommandItems = 1000
+	// InitialSpecVersion は、Workload を作ったときの Spec の版。
+	InitialSpecVersion = 1
 	// maxImageLength は、イメージの書き方の最大の長さ。
 	maxImageLength = 1024
+	// DefaultStopGraceSeconds は、止めるときに待つ秒数の既定値。
+	DefaultStopGraceSeconds = 30
 	// defaultDeployTimeoutSeconds は、反映を待つ時間の既定値(5 分)。
 	defaultDeployTimeoutSeconds = 300
 )
@@ -39,7 +45,7 @@ type SpecInput struct {
 	DeployTimeoutSeconds *int
 	Retries              *int // job だけの項目。long_running では常に断る
 	TimeoutSeconds       *int // 同上
-	HealthCheckGiven     bool // 段階 3 で使えるようにする
+	HealthCheckGiven     bool // 段階 3 で使えるようにする(null と省略は「送られていない」)
 	MountsGiven          bool // 段階 5
 	APIPermissionsGiven  bool // 段階 8
 	ImagePullAuthGiven   bool // 後
@@ -49,8 +55,8 @@ type SpecInput struct {
 // 版とイメージの digest は、Publish で決まる(受け取った時点では、まだ無い)。
 type Spec struct {
 	version              int
-	image                string
-	digest               string
+	image                ImageRef
+	digest               ImageDigest
 	command              []string
 	args                 []string
 	env                  []EnvVar
@@ -62,34 +68,43 @@ type Spec struct {
 	createdAt            time.Time
 }
 
-// NewSpec は、受け取った Spec を確かめて作る。誤りはすべて集めて、項目の場所つきで InputError にする。
-// 項目の場所は prefix から始める(Workload の作成なら spec)。
+// NewSpec は、long_running の Spec を確かめて作る。誤りはすべて集めて、項目の場所つきで InputError にする。
+// 項目の場所は prefix から始める(Workload の作成なら spec。空なら項目の名前だけ)。
 func NewSpec(prefix string, input SpecInput, limits Limits) (Spec, error) {
 	list := &problemList{}
-	spec := newSpec(list, prefix, input, limits)
+	spec := newSpec(list, prefix, input, limits, sharedmodel.WorkloadTypeLongRunning)
 	if err := list.err(); err != nil {
 		return Spec{}, err
 	}
 	return spec, nil
 }
 
+// fieldPath は、項目の場所を作る。prefix が空なら name だけ(先頭に . が付かないようにする)。
+func fieldPath(prefix, name string) string {
+	if prefix == "" {
+		return name
+	}
+	return prefix + "." + name
+}
+
 // newSpec は、Spec の各項目を確かめて、不正を list に集める。
-func newSpec(list *problemList, prefix string, input SpecInput, limits Limits) Spec {
+// kind が job のときは、long_running でしか使えない項目の指摘を出さない(type の指摘だけで十分で、利用者を混乱させないため)。
+func newSpec(list *problemList, prefix string, input SpecInput, limits Limits, kind sharedmodel.WorkloadType) Spec {
 	spec := Spec{
-		image:     newImage(list, prefix+".image", input.Image),
+		image:     newImage(list, fieldPath(prefix, "image"), input.Image),
 		command:   input.Command,
 		args:      input.Args,
-		env:       newEnvVars(list, prefix+".env", input.Env),
-		files:     newFiles(list, prefix+".files", input.Files),
-		ports:     newPorts(list, prefix+".ports", input.Ports),
-		resources: newResources(list, prefix+".resources", input.Resources, limits),
+		env:       newEnvVars(list, fieldPath(prefix, "env"), input.Env),
+		files:     newFiles(list, fieldPath(prefix, "files"), input.Files),
+		ports:     newPorts(list, fieldPath(prefix, "ports"), input.Ports),
+		resources: newResources(list, fieldPath(prefix, "resources"), input.Resources, limits),
 	}
 	checkCommand(list, prefix, input)
-	spec.stopGraceSeconds = pickSeconds(list, prefix+".stop_grace_seconds", input.StopGraceSeconds,
-		secondsRange{fallback: sharedmodel.DefaultStopGraceSeconds, minimum: 0, maximum: maxStopGraceSeconds})
-	spec.deployTimeoutSeconds = pickSeconds(list, prefix+".deploy_timeout_seconds", input.DeployTimeoutSeconds,
+	spec.stopGraceSeconds = pickSeconds(list, fieldPath(prefix, "stop_grace_seconds"), input.StopGraceSeconds,
+		secondsRange{fallback: DefaultStopGraceSeconds, minimum: 0, maximum: maxStopGraceSeconds})
+	spec.deployTimeoutSeconds = pickSeconds(list, fieldPath(prefix, "deploy_timeout_seconds"), input.DeployTimeoutSeconds,
 		secondsRange{fallback: defaultDeployTimeoutSeconds, minimum: 1, maximum: limits.MaxDeployTimeoutSeconds})
-	checkUnsupported(list, prefix, input)
+	checkUnsupported(list, prefix, input, kind)
 	if spec.contentBytes() > maxContentBytes {
 		list.tooLarge = true
 	}
@@ -98,7 +113,7 @@ func newSpec(list *problemList, prefix string, input SpecInput, limits Limits) S
 
 // newImage は、イメージの書き方の、レジストリに問い合わせる前の確認を行う。
 // 書き方そのものの確認(タグと digest の形)は、レジストリを扱う registry が行う。
-func newImage(list *problemList, field, raw string) string {
+func newImage(list *problemList, field, raw string) ImageRef {
 	switch {
 	case raw == "":
 		list.add(field, "必須です")
@@ -107,13 +122,17 @@ func newImage(list *problemList, field, raw string) string {
 	case strings.ContainsRune(raw, 0):
 		list.add(field, "NUL 文字は使えません")
 	}
-	return raw
+	return ImageRef(raw)
 }
 
 // checkCommand は、command と args に NUL が無いことと、合計の大きさを確かめる。
 // NUL は PostgreSQL の jsonb に入らず、プロセスの引数にも渡せない。
 func checkCommand(list *problemList, prefix string, input SpecInput) {
 	total := 0
+	if len(input.Command)+len(input.Args) > maxCommandItems {
+		list.add(fieldPath(prefix, "command"), fmt.Sprintf("command と args は合わせて %d 個までにしてください", maxCommandItems))
+		return
+	}
 	groups := []struct {
 		field  string
 		values []string
@@ -122,12 +141,12 @@ func checkCommand(list *problemList, prefix string, input SpecInput) {
 		for index, value := range group.values {
 			total += len(value)
 			if strings.ContainsRune(value, 0) {
-				list.add(fmt.Sprintf("%s.%s[%d]", prefix, group.field, index), "NUL 文字は使えません")
+				list.add(fmt.Sprintf("%s[%d]", fieldPath(prefix, group.field), index), "NUL 文字は使えません")
 			}
 		}
 	}
 	if total > maxCommandBytes {
-		list.add(prefix+".command", "command と args は合わせて 64KiB 以下にしてください")
+		list.add(fieldPath(prefix, "command"), "command と args は合わせて 64KiB 以下にしてください")
 	}
 }
 
@@ -150,24 +169,30 @@ func pickSeconds(list *problemList, field string, given *int, allowed secondsRan
 	return *given
 }
 
-// checkUnsupported は、まだ使えない項目と、long_running で使えない項目が送られたら断る。
-func checkUnsupported(list *problemList, prefix string, input SpecInput) {
-	unavailable := map[string]bool{
-		"health_check":    input.HealthCheckGiven,
-		"mounts":          input.MountsGiven,
-		"api_permissions": input.APIPermissionsGiven,
-		"image_pull_auth": input.ImagePullAuthGiven,
+// checkUnsupported は、まだ使えない項目と、job の項目が long_running に送られたら断る。
+func checkUnsupported(list *problemList, prefix string, input SpecInput, kind sharedmodel.WorkloadType) {
+	unavailable := []struct {
+		field string
+		given bool
+	}{
+		{"health_check", input.HealthCheckGiven},
+		{"mounts", input.MountsGiven},
+		{"api_permissions", input.APIPermissionsGiven},
+		{"image_pull_auth", input.ImagePullAuthGiven},
 	}
-	for _, field := range []string{"health_check", "mounts", "api_permissions", "image_pull_auth"} {
-		if unavailable[field] {
-			list.add(prefix+"."+field, "この項目はまだ使えません")
+	for _, item := range unavailable {
+		if item.given {
+			list.add(fieldPath(prefix, item.field), "この項目はまだ使えません")
 		}
 	}
+	if kind != sharedmodel.WorkloadTypeLongRunning {
+		return
+	}
 	if input.Retries != nil {
-		list.add(prefix+".retries", "long_running では使えません(job だけの項目です)")
+		list.add(fieldPath(prefix, "retries"), "long_running では使えません(job だけの項目です)")
 	}
 	if input.TimeoutSeconds != nil {
-		list.add(prefix+".timeout_seconds", "long_running では使えません(job だけの項目です)")
+		list.add(fieldPath(prefix, "timeout_seconds"), "long_running では使えません(job だけの項目です)")
 	}
 }
 
@@ -185,7 +210,7 @@ func (spec Spec) contentBytes() int {
 
 // Publish は、版とイメージの digest を決めた Spec を返す。受け取っただけの Spec は、この後で DB に保存できる形になる。
 // 時刻は DB の精度(マイクロ秒)にそろえる。
-func (spec Spec) Publish(version int, digest string, now time.Time) Spec {
+func (spec Spec) Publish(version int, digest ImageDigest, now time.Time) Spec {
 	spec.version = version
 	spec.digest = digest
 	spec.createdAt = now.UTC().Truncate(time.Microsecond)
@@ -196,10 +221,10 @@ func (spec Spec) Publish(version int, digest string, now time.Time) Spec {
 func (spec Spec) Version() int { return spec.version }
 
 // Image は、送られたままのイメージ(タグのこともある)を返す。
-func (spec Spec) Image() string { return spec.image }
+func (spec Spec) Image() ImageRef { return spec.image }
 
 // ImageDigest は、digest に固定したイメージを返す。
-func (spec Spec) ImageDigest() string { return spec.digest }
+func (spec Spec) ImageDigest() ImageDigest { return spec.digest }
 
 // Command は command を返す。省かれていれば nil。
 func (spec Spec) Command() []string { return spec.command }

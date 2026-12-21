@@ -106,6 +106,8 @@
 - 2026-12-22: 段階 1(Tenant)の仕様書(dev-docs/specs/01-tenant.md)を PR #7 で承認。既定の上限は小さめで、INGRESS_NAMESPACE は必須。
 - 2026-12-22: 段階 1 を runner/tenant で実装した。Kubernetes の manifest は、層の規則(model は k8s.io を使えない)に合わせて、reconciler の model ではなく cluster で組み立てる。Tenant の namespace の中の NetworkPolicy と ResourceQuota の名前は固定(launchs-tenant)。reconciler は namespace にラベル(managed-by、tenant-id、Pod Security の baseline)を付け、実行基盤の印の無い namespace は消さない。watcher は3つがそろって初めて ready にする。行を読むだけの構造体は TableName を持たせず、Table で指す(列を書く確認に引っかからないため)。
 - 2026-12-22: 段階 2a(Workload の runner と DB)を runner/workload で実装した。API は DB に書くだけで、反映は 2b。暗号化は shared/secret(AES-GCM、鍵は環境変数 SECRET_ENCRYPTION_KEY、鍵の ID は鍵の SHA-256 の先頭 8 バイト)。秘密の値は型(Value)で包み、文字列、JSON、ログに値が出ない。イメージは go-containerregistry で digest に固定し、トランザクションの外で問い合わせる(401、403、404 は image_not_found、429、5xx、時間切れは registry_unavailable)。まだ使えない項目は受け取った上で 400 にする。model は受け取った入力(SpecInput)を検証してから Spec にし、版と digest は Publish で決める。Workload の数は削除中も数え、Tenant を FOR UPDATE でロックして数える。
+- 2026-12-22: 段階 2a のレビューの指摘を直した。秘密の値の型は中身をポインターで持ち(非公開のフィールドに入れても fmt が値を出さない)、暗号文は置き場所(Workload の ID、版、種類、名前)に結び付ける。value と content は必須。generation と observed_generation で、変えた直後の古い running を返さない。レジストリは接続の直前に実際の IP を確かめ(SSRF)、REGISTRY_ALLOWED_CIDRS で許す範囲を足せる。レジストリの応答の本文はエラーの文に入れない。Spec の一覧の limit は 1 から 20(既定 10)。
+- 2026-12-22(決めたこと): 公開のアドレスかの判断は netip の IsGlobalUnicast だけに頼らず、範囲の一覧(CGNAT、198.18/15、240/4、NAT64、6to4 など)も見る。6to4(2002::/16)は、公開のアドレスを指していても全体を断る(今は使われず、内部を指す抜け道になるため)。
 
 ## まだ無いもの
 

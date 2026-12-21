@@ -65,20 +65,26 @@ func (cipher *Cipher) KeyID() string {
 	return cipher.keyID
 }
 
-// Seal は値を暗号化する。nonce は毎回乱数で作るので、同じ値でも暗号文は毎回違う(同じ値かが暗号文から分からないようにするため)。
-func (cipher *Cipher) Seal(value Value) (Sealed, error) {
+// Seal は値を、置き場所に結び付けて暗号化する。nonce は毎回乱数で作るので、同じ値でも暗号文は毎回違う(同じ値かが暗号文から分からないようにするため)。
+func (cipher *Cipher) Seal(value Value, slot Slot) (Sealed, error) {
 	nonce := make([]byte, cipher.aead.NonceSize())
 	if _, err := io.ReadFull(cipher.random, nonce); err != nil {
 		return Sealed{}, fmt.Errorf("nonce の作成: %w", err)
 	}
 	// nonce を先頭に付けると、復号のときに別に持たなくてよい
-	sealed := cipher.aead.Seal(nonce, nonce, []byte(value.Reveal()), []byte(cipher.keyID))
+	sealed := cipher.aead.Seal(nonce, nonce, []byte(value.Reveal()), cipher.additionalData(slot))
 	return Sealed{Ciphertext: base64.StdEncoding.EncodeToString(sealed), KeyID: cipher.keyID}, nil
 }
 
-// Open は暗号文を復号する。鍵の ID が違えば ErrUnknownKey、壊れていれば ErrDecrypt。
+// additionalData は、暗号文の認証の対象に入れる値(鍵の ID と置き場所)を返す。
+// 置き場所が違えば認証に失敗するので、暗号文を別の場所に写しても復号できない。
+func (cipher *Cipher) additionalData(slot Slot) []byte {
+	return append([]byte(cipher.keyID), slot.encode()...)
+}
+
+// Open は暗号文を、置き場所を確かめて復号する。鍵の ID が違えば ErrUnknownKey、壊れているか置き場所が違えば ErrDecrypt。
 // どちらのエラーにも、値も鍵も入れない。
-func (cipher *Cipher) Open(sealed Sealed) (Value, error) {
+func (cipher *Cipher) Open(sealed Sealed, slot Slot) (Value, error) {
 	if sealed.KeyID != cipher.keyID {
 		return Value{}, ErrUnknownKey
 	}
@@ -87,7 +93,7 @@ func (cipher *Cipher) Open(sealed Sealed) (Value, error) {
 		return Value{}, ErrDecrypt
 	}
 	nonce, body := raw[:cipher.aead.NonceSize()], raw[cipher.aead.NonceSize():]
-	plain, err := cipher.aead.Open(nil, nonce, body, []byte(cipher.keyID))
+	plain, err := cipher.aead.Open(nil, nonce, body, cipher.additionalData(slot))
 	if err != nil {
 		return Value{}, ErrDecrypt
 	}

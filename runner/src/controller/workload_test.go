@@ -6,12 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
+	"github.com/launchs-org/shared/secret"
 )
 
 // validWorkloadID は、パスに入れる、UUID の形の Workload の ID。
@@ -99,6 +101,15 @@ func newFakeWorkload(test *testing.T) model.Workload {
 	return model.NewWorkload(validWorkloadID, validTenantID, request, time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
 }
 
+// intPtr は、整数の指す先を作る。
+func intPtr(value int) *int { return &value }
+
+// plain は、テストに使う、秘密の型の値の指す先を作る。
+func plain(text string) *secret.Value {
+	value := secret.NewValue(text)
+	return &value
+}
+
 // secretText は、応答に出てはいけない秘密の値。
 const secretText = "s3cr3t-value-must-not-leak"
 
@@ -107,14 +118,14 @@ func newSecretSpec(test *testing.T) model.Spec {
 	test.Helper()
 	spec, err := model.NewSpec("spec", model.SpecInput{
 		Image: "nginx:1",
-		Env:   []model.EnvInput{{Name: "PLAIN", Value: "visible"}, {Name: "TOKEN", Value: secretText, Secret: true}},
-		Files: []model.FileInput{{Path: "/etc/a", Content: "visible-file"}, {Path: "/etc/b", Content: secretText, Secret: true}},
+		Env:   []model.EnvInput{{Name: "PLAIN", Value: plain("visible")}, {Name: "TOKEN", Value: plain(secretText), Secret: true}},
+		Files: []model.FileInput{{Path: "/etc/a", Content: plain("visible-file")}, {Path: "/etc/b", Content: plain(secretText), Secret: true}},
 		Ports: []model.PortInput{{Name: "web", Port: 80, Protocol: "http"}},
 	}, model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600})
 	if err != nil {
 		test.Fatal(err)
 	}
-	return spec.Publish(1, "docker.io/library/nginx@sha256:abc", time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
+	return spec.Publish(1, model.ImageDigest("docker.io/library/nginx@sha256:abc"), time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
 }
 
 // testRequest は、テストが送る1回の API の呼び出し(メソッド、パス、本文)。
@@ -141,8 +152,9 @@ func callWorkloadAPI(test *testing.T, fake *fakeWorkloadService, instances *fake
 func TestWorkloadController_Create(test *testing.T) {
 	fake := &fakeWorkloadService{workload: newFakeWorkload(test)}
 	body := `{"name":"api","type":"long_running","count":2,"spec":{"image":"nginx:1.27","env":[{"name":"A","value":"b","secret":true}],
-		"files":[{"path":"/etc/x","content":"c"}],"ports":[{"name":"web","port":80,"protocol":"http"}],
-		"resources":{"cpu_millis":500},"stop_grace_seconds":10,"deploy_timeout_seconds":60,
+		"files":[{"path":"/etc/x","content":"c"},{"path":"/etc/y","content":"d","secret":true}],"ports":[{"name":"web","port":80,"protocol":"http"}],
+		"command":["run"],"args":["--x","y"],
+		"resources":{"cpu_millis":500,"memory_mib":512,"ephemeral_storage_mib":2048},"stop_grace_seconds":10,"deploy_timeout_seconds":60,
 		"health_check":null,"mounts":[],"api_permissions":[]}}`
 	recorder := callWorkloadAPI(test, fake, &fakeInstanceService{}, testRequest{http.MethodPost, "/api/v1/tenants/" + validTenantID + "/workloads", body})
 	if recorder.Code != http.StatusAccepted {
@@ -170,14 +182,18 @@ func TestWorkloadController_Create(test *testing.T) {
 // checkCreateInput は、要求の本文が、service に渡る入力になっていることを確かめる。
 func checkCreateInput(test *testing.T, input model.WorkloadInput) {
 	test.Helper()
-	if input.Name != "api" || input.Type != "long_running" || *input.Count != 2 || input.Spec.Image != "nginx:1.27" {
-		test.Errorf("入力が service に渡るはずが %+v でした", input)
-	}
-	if !input.Spec.Env[0].Secret || input.Spec.Ports[0].Port != 80 || *input.Spec.Resources.CPUMillis != 500 || *input.Spec.StopGraceSeconds != 10 || *input.Spec.DeployTimeoutSeconds != 60 {
-		test.Errorf("Spec の項目が渡るはずが %+v でした", input.Spec)
-	}
-	if input.Spec.HealthCheckGiven || input.Spec.MountsGiven || input.Spec.APIPermissionsGiven {
-		test.Errorf("null と空の配列は、送られていない扱いのはずが %+v でした", input.Spec)
+	cpu, memory, disk, grace, timeout := 500, 512, 2048, 10, 60
+	want := model.WorkloadInput{Name: "api", Type: "long_running", Count: intPtr(2), Spec: model.SpecInput{
+		Image:   "nginx:1.27",
+		Env:     []model.EnvInput{{Name: "A", Value: plain("b"), Secret: true}},
+		Files:   []model.FileInput{{Path: "/etc/x", Content: plain("c")}, {Path: "/etc/y", Content: plain("d"), Secret: true}},
+		Ports:   []model.PortInput{{Name: "web", Port: 80, Protocol: "http"}},
+		Command: []string{"run"}, Args: []string{"--x", "y"},
+		Resources:        model.ResourcesInput{CPUMillis: &cpu, MemoryMiB: &memory, EphemeralStorageMiB: &disk},
+		StopGraceSeconds: &grace, DeployTimeoutSeconds: &timeout,
+	}}
+	if !reflect.DeepEqual(input, want) {
+		test.Errorf("入力がすべて service に渡るはずが、\n得た値 %+v\n期待   %+v でした", input, want)
 	}
 }
 

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -18,6 +19,7 @@ type InstanceReader interface {
 type InstanceService struct {
 	workloads WorkloadFinder
 	instances InstanceReader
+	timeout   time.Duration // Kubernetes への問い合わせの待ち時間の上限
 }
 
 // WorkloadFinder は、Instance を読む前に Workload があるかを確かめる操作(WorkloadStore の一部)。
@@ -27,8 +29,9 @@ type WorkloadFinder interface {
 }
 
 // NewInstanceService は InstanceService を作る。
-func NewInstanceService(workloads WorkloadFinder, instances InstanceReader) *InstanceService {
-	return &InstanceService{workloads: workloads, instances: instances}
+// timeout は Kubernetes への問い合わせを待つ上限。応答しない API サーバーに、要求が詰まらないようにするため。
+func NewInstanceService(workloads WorkloadFinder, instances InstanceReader, timeout time.Duration) *InstanceService {
+	return &InstanceService{workloads: workloads, instances: instances, timeout: timeout}
 }
 
 // List は、Workload の Instance を返す。Workload が無ければ model.ErrWorkloadNotFound。
@@ -38,7 +41,9 @@ func (svc *InstanceService) List(ctx context.Context, id sharedmodel.WorkloadID)
 	if err != nil {
 		return nil, fmt.Errorf("Workload の取得: %w", err)
 	}
-	instances, err := svc.instances.List(ctx, workload.TenantID(), workload.ID())
+	queryCtx, cancel := context.WithTimeout(ctx, svc.timeout)
+	defer cancel()
+	instances, err := svc.instances.List(queryCtx, workload.TenantID(), workload.ID())
 	if err != nil {
 		return nil, fmt.Errorf("Instance の一覧の取得: %w", err)
 	}

@@ -29,6 +29,3 @@ const (
 	// WorkloadStatusStopped は、count が 0 で、Pod が残っていない。
 	WorkloadStatusStopped = "stopped"
 )
-
-// DefaultStopGraceSeconds は、止めるときに待つ秒数の既定値(Spec の stop_grace_seconds を省いたとき)。
-const DefaultStopGraceSeconds = 30

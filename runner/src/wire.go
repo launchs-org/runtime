@@ -26,6 +26,9 @@ import (
 // verifyTimeout は、起動時の、クラスタの ID の取得と DB との照合に待つ上限。
 const verifyTimeout = 10 * time.Second
 
+// instanceTimeout は、Instance の一覧で Kubernetes への問い合わせを待つ上限。
+const instanceTimeout = 5 * time.Second
+
 // registryTimeout は、レジストリへの1回の問い合わせに待つ上限。
 // Workload の作成の要求を待たせたままにしないよう、短くする(dev-docs/specs/02-workload.md)。
 const registryTimeout = 10 * time.Second
@@ -134,10 +137,10 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	tenantService := service.NewTenantService(tenantRepository, model.NewTenantID, input.now, cfg.DefaultQuota)
 	workloadRepository := repository.NewWorkloadRepository(db)
 	workloadService := service.NewWorkloadService(service.WorkloadDependencies{
-		Store: workloadRepository, Tenants: tenantRepository, Images: registry.NewClient(registryTimeout), Sealer: input.cipher,
+		Store: workloadRepository, Tenants: tenantRepository, Images: registry.NewClient(registryTimeout, registry.NewGuard(cfg.RegistryAllowedCIDRs)), Sealer: input.cipher,
 		NewID: model.NewWorkloadID, Now: input.now, Limits: cfg.Limits,
 	})
-	instanceService := service.NewInstanceService(workloadRepository, cluster.NewInstanceCluster(clusterClient))
+	instanceService := service.NewInstanceService(workloadRepository, cluster.NewInstanceCluster(clusterClient), instanceTimeout)
 	router := controller.NewRouter(
 		controller.NewHealthController(databaseHealth, clusterClient),
 		service.NewAuthService(input.paasKey),

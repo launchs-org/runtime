@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"github.com/launchs-org/runner/model"
@@ -21,6 +22,26 @@ import (
 // testLimits は、既定の上限。
 func testLimits() model.Limits {
 	return model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600}
+}
+
+// plain は、テストに使う、秘密の型の値の指す先を作る。
+func plain(text string) *secret.Value {
+	value := secret.NewValue(text)
+	return &value
+}
+
+// countRows は、条件に合う行の数を返す。数えるのに失敗したら、テストを止める(失敗を捨てて 0 と読み違えないため)。
+func countRows(test *testing.T, db *gorm.DB, table, where string, args ...any) int64 {
+	test.Helper()
+	var count int64
+	query := db.Table(table)
+	if where != "" {
+		query = query.Where(where, args...)
+	}
+	if err := query.Count(&count).Error; err != nil {
+		test.Fatalf("%s の行の数を数えられません: %v", table, err)
+	}
+	return count
 }
 
 // newTestCipher は、テストに使う暗号化の道具を作る。
@@ -68,8 +89,8 @@ func (fixture *workloadFixture) build(test *testing.T, tenantID sharedmodel.Tena
 	request, err := model.NewWorkloadRequest(model.WorkloadInput{Name: name, Type: "long_running", Count: &count, Spec: model.SpecInput{
 		Image:   "nginx:1.27",
 		Command: []string{"nginx"},
-		Env:     []model.EnvInput{{Name: "PLAIN", Value: "visible"}, {Name: "TOKEN", Value: "plain-s3cr3t", Secret: true}},
-		Files:   []model.FileInput{{Path: "/etc/key", Content: "file-s3cr3t", Secret: true}},
+		Env:     []model.EnvInput{{Name: "PLAIN", Value: plain("visible")}, {Name: "TOKEN", Value: plain("plain-s3cr3t"), Secret: true}},
+		Files:   []model.FileInput{{Path: "/etc/key", Content: plain("file-s3cr3t"), Secret: true}},
 		Ports:   []model.PortInput{{Name: "web", Port: 80, Protocol: "http"}},
 	}}, testLimits())
 	if err != nil {
@@ -79,7 +100,7 @@ func (fixture *workloadFixture) build(test *testing.T, tenantID sharedmodel.Tena
 	if err != nil {
 		test.Fatal(err)
 	}
-	spec, err := request.Spec().Publish(1, "docker.io/library/nginx@sha256:aaa", createdAt).Record(id, fixture.cipher.Seal)
+	spec, err := request.Spec().Publish(1, model.ImageDigest("docker.io/library/nginx@sha256:aaa"), createdAt).Record(id, fixture.cipher.Seal)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -136,7 +157,7 @@ func TestWorkloadRepository_Create(test *testing.T) {
 		test.Errorf("秘密の値は暗号文、秘密でない値は平文で入るはずが %s でした", stored)
 	}
 	var watcherColumns int
-	if err := fixture.db.Raw("SELECT count(*) FROM workloads WHERE status IS NOT NULL OR observed_spec_version IS NOT NULL OR ready_count IS NOT NULL OR unready_since IS NOT NULL OR exit_code IS NOT NULL OR finished_at IS NOT NULL").Scan(&watcherColumns).Error; err != nil || watcherColumns != 0 {
+	if err := fixture.db.Raw("SELECT count(*) FROM workloads WHERE status IS NOT NULL OR observed_spec_version IS NOT NULL OR observed_generation IS NOT NULL OR ready_count IS NOT NULL OR unready_since IS NOT NULL OR exit_code IS NOT NULL OR finished_at IS NOT NULL").Scan(&watcherColumns).Error; err != nil || watcherColumns != 0 {
 		test.Errorf("watcher の列は NULL のままのはずが %d 行、%v でした", watcherColumns, err)
 	}
 }
@@ -164,9 +185,7 @@ func TestWorkloadRepository_NameUnique(test *testing.T) {
 	fixture.create(test, other.ID(), "api")
 
 	// 失敗した作成は、Workload も Spec も残さない
-	var count int64
-	fixture.db.Table("specs").Where("workload_id = ?", duplicate.ID().String()).Count(&count)
-	if count != 0 {
+	if count := countRows(test, fixture.db, "specs", "workload_id = ?", duplicate.ID().String()); count != 0 {
 		test.Error("失敗した作成が Spec を残しています")
 	}
 }
@@ -222,9 +241,7 @@ func TestWorkloadRepository_QuotaConcurrent(test *testing.T) {
 	if succeeded != 2 || exceeded != attempts-2 {
 		test.Errorf("2 つだけ成功するはずが 成功 %d、超過 %d でした", succeeded, exceeded)
 	}
-	var stored int64
-	fixture.db.Table("workloads").Where("tenant_id = ?", tenant.ID().String()).Count(&stored)
-	if stored != 2 {
+	if stored := countRows(test, fixture.db, "workloads", "tenant_id = ?", tenant.ID().String()); stored != 2 {
 		test.Errorf("保存された Workload は 2 つのはずが %d でした", stored)
 	}
 }
@@ -264,12 +281,11 @@ func TestWorkloadRepository_SpecVersionForeignKey(test *testing.T) {
 		}
 		return nil
 	})
-	if err == nil {
-		test.Error("存在しない版を指す Workload が、コミットで断られるはずです")
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23503" || pgErr.ConstraintName != "workloads_spec_version_fkey" {
+		test.Errorf("外部キー workloads_spec_version_fkey(23503)で、コミットのときに断られるはずが %v でした", err)
 	}
-	var stored int64
-	fixture.db.Table("workloads").Where("id = ?", row.ID).Count(&stored)
-	if stored != 0 {
+	if stored := countRows(test, fixture.db, "workloads", "id = ?", row.ID); stored != 0 {
 		test.Error("断られた Workload が残っています")
 	}
 }
@@ -284,9 +300,7 @@ func TestWorkloadRepository_TenantCascade(test *testing.T) {
 		test.Fatal(err)
 	}
 	for _, table := range []string{"workloads", "specs"} {
-		var count int64
-		fixture.db.Table(table).Count(&count)
-		if count != 0 {
+		if count := countRows(test, fixture.db, table, ""); count != 0 {
 			test.Errorf("%s の行が %d 残っています", table, count)
 		}
 	}
@@ -298,7 +312,7 @@ func TestWorkloadRepository_UpdateKeepsWatcherColumns(test *testing.T) {
 	tenant := fixture.createTenant(test, 10)
 	workload := fixture.create(test, tenant.ID(), "api")
 	// watcher が状態を書いたことにする
-	if err := fixture.db.Exec(`UPDATE workloads SET status = 'running', reasons = '[{"code":"x","message":"y"}]', observed_spec_version = 1,
+	if err := fixture.db.Exec(`UPDATE workloads SET status = 'running', reasons = '[{"code":"x","message":"y"}]', observed_spec_version = 1, observed_generation = 1,
 		ready_count = 2, exit_code = 3, finished_at = now() WHERE id = ?`, workload.ID().String()).Error; err != nil {
 		test.Fatal(err)
 	}
@@ -312,8 +326,10 @@ func TestWorkloadRepository_UpdateKeepsWatcherColumns(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if got.Status() != model.WorkloadRunning || got.ReadyCount() != 2 || got.ObservedSpecVersion() == nil || *got.ObservedSpecVersion() != 1 ||
-		len(got.Reasons()) != 1 || got.Reasons()[0].Code != "x" || got.ExitCode() == nil || got.FinishedAt() == nil {
+	// 台数を変えたので、watcher がまだ見ていない(generation が進んだ)。watcher の列そのものは残る
+	if got.Status() != model.WorkloadProgressing || got.Record().Status == nil || *got.Record().Status != "running" || got.Record().Generation != 2 ||
+		got.Record().ObservedGeneration == nil || *got.Record().ObservedGeneration != 1 || got.ReadyCount() != 2 || got.ObservedSpecVersion() == nil || *got.ObservedSpecVersion() != 1 ||
+		len(got.Record().Reasons) != 1 || got.Record().Reasons[0].Code != "x" || got.ExitCode() == nil || got.FinishedAt() == nil {
 		test.Errorf("watcher の列が残るはずが %+v でした", got.Record())
 	}
 	if !got.Record().UpdatedAt.After(workload.Record().UpdatedAt) {
@@ -365,13 +381,20 @@ func TestWorkloadRepository_List(test *testing.T) {
 	fixture.create(test, other.ID(), "other")
 	base := time.Now().Add(-time.Hour)
 	var created []sharedmodel.WorkloadID
-	// 5 件のうち、3 件は作った時刻が同じ(id で順番が決まる)
-	for index, at := range []time.Time{base, base.Add(time.Second), base.Add(time.Second), base.Add(time.Second), base.Add(2 * time.Second)} {
+	// 5 件のうち、3 件は作った時刻が同じ(id で順番が決まる)。ID は作った順に大きくなるので、
+	// 時刻を逆の順にして、「時刻の順」と「ID の順」がずれる行を混ぜる(どちらか一方だけで並べると、順番が崩れる)
+	times := []time.Time{base.Add(2 * time.Second), base.Add(time.Second), base.Add(time.Second), base.Add(time.Second), base}
+	ids := make([]sharedmodel.WorkloadID, len(times))
+	for index, at := range times {
 		workload, spec := fixture.build(test, tenant.ID(), fmt.Sprintf("api-%d", index), at)
 		if err := fixture.repo.Create(test.Context(), workload, spec); err != nil {
 			test.Fatal(err)
 		}
-		created = append(created, workload.ID())
+		ids[index] = workload.ID()
+	}
+	// 期待する順番: 時刻が古い順、同じなら ID の順
+	for _, index := range []int{4, 1, 2, 3, 0} {
+		created = append(created, ids[index])
 	}
 	var read []sharedmodel.WorkloadID
 	var after *model.WorkloadCursor
@@ -459,28 +482,5 @@ func TestWorkloadRepository_Specs(test *testing.T) {
 	spec, err := fixture.repo.GetSpec(test.Context(), workload.ID(), 1)
 	if err != nil || len(spec.Command()) != 1 || spec.Command()[0] != "nginx" || spec.Args() != nil {
 		test.Errorf("command は戻り、省いた args は nil のはずが %v、%v でした", spec.Command(), err)
-	}
-}
-
-// TestWorkloadRepository_NoWatcherWrites は、runner が発行する SQL が、watcher の列を書かないことを確かめる(DryRun で SQL だけを作る)。
-func TestWorkloadRepository_NoWatcherWrites(test *testing.T) {
-	fixture := newWorkloadFixture(test)
-	tenant := fixture.createTenant(test, 10)
-	workload, _ := fixture.build(test, tenant.ID(), "api", time.Now())
-	row := newWorkloadRow(workload)
-	watcherColumns := []string{"status", "reasons", "observed_spec_version", "ready_count", "unready_since", "exit_code", "finished_at"}
-
-	dry := fixture.db.Session(&gorm.Session{DryRun: true})
-	statements := []*gorm.DB{
-		dry.Create(&row),
-		dry.Model(&workloadRow{}).Where("id = ?", row.ID).Select([]string{"count", "delete_requested_at", "updated_at"}).Updates(&row),
-	}
-	for _, statement := range statements {
-		sql := statement.Statement.SQL.String()
-		for _, column := range watcherColumns {
-			if strings.Contains(sql, column) {
-				test.Errorf("runner の SQL が watcher の列 %s を含んでいます: %s", column, sql)
-			}
-		}
 	}
 }

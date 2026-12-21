@@ -1,7 +1,10 @@
 package model
 
 import (
+	"encoding/base64"
 	"errors"
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +40,7 @@ func TestWorkloadRequest_New(test *testing.T) {
 		{"count が負なら断る", WorkloadInput{Name: "api", Type: "long_running", Count: intPtr(-1), Spec: validSpecInput()}, "count"},
 		{"count が上限 + 1 なら断る", WorkloadInput{Name: "api", Type: "long_running", Count: intPtr(101), Spec: validSpecInput()}, "count"},
 		{"type が job ならまだ使えない", WorkloadInput{Name: "api", Type: "job", Spec: validSpecInput()}, "type"},
+		{"retries は long_running では断る", WorkloadInput{Name: "api", Type: "long_running", Count: intPtr(1), Spec: SpecInput{Image: "nginx:1", Retries: intPtr(1)}}, "spec.retries"},
 		{"type が知らない値なら断る", WorkloadInput{Name: "api", Type: "cron", Count: intPtr(1), Spec: validSpecInput()}, "type"},
 		{"type が空なら断る", WorkloadInput{Name: "api", Count: intPtr(1), Spec: validSpecInput()}, "type"},
 		{"name が不正なら断る", WorkloadInput{Name: "Api", Type: "long_running", Count: intPtr(1), Spec: validSpecInput()}, "name"},
@@ -54,7 +58,14 @@ func TestWorkloadRequest_New(test *testing.T) {
 		})
 	}
 
-	_, err := NewWorkloadRequest(WorkloadInput{Name: "BAD", Type: "x"}, testLimits())
+	// job の Workload に retries を付けても、long_running の項目だという指摘は出さない(type の指摘だけで十分)
+	jobInput := SpecInput{Image: "nginx:1", Retries: intPtr(1), TimeoutSeconds: intPtr(10)}
+	_, err := NewWorkloadRequest(WorkloadInput{Name: "api", Type: "job", Spec: jobInput}, testLimits())
+	if fields := problemFields(err); !hasField(fields, "type") || hasField(fields, "spec.retries") || hasField(fields, "spec.timeout_seconds") {
+		test.Errorf("job なら type だけが断られるはずが %v でした", fields)
+	}
+
+	_, err = NewWorkloadRequest(WorkloadInput{Name: "BAD", Type: "x"}, testLimits())
 	fields := problemFields(err)
 	for _, want := range []string{"name", "type", "spec.image"} {
 		if !hasField(fields, want) {
@@ -91,6 +102,7 @@ func TestWorkload_Status(test *testing.T) {
 	deleted := testNow()
 	running, degraded := "running", "degraded"
 	zero, two := 0, 2
+	one, other := int64(1), int64(2)
 	cases := []struct {
 		name   string
 		record WorkloadRecord
@@ -100,9 +112,16 @@ func TestWorkload_Status(test *testing.T) {
 		{"Tenant が削除中なら deleting", WorkloadRecord{TenantDeleting: true, Status: &running, Count: &two}, WorkloadDeleting},
 		{"status が NULL で count が 0 なら stopped", WorkloadRecord{Count: &zero}, WorkloadStopped},
 		{"status が NULL で count が 1 以上なら progressing", WorkloadRecord{Count: &two}, WorkloadProgressing},
-		{"watcher が書いた running をそのまま返す", WorkloadRecord{Status: &running, Count: &two}, WorkloadRunning},
-		{"watcher が書いた degraded をそのまま返す", WorkloadRecord{Status: &degraded, Count: &two}, WorkloadDegraded},
-		{"count が 0 でも watcher の status を優先する", WorkloadRecord{Status: &running, Count: &zero}, WorkloadRunning},
+		{"watcher が書いた running をそのまま返す", WorkloadRecord{Status: &running, Count: &two, Generation: 1, ObservedGeneration: &one}, WorkloadRunning},
+		{"watcher が書いた degraded をそのまま返す", WorkloadRecord{Status: &degraded, Count: &two, Generation: 1, ObservedGeneration: &one}, WorkloadDegraded},
+		{"count が 0 でも watcher の status を優先する", WorkloadRecord{Status: &running, Count: &zero, Generation: 1, ObservedGeneration: &one}, WorkloadRunning},
+		{"変えた後を watcher がまだ見ていなければ、古い running でも progressing", WorkloadRecord{Status: &running, Count: &two, Generation: 2, ObservedGeneration: &one}, WorkloadProgressing},
+		{"変えた後を見ていなければ、古い degraded でも progressing", WorkloadRecord{Status: &degraded, Count: &two, Generation: 2, ObservedGeneration: &one}, WorkloadProgressing},
+		{"変えた後を見ていなければ、count が 0 でも progressing(watcher が見て stopped にするまで)", WorkloadRecord{Status: &running, Count: &zero, Generation: 2, ObservedGeneration: &one}, WorkloadProgressing},
+		{"observed_generation が generation より大きくても、違うので progressing", WorkloadRecord{Status: &running, Count: &two, Generation: 1, ObservedGeneration: &other}, WorkloadProgressing},
+		{"status があるのに observed_generation が NULL なら progressing", WorkloadRecord{Status: &running, Count: &two, Generation: 1}, WorkloadProgressing},
+		{"削除の受け付けは、generation の差より先に deleting", WorkloadRecord{DeleteRequestedAt: &deleted, Status: &running, Count: &two, Generation: 2, ObservedGeneration: &one}, WorkloadDeleting},
+		{"status が NULL なら、generation の差があっても最初の状態(stopped)", WorkloadRecord{Count: &zero, Generation: 3}, WorkloadStopped},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -110,6 +129,21 @@ func TestWorkload_Status(test *testing.T) {
 				test.Errorf("%s のはずが %s でした", testCase.want, got)
 			}
 		})
+	}
+}
+
+// TestWorkload_Reasons は、変えた後を watcher がまだ見ていない間は、古い理由を返さないことを確かめる。
+func TestWorkload_Reasons(test *testing.T) {
+	degraded := "degraded"
+	one := int64(1)
+	reasons := []Reason{{Code: "OOMKilled", Message: "メモリ不足"}}
+	seen := RestoreWorkload(WorkloadRecord{Status: &degraded, Reasons: reasons, Generation: 1, ObservedGeneration: &one})
+	if len(seen.Reasons()) != 1 || seen.Reasons()[0].Code != "OOMKilled" {
+		test.Errorf("見た後は理由を返すはずが %+v でした", seen.Reasons())
+	}
+	stale := RestoreWorkload(WorkloadRecord{Status: &degraded, Reasons: reasons, Generation: 2, ObservedGeneration: &one})
+	if stale.Reasons() == nil || len(stale.Reasons()) != 0 {
+		test.Errorf("変えた後を見ていなければ空の配列(nil ではない)のはずが %#v でした", stale.Reasons())
 	}
 }
 
@@ -126,20 +160,12 @@ func TestWorkload_InternalAddress(test *testing.T) {
 	}
 }
 
-// TestWorkload_New は、作った Workload が、watcher の列を持たず、版 1 から始まることを確かめる。
-func TestWorkload_New(test *testing.T) {
-	request := newTestRequest(test, "api", 2, []PortInput{{Name: "web", Port: 80, Protocol: "http"}})
-	now := time.Date(2026, 12, 22, 9, 0, 0, 123456789, time.UTC)
-	workload := NewWorkload("id-1", "tenant-1", request, now)
+// checkNewWorkloadWatcherColumns は、作った直後の Workload が、watcher の列を持たず、最初の状態であることを確かめる。
+func checkNewWorkloadWatcherColumns(test *testing.T, workload Workload) {
+	test.Helper()
 	record := workload.Record()
-	if record.SpecVersion != 1 || *record.Count != 2 || *record.RestartGeneration != 0 || record.Type != sharedmodel.WorkloadTypeLongRunning {
-		test.Errorf("初期値が違います: %+v", record)
-	}
 	if record.Status != nil || record.ObservedSpecVersion != nil || record.ReadyCount != nil || record.ExitCode != nil || record.FinishedAt != nil {
 		test.Errorf("watcher の列は NULL のはずです: %+v", record)
-	}
-	if record.CreatedAt.Nanosecond() != 123456000 {
-		test.Errorf("時刻は DB の精度(マイクロ秒)にそろうはずが %v でした", record.CreatedAt)
 	}
 	if workload.InternalAddress() == nil || workload.Status() != WorkloadProgressing {
 		test.Error("ポートがあり、最初は progressing のはずです")
@@ -149,34 +175,76 @@ func TestWorkload_New(test *testing.T) {
 	}
 }
 
-// TestWorkload_Scale は、台数の変更と、削除中の拒否を確かめる。
+// TestWorkload_New は、作った Workload が、watcher の列を持たず、版 1 から始まることを確かめる。
+func TestWorkload_New(test *testing.T) {
+	request := newTestRequest(test, "api", 2, []PortInput{{Name: "web", Port: 80, Protocol: "http"}})
+	now := time.Date(2026, 12, 22, 9, 0, 0, 123456789, time.UTC)
+	workload := NewWorkload("id-1", "tenant-1", request, now)
+	record := workload.Record()
+	if record.Generation != 1 || record.ObservedGeneration != nil {
+		test.Errorf("generation は 1 から、observed_generation は NULL のはずが %+v でした", record)
+	}
+	if record.SpecVersion != 1 || *record.Count != 2 || *record.RestartGeneration != 0 || record.Type != sharedmodel.WorkloadTypeLongRunning {
+		test.Errorf("初期値が違います: %+v", record)
+	}
+	checkNewWorkloadWatcherColumns(test, workload)
+	if record.CreatedAt.Nanosecond() != 123456000 {
+		test.Errorf("時刻は DB の精度(マイクロ秒)にそろうはずが %v でした", record.CreatedAt)
+	}
+}
+
+// TestWorkload_Scale は、台数の変更と、削除中の拒否と、generation の増え方を確かめる。
 func TestWorkload_Scale(test *testing.T) {
 	deleted := testNow()
 	two := 2
 	cases := []struct {
-		name   string
-		record WorkloadRecord
-		want   error
+		name           string
+		record         WorkloadRecord
+		count          int
+		want           error
+		wantCount      int
+		wantGeneration int64
+		wantUpdatedAt  time.Time
 	}{
-		{"通常は変えられる", WorkloadRecord{Count: &two}, nil},
-		{"削除中の Workload は ErrWorkloadDeleting", WorkloadRecord{Count: &two, DeleteRequestedAt: &deleted}, ErrWorkloadDeleting},
-		{"削除中の Tenant の中は ErrTenantDeleting", WorkloadRecord{Count: &two, TenantDeleting: true}, ErrTenantDeleting},
+		{"台数が変われば generation が 1 増え、updated_at が変わる", WorkloadRecord{Count: &two, Generation: 4, UpdatedAt: testNow()}, 5, nil, 5, 5, testNow().Add(time.Hour)},
+		{"0 に変えても 1 増える", WorkloadRecord{Count: &two, Generation: 1, UpdatedAt: testNow()}, 0, nil, 0, 2, testNow().Add(time.Hour)},
+		{"同じ台数なら generation も updated_at も変えない", WorkloadRecord{Count: &two, Generation: 4, UpdatedAt: testNow()}, 2, nil, 2, 4, testNow()},
+		{"削除中の Workload は ErrWorkloadDeleting", WorkloadRecord{Count: &two, Generation: 4, DeleteRequestedAt: &deleted, UpdatedAt: testNow()}, 5, ErrWorkloadDeleting, 2, 4, testNow()},
+		{"削除中の Tenant の中は ErrTenantDeleting", WorkloadRecord{Count: &two, Generation: 4, TenantDeleting: true, UpdatedAt: testNow()}, 5, ErrTenantDeleting, 2, 4, testNow()},
+		{"削除中なら、同じ台数でも断る", WorkloadRecord{Count: &two, Generation: 4, DeleteRequestedAt: &deleted, UpdatedAt: testNow()}, 2, ErrWorkloadDeleting, 2, 4, testNow()},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			workload := RestoreWorkload(testCase.record)
-			err := workload.Scale(Count(5), testNow().Add(time.Hour))
+			err := workload.Scale(Count(testCase.count), testNow().Add(time.Hour))
 			if !errors.Is(err, testCase.want) {
 				test.Fatalf("%v のはずが %v でした", testCase.want, err)
 			}
-			wantCount := 5
-			if testCase.want != nil {
-				wantCount = 2
-			}
-			if *workload.Count() != wantCount {
-				test.Errorf("台数が %d のはずが %d でした", wantCount, *workload.Count())
+			record := workload.Record()
+			if *record.Count != testCase.wantCount || record.Generation != testCase.wantGeneration || !record.UpdatedAt.Equal(testCase.wantUpdatedAt) {
+				test.Errorf("台数 %d、generation %d、updated_at %v のはずが %d、%d、%v でした",
+					testCase.wantCount, testCase.wantGeneration, testCase.wantUpdatedAt, *record.Count, record.Generation, record.UpdatedAt)
 			}
 		})
+	}
+}
+
+// TestWorkload_ScaleThenStatus は、台数を変えた直後に、古い running が返らないことを確かめる(変更から状態までの一続き)。
+func TestWorkload_ScaleThenStatus(test *testing.T) {
+	running := "running"
+	one, two := int64(1), 2
+	workload := RestoreWorkload(WorkloadRecord{Status: &running, Count: &two, Generation: 1, ObservedGeneration: &one})
+	if workload.Status() != WorkloadRunning {
+		test.Fatalf("変える前は running のはずが %s でした", workload.Status())
+	}
+	if err := workload.Scale(Count(3), testNow()); err != nil {
+		test.Fatal(err)
+	}
+	if workload.Status() != WorkloadProgressing {
+		test.Errorf("変えた直後は progressing のはずが %s でした", workload.Status())
+	}
+	if err := workload.Scale(Count(3), testNow()); err != nil || workload.Record().Generation != 2 {
+		test.Errorf("同じ台数の2回目は何も変えないはずが %v、generation %d でした", err, workload.Record().Generation)
 	}
 }
 
@@ -201,6 +269,27 @@ func TestWorkloadCursor_Encode(test *testing.T) {
 	if err != nil || decoded != cursor {
 		test.Errorf("往復で戻るはずが %+v、%v でした", decoded, err)
 	}
+	futureMicros := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro()
+	lastMicros := time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC).UnixMicro()
+	id := "0190a1b2-0000-7000-8000-000000000003"
+	rangeCases := []struct {
+		name   string
+		micros int64
+		valid  bool
+	}{
+		{"0 は通る", 0, true},
+		{"西暦 9999 年の終わりは通る", lastMicros, true},
+		{"負の時刻は断る", -1, false},
+		{"西暦 10000 年は断る", futureMicros, false},
+		{"int64 の最大は断る", math.MaxInt64, false},
+		{"int64 の最小は断る", math.MinInt64, false},
+	}
+	for _, testCase := range rangeCases {
+		raw := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf("%d,%s", testCase.micros, id)))
+		if _, err := DecodeWorkloadCursor(raw); (err == nil) != testCase.valid {
+			test.Errorf("%s: 通るかが %v のはずが %v でした", testCase.name, testCase.valid, err)
+		}
+	}
 	for _, broken := range []string{"", "***", "bm90LWEtY3Vyc29y", "MSxub3QtdXVpZA"} {
 		if _, err := DecodeWorkloadCursor(broken); !errors.Is(err, ErrInvalidCursor) {
 			test.Errorf("%q は ErrInvalidCursor のはずが %v でした", broken, err)
@@ -209,6 +298,13 @@ func TestWorkloadCursor_Encode(test *testing.T) {
 	specCursor, err := DecodeSpecCursor(SpecCursor{Version: 7}.Encode())
 	if err != nil || specCursor.Version != 7 {
 		test.Errorf("版の cursor が戻りません: %+v、%v", specCursor, err)
+	}
+	for _, version := range []string{"2147483647", "2147483648", "99999999999999999999", "-5"} {
+		raw := base64.RawURLEncoding.EncodeToString([]byte("v" + version))
+		_, err := DecodeSpecCursor(raw)
+		if wantValid := version == "2147483647"; (err == nil) != wantValid {
+			test.Errorf("版 %s の cursor が通るかが %v のはずが %v でした", version, wantValid, err)
+		}
 	}
 	for _, broken := range []string{"", "***", "eDE", "djA", "dmFi"} {
 		if _, err := DecodeSpecCursor(broken); !errors.Is(err, ErrInvalidCursor) {

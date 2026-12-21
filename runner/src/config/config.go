@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 
 	runnermodel "github.com/launchs-org/runner/model"
 	"github.com/launchs-org/shared/model"
@@ -24,6 +26,10 @@ type Config struct {
 
 	SecretEncryptionKey string             // 秘密の値を暗号化する鍵(base64 で 32 バイト)。runner と reconciler で同じ値にする
 	Limits              runnermodel.Limits // PaaS が指定できる値の上限(MAX_*)
+
+	// RegistryAllowedCIDRs は、レジストリへの接続を、公開のアドレスでなくても許す範囲(REGISTRY_ALLOWED_CIDRS)。
+	// 既定は空で、内部のアドレスには接続しない。
+	RegistryAllowedCIDRs []netip.Prefix
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無ければエラーを返す。
@@ -59,7 +65,29 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.DefaultQuota = quota
+	allowed, err := ParseCIDRs("REGISTRY_ALLOWED_CIDRS", os.Getenv("REGISTRY_ALLOWED_CIDRS"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.RegistryAllowedCIDRs = allowed
 	return cfg, nil
+}
+
+// ParseCIDRs は、カンマ区切りの CIDR の一覧を読む。空なら何も無い。
+// 読めない項目(空の項目も含む)があれば、設定の間違いに気づけるよう、起動を止めるエラーにする。
+func ParseCIDRs(key, raw string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var prefixes []netip.Prefix
+	for _, item := range strings.Split(raw, ",") {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(item))
+		if err != nil {
+			return nil, fmt.Errorf("%s は、カンマ区切りの CIDR にしてください(例: 10.0.0.0/8): %q", key, item)
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	return prefixes, nil
 }
 
 // loadDefaultQuota は、Tenant の上限の既定値を環境変数から読む。

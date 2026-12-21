@@ -168,7 +168,7 @@ func (repo *WorkloadRepository) Update(ctx context.Context, id sharedmodel.Workl
 			return err
 		}
 		row := newWorkloadRow(workload)
-		columns := []string{"count", "delete_requested_at", "updated_at"}
+		columns := []string{"count", "generation", "delete_requested_at", "updated_at"}
 		if err := tx.Model(&workloadRow{}).Where("id = ?", row.ID).Select(columns).Updates(&row).Error; err != nil {
 			return fmt.Errorf("workloads の更新: %w", err)
 		}

@@ -22,14 +22,15 @@ type WorkloadRequest struct {
 // 台数は long_running だけの項目なので、省くと断る。job は段階 4 までは作れない。
 func NewWorkloadRequest(input WorkloadInput, limits Limits) (WorkloadRequest, error) {
 	list := &problemList{}
-	request := WorkloadRequest{spec: newSpec(list, "spec", input.Spec, limits)}
+	kind := sharedmodel.WorkloadType(input.Type)
+	request := WorkloadRequest{spec: newSpec(list, "spec", input.Spec, limits, kind)}
 
 	if message := nameProblem(input.Name); message != "" {
 		list.add("name", message)
 	}
 	request.name = Name(input.Name)
 
-	switch sharedmodel.WorkloadType(input.Type) {
+	switch kind {
 	case sharedmodel.WorkloadTypeLongRunning:
 		if message := countProblem(input.Count, limits); message != "" {
 			list.add("count", message)

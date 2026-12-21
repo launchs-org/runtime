@@ -13,6 +13,8 @@ const (
 	maxFiles = 100
 	// maxFilePathBytes は、ファイルの path の最大のバイト数(Linux の PATH_MAX)。
 	maxFilePathBytes = 4096
+	// maxPathElementBytes は、path の1つの要素の最大のバイト数(Linux の NAME_MAX)。
+	maxPathElementBytes = 255
 )
 
 // reservedPath は、path が置けない場所(の中)にあるとき、その場所を返す。無ければ空。
@@ -27,9 +29,10 @@ func reservedPath(raw string) string {
 }
 
 // FileInput は、API で受け取ったファイル。
+// 中身は秘密の型で受ける(nil は「送られていない」)。
 type FileInput struct {
 	Path    string
-	Content string
+	Content *secret.Value
 	Secret  bool
 }
 
@@ -72,11 +75,23 @@ func filePathProblem(raw string) string {
 		return "/ は指定できません"
 	case path.Clean(raw) != raw:
 		return "`..`、`//`、末尾の / を含まない、整えた形にしてください"
+	case hasLongElement(raw):
+		return "/ で区切った1つの名前は 255 バイト以下にしてください"
 	}
 	if reserved := reservedPath(raw); reserved != "" {
 		return reserved + " の下には置けません"
 	}
 	return ""
+}
+
+// hasLongElement は、path の / で区切った要素に、255 バイトを超えるものがあるかを返す。
+func hasLongElement(raw string) bool {
+	for _, element := range strings.Split(raw, "/") {
+		if len(element) > maxPathElementBytes {
+			return true
+		}
+	}
+	return false
 }
 
 // newFiles は、ファイルの一覧を確かめて作る。path の重複と、片方がもう片方の親になる組(/a と /a/b)は断る
@@ -97,12 +112,13 @@ func newFiles(list *problemList, prefix string, inputs []FileInput) []File {
 			list.add(field+".path", conflict)
 			valid = false
 		}
-		if strings.ContainsRune(input.Content, 0) {
-			list.add(field+".content", "NUL 文字は使えません")
+		content, message := requiredValue(input.Content, 0)
+		if message != "" {
+			list.add(field+".content", message)
 			valid = false
 		}
 		if valid {
-			files = append(files, File{path: input.Path, content: secret.NewValue(input.Content), secret: input.Secret})
+			files = append(files, File{path: input.Path, content: content, secret: input.Secret})
 		}
 	}
 	return files

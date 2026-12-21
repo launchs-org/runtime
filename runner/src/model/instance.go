@@ -41,17 +41,34 @@ type Termination struct {
 	ExitCode int
 }
 
-// PodObservation は、Kubernetes の Pod から読み取った事実。
+// InstancePhase は、Instance の段階。Kubernetes の Pod の phase を、cluster が翻訳したもの。
+// 文字列のまま持ち回ると、Kubernetes の言葉が model に入り込むため、専用の型にする。
+type InstancePhase string
+
+const (
+	// PhasePending は、まだ起動していない。
+	PhasePending InstancePhase = "pending"
+	// PhaseRunning は、動いている(準備ができているとは限らない)。
+	PhaseRunning InstancePhase = "running"
+	// PhaseSucceeded は、正常に終わった。
+	PhaseSucceeded InstancePhase = "succeeded"
+	// PhaseFailed は、異常で終わった。
+	PhaseFailed InstancePhase = "failed"
+	// PhaseUnknown は、分からない。
+	PhaseUnknown InstancePhase = "unknown"
+)
+
+// InstanceObservation は、Kubernetes の Pod から読み取った Instance の事実。
 // cluster が Kubernetes の型から作り、状態の判断は model が行う(Kubernetes の型を model に持ち込まないため)。
-type PodObservation struct {
+type InstanceObservation struct {
 	Name             string
 	SpecVersion      int
-	Deleting         bool   // 消えている途中(deletionTimestamp がある)
-	Phase            string // Pending、Running、Succeeded、Failed など
+	Deleting         bool // 消えている途中(deletionTimestamp がある)
+	Phase            InstancePhase
 	ContainerRunning bool
 	Ready            bool
 	WaitingReason    string       // コンテナの待ちの理由。無ければ空
-	LastTermination  *Termination // 前に終わったときの記録。無ければ nil
+	Termination      *Termination // 一番新しい終了の記録(今終わっていればそれ、無ければ前回のもの)。無ければ nil
 	Restarts         int
 	StartedAt        *time.Time
 }
@@ -66,8 +83,8 @@ type Instance struct {
 	LastError   *string
 }
 
-// NewInstance は、Pod の事実から Instance を作る。
-func NewInstance(pod PodObservation) Instance {
+// NewInstance は、Pod の事実(InstanceObservation)から Instance を作る。
+func NewInstance(pod InstanceObservation) Instance {
 	return Instance{
 		ID: pod.Name, SpecVersion: pod.SpecVersion, State: judgeState(pod),
 		Restarts: pod.Restarts, StartedAt: pod.StartedAt, LastError: describeLastError(pod),
@@ -75,11 +92,11 @@ func NewInstance(pod PodObservation) Instance {
 }
 
 // judgeState は、Pod の事実から Instance の状態を決める。消えている途中と終わったものを先に見る。
-func judgeState(pod PodObservation) InstanceState {
+func judgeState(pod InstanceObservation) InstanceState {
 	switch {
-	case pod.Deleting || pod.Phase == "Succeeded":
+	case pod.Deleting || pod.Phase == PhaseSucceeded:
 		return InstanceTerminated
-	case pod.Phase == "Failed" || isFailedWaitingReason(pod.WaitingReason):
+	case pod.Phase == PhaseFailed || isFailedWaitingReason(pod.WaitingReason):
 		return InstanceFailed
 	case pod.ContainerRunning && pod.Ready:
 		return InstanceRunning
@@ -88,19 +105,20 @@ func judgeState(pod PodObservation) InstanceState {
 	}
 }
 
-// describeLastError は、待ちの理由と、前に終わったときの理由と終了コードを、1つの文にする。無ければ nil。
+// describeLastError は、失敗とみなす待ちの理由と、一番新しい終了の理由と終了コードを、1つの文にする。無ければ nil。
+// ContainerCreating のような正常な待ちは入れない(エラーではないため)。
 // Kubernetes が返す自由文(message)は、環境の情報(ノード名やアドレス)が混ざることがあるので入れない。
-func describeLastError(pod PodObservation) *string {
+func describeLastError(pod InstanceObservation) *string {
 	var parts []string
-	if pod.WaitingReason != "" {
+	if isFailedWaitingReason(pod.WaitingReason) {
 		parts = append(parts, pod.WaitingReason)
 	}
-	if last := pod.LastTermination; last != nil {
+	if last := pod.Termination; last != nil {
 		reason := last.Reason
 		if reason == "" {
 			reason = "終了"
 		}
-		parts = append(parts, fmt.Sprintf("前回: %s(終了コード %d)", reason, last.ExitCode))
+		parts = append(parts, fmt.Sprintf("直近の終了: %s(終了コード %d)", reason, last.ExitCode))
 	}
 	if len(parts) == 0 {
 		return nil

@@ -16,24 +16,29 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 |---|---|
 | まだ作らない項目が送られたとき | 黙って捨てず、400(`invalid_request`、`details` に項目名)で「まだ使えません」と返す。対象: `type: job`(段階 4)、`spec.health_check`(段階 3)、空でない `spec.mounts`(段階 5)、空でない `spec.api_permissions`(段階 8)、`spec.image_pull_auth`(後)。空の配列は通す。`retries` と `timeout_seconds` は `long_running` では常に 400 |
 | 暗号化の鍵 | 環境変数 `SECRET_ENCRYPTION_KEY`(base64 で 32 バイト。runner と reconciler で必須、同じ値)。鍵の ID は、鍵の SHA-256 の先頭 8 バイトの 16 進数にする。ID を別に設定させると、鍵と食い違う設定ができてしまうため。鍵は無作為な 32 バイトなので、ハッシュの一部が見えても鍵は分からない |
+| 暗号文と置き場所の結び付け | AES-GCM の追加の認証データに、Workload の ID、版、種類(env か file)、名前(か path)を入れる。DB に書ける相手が、別の Tenant の暗号文を自分の Spec に写しても、復号できないようにするため |
 | 暗号化のコードの置き場所 | `shared/secret`。runner(暗号化。段階 3 では復号も)と reconciler(復号)の両方が使うため |
 | レジストリへの問い合わせ | `runner/src/registry`(新しいパッケージ。service は interface で受け取る)。`github.com/google/go-containerregistry` を使う(トークンの取得、省略形の補完、マルチアーキテクチャの index の digest を任せられる)。認証なし、上限時間は 10 秒 |
 | レジストリの答えの分け方 | 404 と 401 と 403 は `image_not_found`(400)。Docker Hub は、無いイメージに 401 を返すため。429、5xx、時間切れ、接続の失敗は `registry_unavailable`(502)。イメージの書き方が不正なら `invalid_request`(400、`spec.image`) |
-| `image_digest` の形 | `docker.io/library/nginx@sha256:...` のように、レジストリ名から書く。タグと digest の両方が書かれていれば digest を使う。digest で指定されていれば問い合わせない |
+| `image_digest` の形 | `docker.io/library/nginx@sha256:...` のように、レジストリ名から書く。タグと digest の両方が書かれていれば digest を使う。digest で指定されていれば問い合わせない。組み立てた結果は `github.com/distribution/reference` でも確かめ、コンテナランタイムが読めない書き方は 400(`spec.image`) |
+| レジストリの接続先の制限(SSRF) | イメージの名前は利用者が決めるので、runner から内部のアドレスへ要求を出させられないようにする。名前を解決した後の、実際に接続する IP を見て、グローバルでないもの(ループバック、私設、リンクローカル、CGNAT、マルチキャスト、未指定など。IPv4 を埋め込んだ IPv6 も)を断る。リダイレクトとトークンの取得先にも効く。プロキシの環境変数は使わない。自前のレジストリのために、許す範囲を環境変数 `REGISTRY_ALLOWED_CIDRS`(カンマ区切り、既定は空)で足せる。断ったときは `registry_unavailable` |
+| レジストリの失敗のログ | HTTP の番号と失敗の種類だけを出す。応答の本文は、相手が自由に書けるので、エラーの文に入れない |
 | `count` の必須 | `long_running` で省くと 400。上限は `MAX_COUNT` |
 | Workload の数の上限 | DB の行を数える(削除中も、消え終わるまで数える)。Tenant の行を `FOR UPDATE` でロックして数える |
 | Tenant が削除中のとき | 中の Workload の作成と変更は 409(`deleting`)。取得すると `status` は `deleting`。Workload の削除は 202。Tenant が `creating` の間は作成できる(反映は reconciler が Tenant の用意を待つ) |
 | Workload の一覧 | Tenant が無ければ 404。並びと cursor は Tenant の一覧と同じ(`created_at`、`id`) |
-| Spec の一覧 | `GET /workloads/{id}/specs` も作る(版の新しい順。cursor は版)。段階 2 では v1 だけが返る |
+| Spec の一覧 | `GET /workloads/{id}/specs` も作る(版の新しい順。cursor は版)。1つの版が 1MiB を超えることがあるので、`limit` は 1〜20、既定 10 にする。段階 2 では v1 だけが返る |
 | ポート | name は Workload の name と同じ決まり。name の重複は 400。番号と L4 のプロトコル(`http` と `tcp` は同じ TCP)の組の重複も 400。50 個まで。Kubernetes のコンテナのポート名は 15 文字までなので、コンテナ側には名前を付けず、Service のポートにだけ名前を付け、`targetPort` は番号にする |
-| env の name | Kubernetes の従来の決まり(英字、数字、`-`、`_`、`.`。数字で始まらない。1〜253 文字)。重複は 400。`LAUNCHS_` で始まる名前は、実行基盤が使うので 400(段階 8 の `LAUNCHS_API_TOKEN` などを上書きされないようにするため)。1000 個まで |
-| files の path | 絶対パスで、`path.Clean` した形と同じもの(`..`、`//`、末尾の `/` は 400)。`/`、`:` を含むもの、`/proc` と `/sys` と `/dev` の下は 400。重複と、片方がもう片方の親になる組(`/a` と `/a/b`)も 400。4096 バイトまで、100 個まで |
+| env の name | Kubernetes の従来の決まり(英字、数字、`-`、`_`、`.`。数字で始まらない。1〜253 文字)。重複は 400。`LAUNCHS_` で始まる名前は、実行基盤が使うので 400(段階 8 の `LAUNCHS_API_TOKEN` などを上書きされないようにするため)。`.` と、`..` で始まる名前も 400。1000 個まで。`value` は必須で、省略と null は 400(空文字は通る)。files の `content` も同じ。応答は秘密の値を省くので、PaaS がそれを送り返したときに、黙って空の値に変わらないようにするため |
+| env の1つの大きさ | `名前=値` が 131071 バイトまで。Linux が、環境変数1つをそれより大きく渡せず、コンテナが起動しないため。大きい値は files を使う |
+| files の path | 絶対パスで、`path.Clean` した形と同じもの(`..`、`//`、末尾の `/` は 400)。`/` そのもの、`:` を含むもの、`/proc` と `/sys` と `/dev` の下は 400。重複と、片方がもう片方の親になる組(`/a` と `/a/b`)も 400。全体で 4096 バイトまで、`/` で区切った1つは 255 バイトまで(Linux の上限)、100 個まで |
 | 文字列の NUL | command、args、env、files、image のどこでも 400。PostgreSQL の `jsonb` に入らず、環境変数にも入れられないため |
-| 1MiB の数え方 | env の value と files の content の、UTF-8 のバイト数の合計(秘密の値は暗号化する前)。ちょうど 1MiB は通る。超えたら 400(`spec_too_large`)。command と args は合わせて 64KiB まで(`invalid_request`) |
+| 1MiB の数え方 | env の value と files の content の、UTF-8 のバイト数の合計(秘密の値は暗号化する前)。ちょうど 1MiB は通る。超えたら 400(`spec_too_large`)。command と args は合わせて 64KiB まで、かつ合わせて 1000 個まで(`invalid_request`。空の文字列を大量に並べられないようにするため)。JSON にすると膨らむ文字(改行など)が多いと、1MiB の前に本文の上限(2MiB)に当たって `invalid_request` になる |
+| 誤りの一覧の長さ | `details` は 100 件まで。それより多ければ切る(小さな要求で巨大な応答を作らせないため) |
 | `$(NAME)` の展開 | command と args の `$` は、Kubernetes が env の値に置き換えないよう、`$$` にして渡す。Kubernetes の書き方を API に漏らさず、送られた文字列をそのままコンテナに渡すため |
 | 秘密の値の応答 | `secret: true` と name(か path)だけを返す。`value`、`content` の項目そのものを入れない |
-| Instance の `state` | Pod が消えている途中か、`phase` が Succeeded なら `terminated`。`phase` が Failed なら `failed`。コンテナが動いていて準備できていれば `running`。待ちの理由が `CrashLoopBackOff`、`ImagePullBackOff`、`ErrImagePull`、`InvalidImageName`、`CreateContainerConfigError`、`CreateContainerError`、`RunContainerError` なら `failed`。それ以外は `starting`。`last_error` は、待ちの理由か、前に終わったときの理由と終了コード。Kubernetes が返す自由文(`message`)は、環境の情報が混ざることがあるので入れない |
-| Kubernetes に届かないときの Instance の一覧 | 503(`cluster_unavailable`) |
+| Instance の `state` | Pod が消えている途中か、`phase` が Succeeded なら `terminated`。`phase` が Failed なら `failed`。コンテナが動いていて準備できていれば `running`。待ちの理由が `CrashLoopBackOff`、`ImagePullBackOff`、`ErrImagePull`、`InvalidImageName`、`CreateContainerConfigError`、`CreateContainerError`、`RunContainerError` なら `failed`。それ以外は `starting`。`last_error` は、失敗とみなす待ちの理由(上の一覧。`ContainerCreating` などの正常な待ちは入れない)と、一番新しい終了の理由と終了コード。Kubernetes が返す自由文(`message`)は、環境の情報が混ざることがあるので入れない |
+| Kubernetes に届かないときの Instance の一覧 | 503(`cluster_unavailable`)。問い合わせの上限時間は 5 秒 |
 | Kubernetes のものの名前 | Deployment と Service は Workload の name。版ごとの ConfigMap と Secret は `<name>-v<版>`。中身が無ければ作らない。キーは `env-<番号>`、`file-<番号>`(env の name と path には、ConfigMap のキーに使えない文字があるため) |
 | 作っている途中の印 | 初めて作る Deployment は `replicas: 0` で、`launchs.org/manifest-hash` を付けない。ConfigMap と Secret を作ってから、あるべき manifest(ハッシュ付き)に置き換える。途中で落ちても、次の回はハッシュが無いので続きから行う |
 | 反映の差の見つけ方 | 注釈のハッシュと、`replicas` の実際の値を比べる(`kubectl scale` で変えられても戻す)。ほかの項目は Kubernetes が既定値を足すので、比べない |
@@ -41,7 +46,10 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 | 持ち主の違うもの | 同じ名前の Deployment や Service があっても、`launchs.org/workload-id` が違えば触らずに失敗を返す |
 | Pod の安全の設定 | `automountServiceAccountToken: false`、`enableServiceLinks: false`(他の Workload の情報が env に混ざらないように)、`seccompProfile: RuntimeDefault`。RuntimeClass は環境変数 `RUNTIME_CLASS_NAME`(reconciler。空なら付けず、起動時に警告を出す) |
 | watcher の判断(段階 2) | `count` が 0 で Pod が残っていなければ `stopped`。全台が今の版で使える状態なら `running` にして `observed_spec_version` を今の版にする。それ以外は `progressing`。`reasons` は空の配列。`degraded` と理由は段階 3 |
-| `count` を変えたとき | 台数がそろうまで `progressing`、そろうと `running`。`observed_spec_version` は変わらない |
+| 変更の直後の `status` | runner は、あるべき状態(台数。段階 3 からは版と再起動も)を変えるたびに `generation` を 1 増やし、watcher は、判断に使った行の `generation` を `observed_generation` に、`status` と一緒に書く。2つが違う間は、API は `progressing` を返す(`reasons` は空)。変えた直後に古い `running` が返ると、PaaS が反映の前に成功とみなすため。同じ台数への変更は、何も変わらないので増やさない |
+| `count` を変えたとき | 台数がそろうまで `progressing`、そろうと `running`(0 なら `stopped`)。`observed_spec_version` は変わらない |
+| `count: 0` の版 | `stopped` になったときも `observed_spec_version` を今の版にする(古い版の Instance がもう無いので、反映は終わっている) |
+| Tenant が `ready` でない間の Workload の削除 | 削除は `ready` を待たずに行う(Tenant 自身が削除中なら、namespace ごと消えるので何もしない) |
 | E2E で中身を確かめる方法 | `job` は段階 4 なので、env と files を標準出力に出す `long_running` の Workload を動かし、検証用の kubeconfig で Pod のログを読む |
 
 ## 作るもの
@@ -81,7 +89,9 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 - [ ] (単体)秘密の値が、API の応答、ログ、エラーの文に出ない
 - [ ] (DB)`specs` に秘密の値が平文で入らない
 - [ ] (DB)同じ name は 409、数の上限は同時に作っても守られる、Tenant を消すと中の行も消える
+- [ ] (単体)runner から内部のアドレスへ、イメージの名前、リダイレクト、DNS のどれを使っても接続できない
 - [ ] (DB)runner は watcher の列を書かない
+- [ ] (DB)台数の変更と削除が同時でも、受け付けた削除が消えない
 - [ ] `task check` と `task e2e`(前の段階の分)が通る
 
 ### 2b
@@ -150,3 +160,6 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 - reconciler は、中身を比べるために毎回すべての Spec を読む。env と files が大きい Workload が増えると DB の負荷になる(段階 9 で見直す)。
 - 段階 1 と同じく、一覧を読んだ後に行が消えると、DB に行の無い Deployment が残ることがある(段階 9 の孤児の削除で消す)。
 - Docker Hub の取得回数の制限で E2E が落ちることがある。E2E で使うイメージは少なくし、名前を1か所にまとめる。
+- `runner/src/registry` は新しい層だが、`.golangci.yml` の層の規則と `tools/checks` にはまだ入っていない。決まりの変更は利用者に聞いてからにする。それまではレビューで見る。
+- JSON の重複したキーと、大文字小文字だけが違うキーは、Go の標準の読み方(後に書いたものが勝つ)のまま。呼ぶのは信頼する PaaS だけなので受け入れる。
+- `Docker-Content-Digest` を返さないレジストリのイメージは、タグでは指定できない(502)。digest で指定すれば使える。

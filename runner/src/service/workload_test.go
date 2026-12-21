@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,12 +105,15 @@ func (fake *fakeWorkloadStore) ListSpecs(_ context.Context, id sharedmodel.Workl
 	if fake.failWith != nil {
 		return nil, fake.failWith
 	}
+	// 本物の repository と同じく、版の新しい順に返す(保存した順とは逆にして、並べ替えを service が頼られていないことも確かめる)
 	var specs []model.Spec
-	for _, record := range fake.specs {
+	for index := len(fake.specs) - 1; index >= 0; index-- {
+		record := fake.specs[index]
 		if record.WorkloadID == id && (after == nil || record.Version < after.Version) {
 			specs = append(specs, model.RestoreSpec(record))
 		}
 	}
+	slices.SortFunc(specs, func(left, right model.Spec) int { return right.Version() - left.Version() })
 	return specs[:min(limit, len(specs))], nil
 }
 
@@ -128,13 +132,13 @@ func (fake *fakeTenantReader) Get(context.Context, sharedmodel.TenantID) (model.
 
 // fakeImageResolver は、受け取ったイメージを記録し、決めた digest を返す ImageResolver の偽物。
 type fakeImageResolver struct {
-	digest string
+	digest model.ImageDigest
 	err    error
-	images []string
+	images []model.ImageRef
 }
 
 // Resolve は、受け取ったイメージを記録する。
-func (fake *fakeImageResolver) Resolve(_ context.Context, image string) (string, error) {
+func (fake *fakeImageResolver) Resolve(_ context.Context, image model.ImageRef) (model.ImageDigest, error) {
 	fake.images = append(fake.images, image)
 	return fake.digest, fake.err
 }
@@ -142,15 +146,17 @@ func (fake *fakeImageResolver) Resolve(_ context.Context, image string) (string,
 // fakeSealer は、値を「暗号文」に置き換える SecretSealer の偽物。暗号化した値を記録する。
 type fakeSealer struct {
 	sealed []string
+	slots  []secret.Slot
 	err    error
 }
 
 // Seal は、値を記録して、暗号文の形を返す。
-func (fake *fakeSealer) Seal(value secret.Value) (secret.Sealed, error) {
+func (fake *fakeSealer) Seal(value secret.Value, slot secret.Slot) (secret.Sealed, error) {
 	if fake.err != nil {
 		return secret.Sealed{}, fake.err
 	}
 	fake.sealed = append(fake.sealed, value.Reveal())
+	fake.slots = append(fake.slots, slot)
 	return secret.Sealed{Ciphertext: "cipher-" + fmt.Sprint(len(fake.sealed)), KeyID: "key-1"}, nil
 }
 
@@ -190,6 +196,12 @@ func newWorkloadFixture(test *testing.T) *workloadFixture {
 // testTenantID は、テストで使う Tenant の ID。
 const testTenantID = sharedmodel.TenantID("0190a1b2-0000-7000-8000-00000000aaaa")
 
+// plain は、テストに使う、秘密の型の値の指す先を作る。
+func plain(text string) *secret.Value {
+	value := secret.NewValue(text)
+	return &value
+}
+
 // intPtr は、整数の指す先を作る。
 func intPtr(value int) *int { return &value }
 
@@ -198,18 +210,34 @@ func validInput() model.WorkloadInput {
 	return model.WorkloadInput{Name: "api", Type: "long_running", Count: intPtr(2), Spec: model.SpecInput{Image: "nginx:1.27"}}
 }
 
+// checkSealedSlots は、暗号文が置き場所に結び付き、秘密の値が平文で保存されていないことを確かめる。
+func checkSealedSlots(test *testing.T, fixture *workloadFixture, workload model.Workload) {
+	test.Helper()
+	wantSlots := []secret.Slot{
+		{WorkloadID: workload.ID().String(), Version: model.InitialSpecVersion, Kind: secret.SlotEnv, Name: "TOKEN"},
+		{WorkloadID: workload.ID().String(), Version: model.InitialSpecVersion, Kind: secret.SlotFile, Name: "/etc/key"},
+	}
+	if len(fixture.sealer.slots) != 2 || fixture.sealer.slots[0] != wantSlots[0] || fixture.sealer.slots[1] != wantSlots[1] {
+		test.Errorf("暗号文は置き場所(Workload の ID、版、種類、名前)に結び付けるはずが %+v でした", fixture.sealer.slots)
+	}
+	record := fixture.store.specs[0]
+	if record.Env[1].Value != nil || record.Files[0].Content != nil {
+		test.Error("秘密の値が平文で保存されています")
+	}
+}
+
 // TestWorkloadService_Create は、digest に固定してから保存し、秘密の値だけが暗号化されることを確かめる。
 func TestWorkloadService_Create(test *testing.T) {
 	fixture := newWorkloadFixture(test)
 	input := validInput()
-	input.Spec.Env = []model.EnvInput{{Name: "PLAIN", Value: "visible"}, {Name: "TOKEN", Value: "s3cr3t", Secret: true}}
-	input.Spec.Files = []model.FileInput{{Path: "/etc/key", Content: "file-s3cr3t", Secret: true}}
+	input.Spec.Env = []model.EnvInput{{Name: "PLAIN", Value: plain("visible")}, {Name: "TOKEN", Value: plain("s3cr3t"), Secret: true}}
+	input.Spec.Files = []model.FileInput{{Path: "/etc/key", Content: plain("file-s3cr3t"), Secret: true}}
 
 	workload, err := fixture.svc.Create(test.Context(), testTenantID, input)
 	if err != nil {
 		test.Fatal(err)
 	}
-	if len(fixture.images.images) != 1 || fixture.images.images[0] != "nginx:1.27" {
+	if len(fixture.images.images) != 1 || fixture.images.images[0] != model.ImageRef("nginx:1.27") {
 		test.Errorf("送られた image で問い合わせるはずが %v でした", fixture.images.images)
 	}
 	record := fixture.store.specs[0]
@@ -219,9 +247,7 @@ func TestWorkloadService_Create(test *testing.T) {
 	if strings.Join(fixture.sealer.sealed, ",") != "s3cr3t,file-s3cr3t" {
 		test.Errorf("暗号化されるのは秘密の値だけのはずが %v でした", fixture.sealer.sealed)
 	}
-	if record.Env[1].Value != nil || record.Files[0].Content != nil {
-		test.Error("秘密の値が平文で保存されています")
-	}
+	checkSealedSlots(test, fixture, workload)
 	if workload.Status() != model.WorkloadProgressing || workload.SpecVersion() != 1 || fixture.store.workloads[0].ID() != workload.ID() {
 		test.Errorf("progressing の Workload が保存されるはずが %v でした", workload.Status())
 	}
@@ -257,6 +283,11 @@ func TestWorkloadService_CreateRejects(test *testing.T) {
 		}, 1, 0, func(err error) bool { return errors.Is(err, model.ErrTenantDeleting) }},
 		{"イメージが無ければ image_not_found", func(fixture *workloadFixture, _ *model.WorkloadInput) { fixture.images.err = model.ErrImageNotFound }, 1, 1,
 			func(err error) bool { return errors.Is(err, model.ErrImageNotFound) }},
+		{"イメージの書き方が不正なら、spec.image の入力の不正になる", func(fixture *workloadFixture, _ *model.WorkloadInput) { fixture.images.err = model.ErrInvalidImage }, 1, 1,
+			func(err error) bool {
+				var target *model.InputError
+				return errors.As(err, &target) && target.Problems[0].Field == "spec.image"
+			}},
 		{"レジストリに問い合わせられなければ registry_unavailable", func(fixture *workloadFixture, _ *model.WorkloadInput) {
 			fixture.images.err = model.ErrRegistryUnavailable
 		}, 1, 1,
@@ -298,7 +329,7 @@ func TestWorkloadService_CreateSealFailure(test *testing.T) {
 	fixture := newWorkloadFixture(test)
 	fixture.sealer.err = errors.New("暗号化に失敗")
 	input := validInput()
-	input.Spec.Env = []model.EnvInput{{Name: "TOKEN", Value: "s3cr3t", Secret: true}}
+	input.Spec.Env = []model.EnvInput{{Name: "TOKEN", Value: plain("s3cr3t"), Secret: true}}
 	_, err := fixture.svc.Create(test.Context(), testTenantID, input)
 	if err == nil || strings.Contains(err.Error(), "s3cr3t") || len(fixture.store.calls) != 0 {
 		test.Errorf("失敗し、値が文に入らず、保存しないはずが %v、%v でした", err, fixture.store.calls)
@@ -393,35 +424,6 @@ func TestWorkloadService_ListRejects(test *testing.T) {
 	fixture.store.failWith = model.ErrTenantNotFound
 	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, ""); !errors.Is(err, model.ErrTenantNotFound) {
 		test.Errorf("Tenant が無ければ ErrTenantNotFound のはずが %v でした", err)
-	}
-}
-
-// TestWorkloadService_Specs は、Spec の取得と一覧(版の新しい順)を確かめる。
-func TestWorkloadService_Specs(test *testing.T) {
-	fixture := newWorkloadFixture(test)
-	created, err := fixture.svc.Create(test.Context(), testTenantID, validInput())
-	if err != nil {
-		test.Fatal(err)
-	}
-	spec, err := fixture.svc.GetSpec(test.Context(), created.ID(), 1)
-	if err != nil || spec.ImageDigest() != "docker.io/library/nginx@sha256:aaa" {
-		test.Errorf("v1 が取れるはずが %v、%v でした", spec.ImageDigest(), err)
-	}
-	if _, err := fixture.svc.GetSpec(test.Context(), created.ID(), 2); !errors.Is(err, model.ErrSpecNotFound) {
-		test.Errorf("無い版は ErrSpecNotFound のはずが %v でした", err)
-	}
-	page, err := fixture.svc.ListSpecs(test.Context(), created.ID(), 10, "")
-	if err != nil || len(page.Items) != 1 || page.NextCursor != "" {
-		test.Errorf("v1 だけが返るはずが %d、%v でした", len(page.Items), err)
-	}
-	fixture.store.specs = append(fixture.store.specs, model.SpecRecord{WorkloadID: created.ID(), Version: 2}, model.SpecRecord{WorkloadID: created.ID(), Version: 3})
-	page, err = fixture.svc.ListSpecs(test.Context(), created.ID(), 2, "")
-	if err != nil || len(page.Items) != 2 || page.NextCursor == "" {
-		test.Fatalf("2件と続きのはずが %d、%q、%v でした", len(page.Items), page.NextCursor, err)
-	}
-	next, err := fixture.svc.ListSpecs(test.Context(), created.ID(), 2, page.NextCursor)
-	if err != nil || len(next.Items) != 1 || next.Items[0].Version() != 1 {
-		test.Errorf("残りは v1 のはずが %d、%v でした", len(next.Items), err)
 	}
 }
 

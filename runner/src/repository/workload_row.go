@@ -10,7 +10,7 @@ import (
 )
 
 // workloadRow は、workloads の行のうち、runner が書く列(dev-docs/database.md)。
-// watcher の列(status、reasons、observed_spec_version、ready_count、unready_since、exit_code、finished_at)は持たない。
+// watcher の列(status、reasons、observed_spec_version、observed_generation、ready_count、unready_since、exit_code、finished_at)は持たない。
 // 持つと、保存のたびに watcher の書いた値を上書きしてしまうため。
 type workloadRow struct {
 	ID                string     `gorm:"column:id;primaryKey"`
@@ -20,6 +20,7 @@ type workloadRow struct {
 	Count             *int       `gorm:"column:count"`
 	SpecVersion       int        `gorm:"column:spec_version"`
 	RestartGeneration *int       `gorm:"column:restart_generation"`
+	Generation        int64      `gorm:"column:generation"`
 	DeleteRequestedAt *time.Time `gorm:"column:delete_requested_at"`
 	CreatedAt         time.Time  `gorm:"column:created_at"`
 	UpdatedAt         time.Time  `gorm:"column:updated_at"`
@@ -38,11 +39,13 @@ type workloadView struct {
 	Count               *int       `gorm:"column:count"`
 	SpecVersion         int        `gorm:"column:spec_version"`
 	RestartGeneration   *int       `gorm:"column:restart_generation"`
+	Generation          int64      `gorm:"column:generation"`
 	DeleteRequestedAt   *time.Time `gorm:"column:delete_requested_at"`
 	Status              *string    `gorm:"column:status"`
 	Reasons             []byte     `gorm:"column:reasons"`
 	ObservedSpecVersion *int       `gorm:"column:observed_spec_version"`
 	ReadyCount          *int       `gorm:"column:ready_count"`
+	ObservedGeneration  *int64     `gorm:"column:observed_generation"`
 	ExitCode            *int       `gorm:"column:exit_code"`
 	FinishedAt          *time.Time `gorm:"column:finished_at"`
 	CreatedAt           time.Time  `gorm:"column:created_at"`
@@ -55,8 +58,8 @@ type workloadView struct {
 const workloadsTable = "workloads AS w"
 
 // workloadColumns は、workloadView に読む列。Tenant の削除中かと、今の版にポートがあるかは、結合した表から求める。
-const workloadColumns = "w.id, w.tenant_id, w.name, w.type, w.count, w.spec_version, w.restart_generation, w.delete_requested_at, " +
-	"w.status, w.reasons, w.observed_spec_version, w.ready_count, w.exit_code, w.finished_at, w.created_at, w.updated_at, " +
+const workloadColumns = "w.id, w.tenant_id, w.name, w.type, w.count, w.spec_version, w.restart_generation, w.generation, w.delete_requested_at, " +
+	"w.status, w.reasons, w.observed_spec_version, w.ready_count, w.observed_generation, w.exit_code, w.finished_at, w.created_at, w.updated_at, " +
 	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, (COALESCE(jsonb_array_length(s.ports), 0) > 0) AS has_ports"
 
 // record は、読んだ行を model の値に戻す。
@@ -70,9 +73,9 @@ func (view workloadView) record() (model.WorkloadRecord, error) {
 	return model.WorkloadRecord{
 		ID: sharedmodel.WorkloadID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name,
 		Type: sharedmodel.WorkloadType(view.Type), Count: view.Count, SpecVersion: view.SpecVersion,
-		RestartGeneration: view.RestartGeneration, DeleteRequestedAt: utcPointer(view.DeleteRequestedAt),
+		RestartGeneration: view.RestartGeneration, Generation: view.Generation, DeleteRequestedAt: utcPointer(view.DeleteRequestedAt),
 		CreatedAt: view.CreatedAt.UTC(), UpdatedAt: view.UpdatedAt.UTC(),
-		Status: view.Status, Reasons: reasons, ObservedSpecVersion: view.ObservedSpecVersion, ReadyCount: view.ReadyCount,
+		Status: view.Status, Reasons: reasons, ObservedSpecVersion: view.ObservedSpecVersion, ReadyCount: view.ReadyCount, ObservedGeneration: view.ObservedGeneration,
 		ExitCode: view.ExitCode, FinishedAt: utcPointer(view.FinishedAt),
 		TenantDeleting: view.TenantDeleting, HasPorts: view.HasPorts,
 	}, nil
@@ -83,7 +86,7 @@ func newWorkloadRow(workload model.Workload) workloadRow {
 	record := workload.Record()
 	return workloadRow{
 		ID: record.ID.String(), TenantID: record.TenantID.String(), Name: record.Name, Type: string(record.Type),
-		Count: record.Count, SpecVersion: record.SpecVersion, RestartGeneration: record.RestartGeneration,
+		Count: record.Count, SpecVersion: record.SpecVersion, RestartGeneration: record.RestartGeneration, Generation: record.Generation,
 		DeleteRequestedAt: record.DeleteRequestedAt, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
 	}
 }

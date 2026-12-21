@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +16,11 @@ import (
 
 	"github.com/launchs-org/runner/model"
 )
+
+// newTestClient は、127.0.0.0/8 への接続を許した Client を作る(テストの偽物のレジストリは 127.0.0.1 で待ち受けるため)。
+func newTestClient(timeout time.Duration, options ...remote.Option) *Client {
+	return NewClient(timeout, NewGuard([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}), options...)
+}
 
 // 偽物のレジストリが返す digest。
 const (
@@ -74,11 +80,11 @@ func TestClient_Resolve(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			fake := newFakeRegistry(test, manifestHandler(testCase.mediaType, testCase.digest))
-			got, err := NewClient(5*time.Second).Resolve(test.Context(), fake.host()+"/team/app:1.0")
+			got, err := newTestClient(5*time.Second).Resolve(test.Context(), model.ImageRef(fake.host()+"/team/app:1.0"))
 			if err != nil {
 				test.Fatal(err)
 			}
-			if want := fake.host() + "/team/app@" + testCase.digest; got != want {
+			if want := fake.host() + "/team/app@" + testCase.digest; got.String() != want {
 				test.Errorf("%s のはずが %s でした", want, got)
 			}
 		})
@@ -88,10 +94,10 @@ func TestClient_Resolve(test *testing.T) {
 // TestClient_ResolveDigest は、digest で指定されたときは、問い合わせずにそのまま使うことを確かめる(タグとの併記でも digest を使う)。
 func TestClient_ResolveDigest(test *testing.T) {
 	fake := newFakeRegistry(test, manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest))
-	client := NewClient(5 * time.Second)
+	client := newTestClient(5 * time.Second)
 	for _, image := range []string{fake.host() + "/team/app@" + imageDigest, fake.host() + "/team/app:1.0@" + imageDigest} {
-		got, err := client.Resolve(test.Context(), image)
-		if err != nil || got != fake.host()+"/team/app@"+imageDigest {
+		got, err := client.Resolve(test.Context(), model.ImageRef(image))
+		if err != nil || got.String() != fake.host()+"/team/app@"+imageDigest {
 			test.Errorf("digest のままのはずが %q、%v でした", got, err)
 		}
 	}
@@ -124,8 +130,8 @@ func TestClient_ResolveErrors(test *testing.T) {
 				writer.WriteHeader(testCase.status)
 			})
 			// 再試行を1回にして、テストを速くする(本番は、上限時間の中で数回やり直す)
-			client := NewClient(5*time.Second, remote.WithRetryBackoff(remote.Backoff{Steps: 1}))
-			_, err := client.Resolve(test.Context(), fake.host()+"/team/app:1.0")
+			client := newTestClient(5*time.Second, remote.WithRetryBackoff(remote.Backoff{Steps: 1}))
+			_, err := client.Resolve(test.Context(), model.ImageRef(fake.host()+"/team/app:1.0"))
 			if !errors.Is(err, testCase.want) {
 				test.Errorf("%v のはずが %v でした", testCase.want, err)
 			}
@@ -143,7 +149,7 @@ func TestClient_ResolveTimeout(test *testing.T) {
 		}
 	})
 	test.Cleanup(func() { close(release) })
-	_, err := NewClient(50*time.Millisecond).Resolve(test.Context(), fake.host()+"/team/app:1.0")
+	_, err := newTestClient(50*time.Millisecond).Resolve(test.Context(), model.ImageRef(fake.host()+"/team/app:1.0"))
 	if !errors.Is(err, model.ErrRegistryUnavailable) {
 		test.Errorf("時間切れは ErrRegistryUnavailable のはずが %v でした", err)
 	}
@@ -151,7 +157,7 @@ func TestClient_ResolveTimeout(test *testing.T) {
 	closed := httptest.NewServer(http.NotFoundHandler())
 	host := strings.TrimPrefix(closed.URL, "http://")
 	closed.Close()
-	if _, err := NewClient(time.Second).Resolve(test.Context(), host+"/team/app:1.0"); !errors.Is(err, model.ErrRegistryUnavailable) {
+	if _, err := newTestClient(time.Second).Resolve(test.Context(), model.ImageRef(host+"/team/app:1.0")); !errors.Is(err, model.ErrRegistryUnavailable) {
 		test.Errorf("接続の失敗は ErrRegistryUnavailable のはずが %v でした", err)
 	}
 }
@@ -172,8 +178,8 @@ func TestClient_ResolveToken(test *testing.T) {
 			manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest)(writer, request)
 		}
 	})
-	got, err := NewClient(5*time.Second).Resolve(test.Context(), fake.host()+"/team/app:1.0")
-	if err != nil || got != fake.host()+"/team/app@"+indexDigest {
+	got, err := newTestClient(5*time.Second).Resolve(test.Context(), model.ImageRef(fake.host()+"/team/app:1.0"))
+	if err != nil || got.String() != fake.host()+"/team/app@"+indexDigest {
 		test.Errorf("トークンを取って通るはずが %q、%v でした", got, err)
 	}
 	if tokenRequests.Load() == 0 {
@@ -181,13 +187,33 @@ func TestClient_ResolveToken(test *testing.T) {
 	}
 }
 
-// TestClient_ResolveInvalid は、イメージの書き方が不正なとき、項目の場所つきの入力の不正になることを確かめる。
+// TestClient_ResolveInvalid は、イメージの書き方が不正なとき、ErrInvalidImage になり、通信しないことを確かめる。
+// digest 付きの書き方も含めて、崩れた名前(foo//bar、-foo など)を断る。
 func TestClient_ResolveInvalid(test *testing.T) {
-	for _, image := range []string{"NGINX", "nginx:", "a b", "nginx@sha256:short"} {
-		_, err := NewClient(time.Second).Resolve(test.Context(), image)
-		var inputErr *model.InputError
-		if !errors.As(err, &inputErr) || inputErr.Problems[0].Field != "spec.image" {
-			test.Errorf("%q は spec.image の入力の不正のはずが %v でした", image, err)
+	fake := newFakeRegistry(test, manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest))
+	pin := "@" + imageDigest
+	images := []string{
+		"NGINX", "nginx:", "a b", "nginx@sha256:short",
+		"foo//bar" + pin, "-foo" + pin, "foo/" + pin, "../x" + pin, "docker.io/library/../../x" + pin,
+		"example.com/foo-" + pin, "_x" + pin, fake.host() + "/foo//bar:1",
+	}
+	for _, image := range images {
+		_, err := newTestClient(time.Second).Resolve(test.Context(), model.ImageRef(image))
+		if !errors.Is(err, model.ErrInvalidImage) {
+			test.Errorf("%q は ErrInvalidImage のはずが %v でした", image, err)
+		}
+	}
+	if fake.queries.Load() != 0 {
+		test.Errorf("書き方が不正なら通信しないはずが %d 回通信しました", fake.queries.Load())
+	}
+}
+
+// TestClient_ResolveValidNames は、正しい書き方(digest 付きも含む)が断られないことを確かめる(上の断る側が厳しすぎないことの確認)。
+func TestClient_ResolveValidNames(test *testing.T) {
+	pin := "@" + imageDigest
+	for _, image := range []string{"nginx" + pin, "library/nginx" + pin, "ghcr.io/org/app" + pin, "localhost:5000/team/app" + pin, "a.b/c-d/e_f.g" + pin} {
+		if _, err := newTestClient(time.Second).Resolve(test.Context(), model.ImageRef(image)); err != nil {
+			test.Errorf("%q は通るはずが %v でした", image, err)
 		}
 	}
 }
@@ -211,7 +237,7 @@ func TestClient_Pinned(test *testing.T) {
 			if err != nil {
 				test.Fatal(err)
 			}
-			if got := pinned(reference, indexDigest); got != testCase.want {
+			if got := pinned(reference, indexDigest); got.String() != testCase.want {
 				test.Errorf("%s のはずが %s でした", testCase.want, got)
 			}
 		})
@@ -223,7 +249,7 @@ func TestClassify_Cancel(test *testing.T) {
 	ctx, cancel := context.WithCancel(test.Context())
 	cancel()
 	fake := newFakeRegistry(test, manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest))
-	if _, err := NewClient(time.Second).Resolve(ctx, fake.host()+"/team/app:1.0"); !errors.Is(err, model.ErrRegistryUnavailable) {
+	if _, err := newTestClient(time.Second).Resolve(ctx, model.ImageRef(fake.host()+"/team/app:1.0")); !errors.Is(err, model.ErrRegistryUnavailable) {
 		test.Errorf("ErrRegistryUnavailable のはずが %v でした", err)
 	}
 }

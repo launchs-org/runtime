@@ -40,13 +40,16 @@ type TenantReader interface {
 // ImageResolver は、イメージを digest に固定する操作(registry が満たす)。
 type ImageResolver interface {
 	// Resolve は、イメージを digest つきの形にして返す。
-	Resolve(ctx context.Context, image string) (string, error)
+	// イメージの書き方が正しくなければ model.ErrInvalidImage、無ければ model.ErrImageNotFound、
+	// 問い合わせられなければ model.ErrRegistryUnavailable。
+	Resolve(ctx context.Context, image model.ImageRef) (model.ImageDigest, error)
 }
 
 // SecretSealer は、秘密の値を暗号化する操作(shared/secret の Cipher が満たす)。
 type SecretSealer interface {
 	// Seal は値を暗号化する。
-	Seal(value secret.Value) (secret.Sealed, error)
+	// 暗号文は置き場所に結び付けるので、別の場所に写しても復号できない。
+	Seal(value secret.Value, slot secret.Slot) (secret.Sealed, error)
 }
 
 // WorkloadService は Workload と Spec の作成、取得、一覧、台数の変更、削除の手順を組み立てる。
@@ -94,12 +97,12 @@ func (svc *WorkloadService) Create(ctx context.Context, tenantID sharedmodel.Ten
 	if err != nil {
 		return model.Workload{}, fmt.Errorf("Tenant の取得: %w", err)
 	}
-	if tenant.Status() == model.TenantDeleting {
-		return model.Workload{}, model.ErrTenantDeleting
+	if err := tenant.CheckAcceptsWorkloads(); err != nil {
+		return model.Workload{}, err
 	}
-	digest, err := svc.images.Resolve(ctx, request.Spec().Image())
+	digest, err := resolveImage(ctx, svc.images, request.Spec().Image())
 	if err != nil {
-		return model.Workload{}, fmt.Errorf("イメージの digest への固定: %w", err)
+		return model.Workload{}, err
 	}
 	id, err := svc.newID()
 	if err != nil {
@@ -107,7 +110,7 @@ func (svc *WorkloadService) Create(ctx context.Context, tenantID sharedmodel.Ten
 	}
 	now := svc.now()
 	workload := model.NewWorkload(id, tenantID, request, now)
-	specRecord, err := request.Spec().Publish(1, digest, now).Record(id, svc.sealer.Seal)
+	specRecord, err := request.Spec().Publish(model.InitialSpecVersion, digest, now).Record(id, svc.sealer.Seal)
 	if err != nil {
 		return model.Workload{}, fmt.Errorf("Spec の保存の準備: %w", err)
 	}

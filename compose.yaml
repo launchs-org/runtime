@@ -69,6 +69,7 @@ services:
       # 秘密の値なので既定値を持たせない。.env に書かないと runner は起動しない(reconciler も同じ値を使う)
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
       # PaaS が指定できる値の上限(dev-docs/concepts.md)。空なら既定値
+      REGISTRY_ALLOWED_CIDRS: ${REGISTRY_ALLOWED_CIDRS:-}
       MAX_COUNT: ${MAX_COUNT:-}
       MAX_CPU_MILLIS: ${MAX_CPU_MILLIS:-}
       MAX_MEMORY_MIB: ${MAX_MEMORY_MIB:-}

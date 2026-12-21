@@ -6,11 +6,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"github.com/launchs-org/shared/secret"
 )
 
 // testLimits は、既定の上限(dev-docs/concepts.md の「指定できる値の上限」)。
 func testLimits() Limits {
 	return Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600}
+}
+
+// plain は、テストに使う、秘密の型の値の指す先を作る。
+func plain(text string) *secret.Value {
+	value := secret.NewValue(text)
+	return &value
 }
 
 // intPtr は、整数の指す先を作る。
@@ -174,6 +183,21 @@ func TestNewSpec_Command(test *testing.T) {
 	}
 }
 
+// spreadEnv は、長い値を、1つが 100000 バイトを超えない環境変数に分ける(環境変数1つの上限は 131071 バイトのため)。
+func spreadEnv(content string) []EnvInput {
+	var inputs []EnvInput
+	for index := 0; len(content) > 0; index++ {
+		size := min(len(content), 100000)
+		// マルチバイトの文字の途中で切らないよう、文字の切れ目まで戻す
+		for size < len(content) && size > 0 && !utf8.RuneStart(content[size]) {
+			size--
+		}
+		inputs = append(inputs, EnvInput{Name: fmt.Sprintf("E%d", index), Value: plain(content[:size])})
+		content = content[size:]
+	}
+	return inputs
+}
+
 // TestNewSpec_Size は、env と files の合計の境界(ちょうど 1MiB は通る)と、バイト数で数えることを確かめる。
 func TestNewSpec_Size(test *testing.T) {
 	const megabyte = 1 << 20
@@ -191,8 +215,8 @@ func TestNewSpec_Size(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			input := validSpecInput()
-			input.Env = []EnvInput{{Name: "A", Value: testCase.env}}
-			input.Files = []FileInput{{Path: "/data/a", Content: testCase.file, Secret: true}}
+			input.Env = spreadEnv(testCase.env)
+			input.Files = []FileInput{{Path: "/data/a", Content: plain(testCase.file), Secret: true}}
 			_, err := NewSpec("spec", input, testLimits())
 			if testCase.tooLarge != errors.Is(err, ErrSpecTooLarge) {
 				test.Errorf("ErrSpecTooLarge が %v のはずが %v でした", testCase.tooLarge, err)
@@ -222,8 +246,8 @@ func TestNewSpec_MultipleProblems(test *testing.T) {
 	}
 	// 項目の場所の接頭辞を変えると、場所も変わる(Spec の送信では spec を付けない)
 	_, err = NewSpec("", SpecInput{}, testLimits())
-	if !hasField(problemFields(err), ".image") {
-		test.Errorf("接頭辞が空のときの場所が .image のはずが %v でした", problemFields(err))
+	if !hasField(problemFields(err), "image") || hasField(problemFields(err), ".image") {
+		test.Errorf("接頭辞が空のときの場所が image(先頭に . が付かない)のはずが %v でした", problemFields(err))
 	}
 }
 
@@ -288,12 +312,12 @@ func TestNewSpec_ManyItems(test *testing.T) {
 		}, "spec.ports", 50},
 		{"env", func(input *SpecInput, count int) {
 			for index := range count {
-				input.Env = append(input.Env, EnvInput{Name: fmt.Sprintf("E%d", index)})
+				input.Env = append(input.Env, EnvInput{Name: fmt.Sprintf("E%d", index), Value: plain("")})
 			}
 		}, "spec.env", 1000},
 		{"files", func(input *SpecInput, count int) {
 			for index := range count {
-				input.Files = append(input.Files, FileInput{Path: fmt.Sprintf("/data/f%d", index)})
+				input.Files = append(input.Files, FileInput{Path: fmt.Sprintf("/data/f%d", index), Content: plain("")})
 			}
 		}, "spec.files", 100},
 	}

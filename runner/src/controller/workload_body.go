@@ -5,20 +5,24 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/shared/secret"
 )
 
 // envRequest は、要求の環境変数。
+// 値は秘密かどうかに関係なく秘密の型で受ける。要求を丸ごとログに出しても、値が出ないようにするため。
+// 省いた項目と null は nil になり、model が必須の不正として断る。
 type envRequest struct {
-	Name   string `json:"name"`
-	Value  string `json:"value"`
-	Secret bool   `json:"secret"`
+	Name   string        `json:"name"`
+	Value  *secret.Value `json:"value"`
+	Secret bool          `json:"secret"`
 }
 
 // fileRequest は、要求のファイル。
+// 中身は env の値と同じ理由で、秘密の型で受ける。
 type fileRequest struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
-	Secret  bool   `json:"secret"`
+	Path    string        `json:"path"`
+	Content *secret.Value `json:"content"`
+	Secret  bool          `json:"secret"`
 }
 
 // portBody は、要求と応答で共通のポート。
@@ -52,8 +56,21 @@ type specRequest struct {
 	TimeoutSeconds       *int              `json:"timeout_seconds"`
 	ImagePullAuth        *json.RawMessage  `json:"image_pull_auth"`
 	HealthCheck          *json.RawMessage  `json:"health_check"`
-	Mounts               []json.RawMessage `json:"mounts"`
-	APIPermissions       []json.RawMessage `json:"api_permissions"`
+	Mounts               json.RawMessage   `json:"mounts"`
+	APIPermissions       json.RawMessage   `json:"api_permissions"`
+}
+
+// listGiven は、まだ使えない一覧の項目が「送られた」かを返す。省略、null、空の配列は、送られていないのと同じ。
+// それ以外(中身のある配列、配列でない値)は、送られたとして断る。中身は読まない(使えないので、読む必要が無い)。
+func listGiven(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return true
+	}
+	return len(items) > 0
 }
 
 // input は、要求の Spec を model の入力にする。
@@ -63,7 +80,7 @@ func (body specRequest) input() model.SpecInput {
 		StopGraceSeconds: body.StopGraceSeconds, DeployTimeoutSeconds: body.DeployTimeoutSeconds,
 		Retries: body.Retries, TimeoutSeconds: body.TimeoutSeconds,
 		HealthCheckGiven: body.HealthCheck != nil, ImagePullAuthGiven: body.ImagePullAuth != nil,
-		MountsGiven: len(body.Mounts) > 0, APIPermissionsGiven: len(body.APIPermissions) > 0,
+		MountsGiven: listGiven(body.Mounts), APIPermissionsGiven: listGiven(body.APIPermissions),
 	}
 	if body.Resources != nil {
 		input.Resources = model.ResourcesInput{

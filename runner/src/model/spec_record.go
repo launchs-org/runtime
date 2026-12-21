@@ -9,7 +9,8 @@ import (
 )
 
 // Sealer は、秘密の値を暗号化する関数。暗号化の鍵を持つのは service なので、model は関数として受け取る。
-type Sealer func(value secret.Value) (secret.Sealed, error)
+// 置き場所(Slot)を一緒に渡す。暗号文を別の場所に写されても復号できないようにするため。
+type Sealer func(value secret.Value, slot secret.Slot) (secret.Sealed, error)
 
 // EnvRecord は、DB の env(jsonb)の1項目。秘密の値は、value ではなく暗号文(ciphertext と key_id)を持つ。
 // 秘密の値が平文で DB に入らないよう、秘密の項目では Value を nil にする。
@@ -60,7 +61,7 @@ type SpecRecord struct {
 // 暗号化に失敗したら、値を含めずに失敗を返す(エラーの文に秘密の値を入れないため、元のエラーは包むだけにする)。
 func (spec Spec) Record(workloadID sharedmodel.WorkloadID, seal Sealer) (SpecRecord, error) {
 	record := SpecRecord{
-		WorkloadID: workloadID, Version: spec.version, Image: spec.image, ImageDigest: spec.digest,
+		WorkloadID: workloadID, Version: spec.version, Image: spec.image.String(), ImageDigest: spec.digest.String(),
 		Command: spec.command, Args: spec.args,
 		CPUMillis: spec.resources.CPUMillis, MemoryMiB: spec.resources.MemoryMiB, EphemeralStorageMiB: spec.resources.EphemeralStorageMiB,
 		StopGraceSeconds: spec.stopGraceSeconds, DeployTimeoutSeconds: spec.deployTimeoutSeconds,
@@ -70,7 +71,7 @@ func (spec Spec) Record(workloadID sharedmodel.WorkloadID, seal Sealer) (SpecRec
 	for _, env := range spec.env {
 		item := EnvRecord{Name: env.name}
 		if env.secret {
-			sealed, err := seal(env.value)
+			sealed, err := seal(env.value, secret.Slot{WorkloadID: workloadID.String(), Version: spec.version, Kind: secret.SlotEnv, Name: env.name})
 			if err != nil {
 				return SpecRecord{}, fmt.Errorf("環境変数 %s の暗号化: %w", env.name, err)
 			}
@@ -84,7 +85,7 @@ func (spec Spec) Record(workloadID sharedmodel.WorkloadID, seal Sealer) (SpecRec
 	for _, file := range spec.files {
 		item := FileRecord{Path: file.path}
 		if file.secret {
-			sealed, err := seal(file.content)
+			sealed, err := seal(file.content, secret.Slot{WorkloadID: workloadID.String(), Version: spec.version, Kind: secret.SlotFile, Name: file.path})
 			if err != nil {
 				return SpecRecord{}, fmt.Errorf("ファイル %s の暗号化: %w", file.path, err)
 			}
@@ -106,7 +107,7 @@ func (spec Spec) Record(workloadID sharedmodel.WorkloadID, seal Sealer) (SpecRec
 // 新しい版と今の版の比較(段階 3)で復号が要るときは、そのときに足す。
 func RestoreSpec(record SpecRecord) Spec {
 	spec := Spec{
-		version: record.Version, image: record.Image, digest: record.ImageDigest,
+		version: record.Version, image: ImageRef(record.Image), digest: ImageDigest(record.ImageDigest),
 		command: record.Command, args: record.Args,
 		resources:        Resources{CPUMillis: record.CPUMillis, MemoryMiB: record.MemoryMiB, EphemeralStorageMiB: record.EphemeralStorageMiB},
 		stopGraceSeconds: record.StopGraceSeconds, deployTimeoutSeconds: record.DeployTimeoutSeconds,

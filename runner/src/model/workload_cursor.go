@@ -2,7 +2,7 @@ package model
 
 import (
 	"encoding/base64"
-	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -16,31 +16,22 @@ type WorkloadCursor struct {
 	ID        sharedmodel.WorkloadID
 }
 
-// Encode は、中身を見せない文字列にする。PaaS が中身に頼らず、そのまま返すだけにするため。
+// Encode は、中身を見せない文字列にする。
 func (cursor WorkloadCursor) Encode() string {
-	raw := fmt.Sprintf("%d,%s", cursor.CreatedAt.UnixMicro(), cursor.ID)
-	return base64.RawURLEncoding.EncodeToString([]byte(raw))
+	return encodeCursor(cursor.CreatedAt, cursor.ID.String())
 }
 
 // DecodeWorkloadCursor は、Encode した文字列を元に戻す。壊れていれば ErrInvalidCursor。
 func DecodeWorkloadCursor(encoded string) (WorkloadCursor, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(encoded)
+	createdAt, id, err := decodeCursor(encoded)
 	if err != nil {
-		return WorkloadCursor{}, ErrInvalidCursor
-	}
-	micros, id, found := strings.Cut(string(raw), ",")
-	if !found || id == "" {
-		return WorkloadCursor{}, ErrInvalidCursor
-	}
-	value, err := strconv.ParseInt(micros, 10, 64)
-	if err != nil {
-		return WorkloadCursor{}, ErrInvalidCursor
+		return WorkloadCursor{}, err
 	}
 	parsedID, err := ParseWorkloadID(id)
 	if err != nil {
 		return WorkloadCursor{}, ErrInvalidCursor
 	}
-	return WorkloadCursor{CreatedAt: time.UnixMicro(value).UTC(), ID: parsedID}, nil
+	return WorkloadCursor{CreatedAt: createdAt, ID: parsedID}, nil
 }
 
 // WorkloadPage は、Workload の一覧の1ページ分。
@@ -66,7 +57,8 @@ func DecodeSpecCursor(encoded string) (SpecCursor, error) {
 		return SpecCursor{}, ErrInvalidCursor
 	}
 	version, err := strconv.Atoi(strings.TrimPrefix(string(raw), "v"))
-	if err != nil || version < 1 {
+	// DB の版は int32 なので、超える値は DB への問い合わせが失敗して 500 になる。ここで 400 にする
+	if err != nil || version < 1 || version > math.MaxInt32 {
 		return SpecCursor{}, ErrInvalidCursor
 	}
 	return SpecCursor{Version: version}, nil

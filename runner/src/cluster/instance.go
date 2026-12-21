@@ -48,9 +48,9 @@ func (cluster *InstanceCluster) List(ctx context.Context, tenantID sharedmodel.T
 
 // observe は、Kubernetes の Pod から、状態の判断に使う事実だけを取り出す。
 // 状態の判断は model が行う。Kubernetes の自由文(message)は、環境の情報が混ざるので読まない。
-func observe(pod *corev1.Pod) model.PodObservation {
-	observation := model.PodObservation{
-		Name: pod.Name, Phase: string(pod.Status.Phase), Deleting: pod.DeletionTimestamp != nil,
+func observe(pod *corev1.Pod) model.InstanceObservation {
+	observation := model.InstanceObservation{
+		Name: pod.Name, Phase: translatePhase(pod.Status.Phase), Deleting: pod.DeletionTimestamp != nil,
 		SpecVersion: parseSpecVersion(pod.Labels[sharedmodel.LabelSpecVersion]),
 		StartedAt:   timePointer(pod.Status.StartTime),
 	}
@@ -67,14 +67,30 @@ func observe(pod *corev1.Pod) model.PodObservation {
 	case status.State.Waiting != nil:
 		observation.WaitingReason = status.State.Waiting.Reason
 	}
-	// 今終わっている(これから再起動する)ときも、前に終わったときの記録として扱う
-	for _, terminated := range []*corev1.ContainerStateTerminated{status.LastTerminationState.Terminated, status.State.Terminated} {
+	// 今終わっているもの(State)が、前回のもの(LastTerminationState)より新しいので、先に見る
+	for _, terminated := range []*corev1.ContainerStateTerminated{status.State.Terminated, status.LastTerminationState.Terminated} {
 		if terminated != nil {
-			observation.LastTermination = &model.Termination{Reason: terminated.Reason, ExitCode: int(terminated.ExitCode)}
+			observation.Termination = &model.Termination{Reason: terminated.Reason, ExitCode: int(terminated.ExitCode)}
 			break
 		}
 	}
 	return observation
+}
+
+// translatePhase は、Pod の phase を、model の言葉(InstancePhase)にする。知らない値は unknown。
+func translatePhase(phase corev1.PodPhase) model.InstancePhase {
+	switch phase {
+	case corev1.PodPending:
+		return model.PhasePending
+	case corev1.PodRunning:
+		return model.PhaseRunning
+	case corev1.PodSucceeded:
+		return model.PhaseSucceeded
+	case corev1.PodFailed:
+		return model.PhaseFailed
+	default:
+		return model.PhaseUnknown
+	}
 }
 
 // parseSpecVersion は、Pod のラベルの Spec の版を読む。読めなければ 0(版が分からない)。

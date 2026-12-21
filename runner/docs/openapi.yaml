@@ -245,7 +245,8 @@ paths:
         - 404: Tenant が無い
         - 409: Tenant が削除中(`deleting`)、同じ name が Tenant の中にある(削除中も含む。`name_taken`)、Workload の数が上限を超える(`quota_exceeded`。削除中のものも、消え終わるまで数える)、
           マウントする Volume が無いか削除中、専有の Volume を他の Workload が使っている、専有の Volume を使うのに `count` が 2 以上(Volume は段階 5)
-        - 502: レジストリに問い合わせられない(`registry_unavailable`)
+        - 502: レジストリに問い合わせられない(`registry_unavailable`)。許していない宛先(内部のアドレスなど)のレジストリも同じ。
+          許す範囲は環境変数 `REGISTRY_ALLOWED_CIDRS` で足す
       operationId: createWorkload
       requestBody:
         required: true
@@ -514,11 +515,11 @@ paths:
       tags: [specs]
       summary: Spec の版の一覧
       description: |
-        新しい版から並ぶ。cursor は版。段階 2 では v1 だけが返る。
+        新しい版から並ぶ。cursor は版。段階 2 では v1 だけが返る。`limit` は 1 から 20(既定 10)。
         秘密の値は返さない(`secret: true` だけを返す)。Workload の鍵: `workload.read`
       operationId: listSpecs
       parameters:
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/SpecLimit"
         - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
@@ -1034,6 +1035,15 @@ components:
         minimum: 1
         maximum: 500
         default: 100
+    SpecLimit:
+      name: limit
+      in: query
+      description: Spec の1件は大きい(env と files を含む)ので、Workload などの一覧より小さい
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 10
     Cursor:
       name: cursor
       in: query
@@ -1327,6 +1337,7 @@ components:
           example: nginx:1.27-alpine
         command:
           type: array
+          description: "`args` と合わせて 1000 個まで、合計 64KiB まで"
           items:
             type: string
         args:
@@ -1426,10 +1437,11 @@ components:
           type: string
           description: |
             英字、数字、`-`、`_`、`.` だけで、数字で始めない(1〜253 文字)。重複は 400。
-            `LAUNCHS_` で始まる名前は、実行基盤が使うので 400。1000 個まで。
+            `LAUNCHS_` で始まる名前は、実行基盤が使うので 400。`.` だけの名前と `..` で始まる名前も 400。1000 個まで。
           example: DATABASE_URL
         value:
           type: string
+          description: 必須(省略と null は 400)。空の文字列は通る。「名前=値」は 131071 バイトまで
         secret:
           type: boolean
           default: false
@@ -1455,12 +1467,13 @@ components:
         path:
           type: string
           description: |
-            コンテナの中の絶対パス。`..`、`//`、末尾の `/` を含まない整えた形で、`/` と `:` を含まない(4096 バイトまで)。
+            コンテナの中の絶対パス。`/` で始まり、`..`、`//`、末尾の `/` を含まない整えた形にする。`/` だけの指定と、`:` を含む指定は 400。
+            全体で 4096 バイトまで、`/` で区切った1つの名前は 255 バイトまで。
             `/proc`、`/sys`、`/dev` の下は 400。重複と、片方がもう片方の親になる組(`/a` と `/a/b`)も 400。100 個まで。
           example: /etc/nginx/conf.d/default.conf
         content:
           type: string
-          description: ファイルの中身(UTF-8 の文字列)
+          description: ファイルの中身(UTF-8 の文字列)。必須(省略と null は 400)。空の文字列は通る
         secret:
           type: boolean
           default: false
@@ -1631,7 +1644,9 @@ components:
           type: string
           nullable: true
           description: |
-            待ちの理由と、前に終わったときの理由と終了コード(例: `CrashLoopBackOff、前回: OOMKilled(終了コード 137)`)。
+            失敗とみなす待ちの理由(`CrashLoopBackOff`、`ImagePullBackOff`、`ErrImagePull`、`InvalidImageName`、`CreateContainerConfigError`、
+            `CreateContainerError`、`RunContainerError`。`ContainerCreating` などの正常な待ちは入れない)と、
+            一番新しい終了の理由と終了コード(例: `CrashLoopBackOff、直近の終了: OOMKilled(終了コード 137)`)。
             Kubernetes が返す自由文は、環境の情報が混ざることがあるので入れない
 
     # ---------------------------------------------------------- ログ
@@ -1816,7 +1831,7 @@ components:
               description: 人が読むための説明(日本語)。変わることがある
             details:
               type: array
-              description: 入力の不正(400)のとき、項目ごとの理由
+              description: 入力の不正(400)のとき、項目ごとの理由。100 件までで、超えるときは最後の1件(`field` は空)で、切った件数を知らせる
               items:
                 type: object
                 required: [field, message]

@@ -60,6 +60,10 @@ dev-docs/             開発者向けドキュメント
 
 `controller` -> `service` -> `repository`(DB)と `cluster`(Kubernetes)。`model` はどの層からも使う。
 
+`service` は、イメージを digest に固定するとき、interface を通して `registry`(コンテナレジストリへの問い合わせ。runner の中のパッケージ)を使う。`registry` は DB と Kubernetes を扱わず、API の項目名を知らない(書き方の誤りは `model.ErrInvalidImage` で返し、項目の場所は `service` が付ける)。lint の層の規則(depguard)の対象には、まだ入っていない。
+
+接続先の確認(SSRF の防止): `registry` は、名前の解決の後、接続の直前に、実際の IP を確かめる(`net.Dialer` の `Control`)。公開のアドレス以外(ループバック、プライベート、リンクローカル、CGNAT、NAT64、6to4 など)には接続せず、リダイレクトと認証の取得先(token の realm)にも同じ確認を通す。環境変数のプロキシは使わない。断った接続は `registry_unavailable`(502)になる。許す範囲は環境変数 `REGISTRY_ALLOWED_CIDRS` で足す。
+
 呼び出し先は interface で受け取る。`/healthz` は業務ロジックが無いので `controller` から `repository` と `cluster` を直接呼ぶ。
 
 ## 起動の順番
@@ -97,6 +101,9 @@ dev-docs/             開発者向けドキュメント
 - 秘密の値(`secret: true` の env と files)は `shared/secret` の `Value` で持ち、出力(文字列、JSON、ログ)に値が出ない。DB には AES-GCM の暗号文と鍵の ID だけが入る。鍵は環境変数 `SECRET_ENCRYPTION_KEY`。
 - Instance の一覧は DB に持たず、runner が Kubernetes の Pod を読む(`runner/src/cluster`)。読めなければ 503。
 - 値の上限は環境変数 `MAX_*`(`runner/src/config`)で変えられる。
+- 暗号文は置き場所(Workload の ID、版、env か file、名前)に結び付ける(AES-GCM の追加認証データ。`shared/secret` の `Slot`)。DB に書ける人が、暗号文を別の場所に写しても復号できない。
+- `workloads.generation`(runner。台数を変えるたびに +1)と `observed_generation`(watcher)が違う間、API は `progressing` を返す(変えた直後に古い `running` が返らない)。同じ台数への変更は増やさない。
+- Instance の問い合わせには 5 秒の上限がある。`last_error` は、失敗とみなす待ちの理由と、一番新しい終了だけを入れる。
 
 ## API の認証
 

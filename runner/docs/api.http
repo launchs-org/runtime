@@ -123,8 +123,8 @@ Content-Type: application/json
 GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs/1
 Authorization: Bearer {{paasApiKey}}
 
-### Spec の版の一覧(新しい版から)
-GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs
+### Spec の版の一覧(新しい版から。limit は 1 から 20、既定 10)
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs?limit=10
 Authorization: Bearer {{paasApiKey}}
 
 ### 動いている Instance の一覧(Kubernetes から読む)

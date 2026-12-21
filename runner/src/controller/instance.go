@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -39,4 +40,27 @@ func (ctrl *InstanceController) list(writer http.ResponseWriter, request *http.R
 		items = append(items, newInstanceResponse(instance))
 	}
 	writeJSON(writer, http.StatusOK, map[string]any{"items": items})
+}
+
+// instanceResponse は Instance の応答(runner/docs/openapi.yaml の Instance)。
+type instanceResponse struct {
+	ID          string  `json:"id"`
+	SpecVersion int     `json:"spec_version"`
+	State       string  `json:"state"`
+	Restarts    int     `json:"restarts"`
+	StartedAt   *string `json:"started_at"`
+	LastError   *string `json:"last_error"`
+}
+
+// newInstanceResponse は Instance を応答の形にする。
+func newInstanceResponse(instance model.Instance) instanceResponse {
+	var startedAt *string
+	if instance.StartedAt != nil {
+		text := instance.StartedAt.UTC().Format(time.RFC3339Nano)
+		startedAt = &text
+	}
+	return instanceResponse{
+		ID: instance.ID, SpecVersion: instance.SpecVersion, State: string(instance.State), Restarts: instance.Restarts,
+		StartedAt: startedAt, LastError: instance.LastError,
+	}
 }

@@ -50,7 +50,7 @@ type specResponse struct {
 // 秘密の値は、model が値を渡さない(PlainValue と PlainContent が false を返す)ので、ここで値を持つことがない。
 func newSpecResponse(spec model.Spec) specResponse {
 	response := specResponse{
-		Version: spec.Version(), Image: spec.Image(), ImageDigest: spec.ImageDigest(), Command: spec.Command(), Args: spec.Args(),
+		Version: spec.Version(), Image: spec.Image().String(), ImageDigest: spec.ImageDigest().String(), Command: spec.Command(), Args: spec.Args(),
 		Env: []envResponse{}, Files: []fileResponse{}, Ports: []portBody{},
 		StopGraceSeconds: spec.StopGraceSeconds(), DeployTimeoutSeconds: spec.DeployTimeoutSeconds(),
 		Mounts: []struct{}{}, APIPermissions: []struct{}{}, CreatedAt: spec.CreatedAt().UTC().Format(time.RFC3339Nano),
@@ -76,27 +76,4 @@ func newSpecResponse(spec model.Spec) specResponse {
 		response.Ports = append(response.Ports, portBody{Name: port.Name().String(), Port: port.Number(), Protocol: string(port.Protocol())})
 	}
 	return response
-}
-
-// instanceResponse は Instance の応答(runner/docs/openapi.yaml の Instance)。
-type instanceResponse struct {
-	ID          string  `json:"id"`
-	SpecVersion int     `json:"spec_version"`
-	State       string  `json:"state"`
-	Restarts    int     `json:"restarts"`
-	StartedAt   *string `json:"started_at"`
-	LastError   *string `json:"last_error"`
-}
-
-// newInstanceResponse は Instance を応答の形にする。
-func newInstanceResponse(instance model.Instance) instanceResponse {
-	var startedAt *string
-	if instance.StartedAt != nil {
-		text := instance.StartedAt.UTC().Format(time.RFC3339Nano)
-		startedAt = &text
-	}
-	return instanceResponse{
-		ID: instance.ID, SpecVersion: instance.SpecVersion, State: string(instance.State), Restarts: instance.Restarts,
-		StartedAt: startedAt, LastError: instance.LastError,
-	}
 }

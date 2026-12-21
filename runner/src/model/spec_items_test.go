@@ -78,10 +78,35 @@ func TestName_New(test *testing.T) {
 	}
 }
 
+// fillEnvValues は、value を省いた環境変数に空の値を入れる。名前の決まりなど、value 以外を確かめるテストで、
+// 「value が必須」の指摘が混ざらないようにするため(必須の確認は TestSpec_ValueRequired が行う)。
+func fillEnvValues(inputs []EnvInput) []EnvInput {
+	filled := make([]EnvInput, len(inputs))
+	for index, input := range inputs {
+		if input.Value == nil {
+			input.Value = plain("")
+		}
+		filled[index] = input
+	}
+	return filled
+}
+
+// fillFileContents は、content を省いたファイルに空の中身を入れる(fillEnvValues と同じ理由)。
+func fillFileContents(inputs []FileInput) []FileInput {
+	filled := make([]FileInput, len(inputs))
+	for index, input := range inputs {
+		if input.Content == nil {
+			input.Content = plain("")
+		}
+		filled[index] = input
+	}
+	return filled
+}
+
 // validateEnv は、環境変数だけを確かめて、不正の項目の場所を返す。
 func validateEnv(inputs []EnvInput) []string {
 	input := validSpecInput()
-	input.Env = inputs
+	input.Env = fillEnvValues(inputs)
 	_, err := NewSpec("spec", input, testLimits())
 	return problemFields(err)
 }
@@ -104,11 +129,15 @@ func TestSpec_Env(test *testing.T) {
 		{"LAUNCHS_ で始まると断る", []EnvInput{{Name: "LAUNCHS_API_TOKEN"}}, "spec.env[0].name"},
 		{"launchs_ は別の名前なので通る", []EnvInput{{Name: "launchs_x"}}, ""},
 		{"LAUNCHS だけ(_ なし)は通る", []EnvInput{{Name: "LAUNCHS"}}, ""},
+		{"名前が . だけなら断る", []EnvInput{{Name: "."}}, "spec.env[0].name"},
+		{"名前が .. で始まると断る", []EnvInput{{Name: "..x"}}, "spec.env[0].name"},
+		{"名前が .. だけなら断る", []EnvInput{{Name: ".."}}, "spec.env[0].name"},
+		{"名前が . で始まっても、.. でなければ通る", []EnvInput{{Name: ".x"}}, ""},
 		{"重複は断る", []EnvInput{{Name: "A"}, {Name: "A"}}, "spec.env[1].name"},
 		{"大文字小文字が違えば別の名前", []EnvInput{{Name: "A"}, {Name: "a"}}, ""},
-		{"value の NUL は断る", []EnvInput{{Name: "A", Value: "x\x00"}}, "spec.env[0].value"},
-		{"空の value は通る", []EnvInput{{Name: "A", Value: ""}}, ""},
-		{"秘密の値の NUL も断る", []EnvInput{{Name: "A", Value: "\x00", Secret: true}}, "spec.env[0].value"},
+		{"value の NUL は断る", []EnvInput{{Name: "A", Value: plain("x\x00")}}, "spec.env[0].value"},
+		{"空の value は通る", []EnvInput{{Name: "A", Value: plain("")}}, ""},
+		{"秘密の値の NUL も断る", []EnvInput{{Name: "A", Value: plain("\x00"), Secret: true}}, "spec.env[0].value"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -126,9 +155,20 @@ func TestSpec_Env(test *testing.T) {
 // validateFiles は、ファイルだけを確かめて、不正の項目の場所を返す。
 func validateFiles(inputs []FileInput) []string {
 	input := validSpecInput()
-	input.Files = inputs
+	input.Files = fillFileContents(inputs)
 	_, err := NewSpec("spec", input, testLimits())
 	return problemFields(err)
+}
+
+// longPath は、要素が 255 バイトを超えない、指定のバイト数の path を作る。
+func longPath(total int) string {
+	path := ""
+	for len(path) < total {
+		room := total - len(path)
+		element := strings.Repeat("a", min(100, room-1))
+		path += "/" + element
+	}
+	return path
 }
 
 // TestSpec_Files は、ファイルの path と中身の決まりを確かめる。
@@ -152,13 +192,16 @@ func TestSpec_Files(test *testing.T) {
 		{"/proc 自体も断る", []FileInput{{Path: "/proc"}}, "spec.files[0].path"},
 		{"/process は通る(/proc の前方一致ではない)", []FileInput{{Path: "/process/x"}}, ""},
 		{"NUL を含む path は断る", []FileInput{{Path: "/a\x00b"}}, "spec.files[0].path"},
-		{"4096 バイトちょうどは通る", []FileInput{{Path: "/" + strings.Repeat("a", 4095)}}, ""},
-		{"4097 バイトは断る", []FileInput{{Path: "/" + strings.Repeat("a", 4096)}}, "spec.files[0].path"},
+		{"4096 バイトちょうどは通る", []FileInput{{Path: longPath(4096)}}, ""},
+		{"4097 バイトは断る", []FileInput{{Path: longPath(4097)}}, "spec.files[0].path"},
+		{"1つの要素が 255 バイトちょうどなら通る", []FileInput{{Path: "/" + strings.Repeat("a", 255)}}, ""},
+		{"1つの要素が 256 バイトなら断る", []FileInput{{Path: "/" + strings.Repeat("a", 256)}}, "spec.files[0].path"},
+		{"2つ目の要素が 256 バイトでも断る", []FileInput{{Path: "/a/" + strings.Repeat("b", 256)}}, "spec.files[0].path"},
 		{"重複は断る", []FileInput{{Path: "/a"}, {Path: "/a"}}, "spec.files[1].path"},
 		{"/a の後に /a/b は断る(親がファイル)", []FileInput{{Path: "/a"}, {Path: "/a/b"}}, "spec.files[1].path"},
 		{"/a/b の後に /a は断る(子がある)", []FileInput{{Path: "/a/b"}, {Path: "/a"}}, "spec.files[1].path"},
 		{"/a と /ab は別なので通る", []FileInput{{Path: "/a"}, {Path: "/ab"}}, ""},
-		{"content の NUL は断る", []FileInput{{Path: "/a", Content: "x\x00"}}, "spec.files[0].content"},
+		{"content の NUL は断る", []FileInput{{Path: "/a", Content: plain("x\x00")}}, "spec.files[0].content"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {

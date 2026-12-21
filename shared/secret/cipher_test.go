@@ -23,18 +23,23 @@ func newTestCipher(test *testing.T, fill byte) *Cipher {
 	return cipher
 }
 
+// testSlot は、テストに使う置き場所。
+func testSlot() Slot {
+	return Slot{WorkloadID: "w-1", Version: 1, Kind: SlotEnv, Name: "TOKEN"}
+}
+
 // TestCipher_SealOpen は、暗号化と復号の往復と、同じ値でも暗号文が毎回違うことを確かめる。
 func TestCipher_SealOpen(test *testing.T) {
 	cipher := newTestCipher(test, 1)
 	for _, plain := range []string{"", "p@ssw0rd", "日本語の値", strings.Repeat("x", 1<<20)} {
-		sealed, err := cipher.Seal(NewValue(plain))
+		sealed, err := cipher.Seal(NewValue(plain), testSlot())
 		if err != nil {
 			test.Fatal(err)
 		}
-		if strings.Contains(sealed.Ciphertext, "p@ssw0rd") {
+		if plain == "p@ssw0rd" && strings.Contains(sealed.Ciphertext, plain) {
 			test.Error("暗号文に平文が含まれています")
 		}
-		opened, err := cipher.Open(sealed)
+		opened, err := cipher.Open(sealed, testSlot())
 		if err != nil || opened.Reveal() != plain {
 			test.Errorf("往復で戻りません: %v", err)
 		}
@@ -42,8 +47,8 @@ func TestCipher_SealOpen(test *testing.T) {
 			test.Errorf("鍵の ID が付いていません: %q", sealed.KeyID)
 		}
 	}
-	first, _ := cipher.Seal(NewValue("same"))
-	second, _ := cipher.Seal(NewValue("same"))
+	first, _ := cipher.Seal(NewValue("same"), testSlot())
+	second, _ := cipher.Seal(NewValue("same"), testSlot())
 	if first.Ciphertext == second.Ciphertext {
 		test.Error("同じ値の暗号文が同じです(nonce が毎回違うはずです)")
 	}
@@ -53,13 +58,17 @@ func TestCipher_SealOpen(test *testing.T) {
 func TestCipher_OpenFailure(test *testing.T) {
 	cipher := newTestCipher(test, 1)
 	other := newTestCipher(test, 2)
-	sealed, err := cipher.Seal(NewValue("value"))
+	sealed, err := cipher.Seal(NewValue("value"), testSlot())
 	if err != nil {
 		test.Fatal(err)
 	}
-	raw, _ := base64.StdEncoding.DecodeString(sealed.Ciphertext)
+	raw, err := base64.StdEncoding.DecodeString(sealed.Ciphertext)
+	if err != nil {
+		test.Fatal(err)
+	}
 	flipped := append([]byte{}, raw...)
 	flipped[len(flipped)-1] ^= 1
+	badNonce := append([]byte{raw[0] ^ 1}, raw[1:]...)
 
 	cases := []struct {
 		name   string
@@ -67,7 +76,7 @@ func TestCipher_OpenFailure(test *testing.T) {
 		want   error
 	}{
 		{"暗号文を1バイト変えると失敗する", Sealed{Ciphertext: base64.StdEncoding.EncodeToString(flipped), KeyID: sealed.KeyID}, ErrDecrypt},
-		{"nonce を変えると失敗する", Sealed{Ciphertext: base64.StdEncoding.EncodeToString(append([]byte{raw[0] ^ 1}, raw[1:]...)), KeyID: sealed.KeyID}, ErrDecrypt},
+		{"nonce を変えると失敗する", Sealed{Ciphertext: base64.StdEncoding.EncodeToString(badNonce), KeyID: sealed.KeyID}, ErrDecrypt},
 		{"短い暗号文でも panic せず失敗する", Sealed{Ciphertext: base64.StdEncoding.EncodeToString([]byte("abc")), KeyID: sealed.KeyID}, ErrDecrypt},
 		{"空の暗号文は失敗する", Sealed{Ciphertext: "", KeyID: sealed.KeyID}, ErrDecrypt},
 		{"base64 でない暗号文は失敗する", Sealed{Ciphertext: "***", KeyID: sealed.KeyID}, ErrDecrypt},
@@ -75,10 +84,47 @@ func TestCipher_OpenFailure(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			if _, err := cipher.Open(testCase.sealed); !errors.Is(err, testCase.want) {
+			if _, err := cipher.Open(testCase.sealed, testSlot()); !errors.Is(err, testCase.want) {
 				test.Errorf("%v のはずが %v でした", testCase.want, err)
 			}
 		})
+	}
+}
+
+// TestCipher_SlotBinding は、暗号文を別の置き場所に写すと復号に失敗することを確かめる。
+func TestCipher_SlotBinding(test *testing.T) {
+	cipher := newTestCipher(test, 1)
+	sealed, err := cipher.Seal(NewValue("value"), testSlot())
+	if err != nil {
+		test.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		slot Slot
+	}{
+		{"別の Workload", Slot{WorkloadID: "w-2", Version: 1, Kind: SlotEnv, Name: "TOKEN"}},
+		{"別の版", Slot{WorkloadID: "w-1", Version: 2, Kind: SlotEnv, Name: "TOKEN"}},
+		{"別の種類", Slot{WorkloadID: "w-1", Version: 1, Kind: SlotFile, Name: "TOKEN"}},
+		{"別の名前", Slot{WorkloadID: "w-1", Version: 1, Kind: SlotEnv, Name: "OTHER"}},
+		{"区切り文字をずらした組(w-1 と TOKEN を w と -1TOKEN にする)", Slot{WorkloadID: "w", Version: 1, Kind: SlotEnv, Name: "-1TOKEN"}},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name+"では復号に失敗する", func(test *testing.T) {
+			if _, err := cipher.Open(sealed, testCase.slot); !errors.Is(err, ErrDecrypt) {
+				test.Errorf("ErrDecrypt のはずが %v でした", err)
+			}
+		})
+	}
+	// 項目の境界をずらしても、同じ列にならない(長さを前に付けているため)
+	boundaries := []struct{ left, right Slot }{
+		{Slot{WorkloadID: "ab", Version: 1, Kind: SlotEnv, Name: "c"}, Slot{WorkloadID: "a", Version: 1, Kind: SlotEnv, Name: "bc"}},
+		{Slot{WorkloadID: "w", Version: 1, Kind: "env", Name: "x"}, Slot{WorkloadID: "w", Version: 1, Kind: "en", Name: "vx"}},
+		{Slot{WorkloadID: "w", Version: 1, Kind: "env", Name: ""}, Slot{WorkloadID: "w", Version: 1, Kind: "en", Name: "v"}},
+	}
+	for _, pair := range boundaries {
+		if bytes.Equal(pair.left.encode(), pair.right.encode()) {
+			test.Errorf("項目の境界が違う組の符号が同じです: %+v、%+v", pair.left, pair.right)
+		}
 	}
 }
 
@@ -106,14 +152,15 @@ func TestNewCipher_InvalidKey(test *testing.T) {
 	}
 }
 
-// TestCipher_KeyID は、鍵の ID が鍵から決まる(同じ鍵なら同じ、違う鍵なら違う)ことを確かめる。
+// TestCipher_KeyID は、鍵の ID が、鍵の SHA-256 の先頭 8 バイトの 16 進数に固定されていることを確かめる。
+// 期待値は、0x01 を 32 個並べた鍵の SHA-256 を、別に計算したもの。ID の決め方が変わると、DB の暗号文が読めなくなる。
 func TestCipher_KeyID(test *testing.T) {
 	first, second, third := newTestCipher(test, 1), newTestCipher(test, 1), newTestCipher(test, 2)
+	if first.KeyID() != "72cd6e8422c407fb" {
+		test.Errorf("鍵の ID が固定の値のはずが %q でした", first.KeyID())
+	}
 	if first.KeyID() != second.KeyID() || first.KeyID() == third.KeyID() {
 		test.Error("鍵の ID が鍵から決まっていません")
-	}
-	if len(first.KeyID()) != 16 {
-		test.Errorf("鍵の ID は 16 文字の 16 進数のはずが %q でした", first.KeyID())
 	}
 }
 
@@ -127,7 +174,7 @@ func (failingReader) Read([]byte) (int, error) { return 0, errors.New("乱数が
 func TestCipher_SealRandomFailure(test *testing.T) {
 	cipher := newTestCipher(test, 1)
 	cipher.random = failingReader{}
-	if _, err := cipher.Seal(NewValue("value")); err == nil {
+	if _, err := cipher.Seal(NewValue("value"), testSlot()); err == nil {
 		test.Error("乱数が取れないのに暗号化できてしまいました")
 	}
 }

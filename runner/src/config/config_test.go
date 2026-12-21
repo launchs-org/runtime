@@ -125,3 +125,49 @@ func TestConfig_LimitsInvalid(test *testing.T) {
 		}
 	}
 }
+
+// TestConfig_RegistryAllowedCIDRs は、REGISTRY_ALLOWED_CIDRS の既定(空)、読み込み、不正な値で起動を止めることを確かめる。
+func TestConfig_RegistryAllowedCIDRs(test *testing.T) {
+	cases := []struct {
+		name    string
+		value   string
+		want    []string
+		wantErr bool
+	}{
+		{"未設定なら空(内部のアドレスには接続しない)", "", nil, false},
+		{"空白だけも空", "  ", nil, false},
+		{"1つ", "10.0.0.0/8", []string{"10.0.0.0/8"}, false},
+		{"カンマ区切りで複数、空白は無視", "10.0.0.0/8, fd00::/8", []string{"10.0.0.0/8", "fd00::/8"}, false},
+		{"ホスト部があれば、範囲に直す", "10.1.2.3/8", []string{"10.0.0.0/8"}, false},
+		{"CIDR でない値は失敗", "10.0.0.1", nil, true},
+		{"読めない値は失敗", "not-a-cidr", nil, true},
+		{"1つでも不正なら失敗", "10.0.0.0/8,xxx", nil, true},
+		{"空の項目があれば失敗", "10.0.0.0/8,,192.168.0.0/16", nil, true},
+		{"末尾のカンマは失敗", "10.0.0.0/8,", nil, true},
+		{"範囲外の長さは失敗", "10.0.0.0/33", nil, true},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			setRequiredEnv(test)
+			test.Setenv("REGISTRY_ALLOWED_CIDRS", testCase.value)
+			cfg, err := Load()
+			if testCase.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "REGISTRY_ALLOWED_CIDRS") {
+					test.Fatalf("REGISTRY_ALLOWED_CIDRS の名前を出して失敗するはずが %v でした", err)
+				}
+				return
+			}
+			if err != nil {
+				test.Fatal(err)
+			}
+			if len(cfg.RegistryAllowedCIDRs) != len(testCase.want) {
+				test.Fatalf("%v のはずが %v でした", testCase.want, cfg.RegistryAllowedCIDRs)
+			}
+			for index, want := range testCase.want {
+				if cfg.RegistryAllowedCIDRs[index].String() != want {
+					test.Errorf("%s のはずが %s でした", want, cfg.RegistryAllowedCIDRs[index])
+				}
+			}
+		})
+	}
+}
