@@ -1,0 +1,83 @@
+# 設計
+
+目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
+
+全体の図は `dev-docs/architecture.drawio`(draw.io で開く)にある。図は段階 0 より前の形のままで、段階が進んだら描き直す。
+
+## サービス
+
+| サービス | 役割 | 状態 |
+|---|---|---|
+| migrate | DB のマイグレーションと、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
+| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 0(認証、エラーの形、`/healthz`) |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 0(リーダーの選出、クラスタの確認) |
+| watcher | Kubernetes → DB(状態の書き戻し) | 段階 0(リーダーの選出、クラスタの確認) |
+| logger | ログを受け取って DB に書く | 段階 7 で作る |
+| backend | PaaS | 未着手 |
+
+## ディレクトリ
+
+```
+CLAUDE.md
+compose.yaml / compose.k3s.yaml / Taskfile.yml / README.md
+shared/
+  model/              サービスで共有するモデル
+  kube/               Kubernetes への接続
+  database/           PostgreSQL への接続、リーダーの選出、クラスタの確認
+migrate/
+  Dockerfile / docs/
+  migration/          番号付きの SQL(goose)。Go のパッケージに埋め込む
+    testdb/           DB を使うテストのための、使い捨てのデータベース
+  src/                main.go / config / repository / cluster / service
+runner/
+  Dockerfile
+  docs/openapi.yaml   API 仕様(新しい設計の全体。まだ一部しか実装していない)
+  docs/api.http       REST Client 用リクエスト(実装済みの API だけ)
+  src/                main.go / config / model / controller / service / repository / cluster
+reconciler/
+  Dockerfile / docs/
+  src/                main.go / config / service / repository / cluster
+watcher/
+  Dockerfile / docs/
+  src/                main.go / config / service / repository / cluster
+e2e/                  E2E テスト(task e2e)
+tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、カバレッジの下限)
+dev-docs/             開発者向けドキュメント
+  specs/              段階ごとの仕様書(template.md から作る)
+.golangci.yml         lint の設定(層の依存なども止める)
+.claude/              Claude Code の hooks、レビュー用の agent、スキル phase-review
+.githooks/            git の hooks(task hooks:install で有効にする)
+.github/              CI(GitHub Actions)と PR のひな形
+```
+
+## 層の依存
+
+`controller` -> `service` -> `repository`(DB)と `cluster`(Kubernetes)。`model` はどの層からも使う。
+
+呼び出し先は interface で受け取る。`/healthz` は業務ロジックが無いので `controller` から `repository` と `cluster` を直接呼ぶ。
+
+## 起動の順番
+
+1. PostgreSQL
+2. migrate: マイグレーションを適用し、kube-system の UID を `cluster` テーブルに記録する(記録があれば同じかを確かめる)。失敗したら他のサービスは起動しない。
+3. runner、reconciler、watcher: 起動時に、DB に記録したクラスタと接続先が同じかを確かめ、違えば止まる。
+
+## Kubernetes への接続認証
+
+- 接続の処理は `shared/kube` にあり、各サービスの `cluster` が埋め込んで使う。
+- kubeconfig があればそれを、無ければ Pod の ServiceAccount を使う。
+- 起動時に kube-system の namespace を読み、認証と、クラスタの ID を確かめる。
+
+## リーダーの選出
+
+- reconciler と watcher は複数台で動かしてよい。`shared/database` の `Leader` が、PostgreSQL の `pg_try_advisory_lock` でリーダーを1台だけ選ぶ。
+- ロックは専用の接続に結び付けて持ち、5 秒ごとにその接続が生きているかを確かめる。切れていたら仕事を止め、もう一度リーダーになるのを試す。
+- 使い終わった接続はプールに戻さずに捨てる。ロックを持ったままの接続が使い回されないようにするため。
+- DB の接続には、切断に早く気づくための設定(`idle_in_transaction_session_timeout`、TCP の keepalive)を付ける(`shared/database`)。
+
+## API の認証
+
+- `/api/` の下は、すべて `Authorization: Bearer <鍵>` を確かめる。今は PaaS の鍵(環境変数 `PAAS_API_KEY`、32 文字以上)だけ。
+- 鍵はハッシュにして持ち、一定時間で比べる。
+- `/healthz` は認証なし。
+- 認証はあるが、まだ利用者に公開する前提ではないので、ホストの `127.0.0.1` にだけ公開する。

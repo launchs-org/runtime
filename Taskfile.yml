@@ -1,0 +1,267 @@
+version: "3"
+
+# .env があれば環境変数として読み込む
+dotenv: [".env"]
+
+vars:
+  # ホストから接続するときの DB(DATABASE_URL があればそれを優先する)
+  LOCAL_DATABASE_URL: '{{.DATABASE_URL | default (printf "postgres://runner:runner@127.0.0.1:%s/runner?sslmode=disable" (.POSTGRES_PORT | default "5433"))}}'
+  # DB を使うテストの接続先。テストごとに、ここに使い捨てのデータベースを作って消す
+  TEST_DATABASE_URL: '{{.TEST_DATABASE_URL | default (printf "postgres://runner:runner@127.0.0.1:%s/runner?sslmode=disable" (.POSTGRES_PORT | default "5433"))}}'
+  # ホストで直接動かすときの PaaS の鍵(compose.yaml の既定値と同じ。ローカル開発専用)
+  LOCAL_PAAS_API_KEY: '{{.PAAS_API_KEY | default "local-development-paas-api-key-0000"}}'
+  # 検証用の環境で、実行基盤のコンテナを動かす UID(kubeconfig を読めるようにホストの利用者に合わせる)
+  HOST_UID:
+    sh: id -u
+  # 検証用の環境は compose.k3s.yaml を重ねて操作する
+  K3S_COMPOSE: HOST_UID={{.HOST_UID}} docker compose -f compose.yaml -f compose.k3s.yaml
+  # Go のモジュール(テストと vet の対象)。モジュールを足したらここにも足す
+  GO_MODULES: shared migrate/migration migrate/src runner/src reconciler/src watcher/src tools/checks
+  # lint の対象(テストを動かさない E2E も含む)
+  LINT_MODULES: "{{.GO_MODULES}} e2e"
+  # 開発の道具。バージョンを固定し、リポジトリの .tools/bin に入れる(CI と手元で同じものを使うため)
+  TOOLS_BIN: "{{.ROOT_DIR}}/.tools/bin"
+  GO_TOOLCHAIN: go1.27.5
+  GOLANGCI_LINT_VERSION: v2.16.0
+  GOVULNCHECK_VERSION: v1.11.0
+  GITLEAKS_VERSION: v8.30.1
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+
+# task <タスク名> で実行する。タスク一覧は task だけで表示される。
+tasks:
+  default:
+    desc: タスク一覧を表示
+    cmds:
+      - task --list
+
+  up:
+    desc: すべてのサービスをビルドして起動
+    cmds:
+      # コードの変更が反映されるように毎回ビルドする
+      - docker compose up -d --build
+      # 接続先クラスタを確認できるように起動ログを表示する
+      - docker compose logs migrate runner reconciler watcher
+
+  down:
+    desc: すべてのサービスを停止(データは残る)
+    cmds:
+      - docker compose down
+
+  logs:
+    desc: ログを表示し続ける
+    cmds:
+      - docker compose logs -f
+
+  db:up:
+    desc: PostgreSQL だけを起動
+    cmds:
+      # --wait で接続できる状態になるまで待つ
+      - docker compose up -d --wait postgres
+
+  db:psql:
+    desc: psql で接続
+    interactive: true
+    cmds:
+      - docker compose exec postgres psql -U runner -d runner
+
+  test:
+    desc: すべての go vet と go test、model と service のカバレッジの下限(DB を使うテストのために PostgreSQL も起動する)
+    deps: [db:up, tools:install]
+    env:
+      TEST_DATABASE_URL: "{{.TEST_DATABASE_URL}}"
+    cmds:
+      # モジュールごとに vet とテストを行う。1つでも失敗したら止まる。
+      # テストの結果を画面に出しつつ、カバレッジの下限を確かめる(dev-docs/testing.md)
+      - for: { var: GO_MODULES, split: " " }
+        cmd: set -o pipefail; cd {{.ITEM}} && go vet ./... && go test -cover ./... | tee /dev/stderr | {{.TOOLS_BIN}}/checks coverage
+      # E2E テストは検証用の k3s が要るので、ここでは vet だけ行う(実行は task e2e)
+      - cd e2e && go vet ./...
+
+  tools:install:
+    desc: 開発の道具(golangci-lint、govulncheck、gitleaks、checks)を .tools/bin に入れる
+    env:
+      GOBIN: "{{.TOOLS_BIN}}"
+      # 道具は、モジュールと同じ Go でビルドする(古い Go でビルドした lint は新しい Go のコードを読めないため)
+      GOTOOLCHAIN: "{{.GO_TOOLCHAIN}}"
+    cmds:
+      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{.GOLANGCI_LINT_VERSION}}
+      - go install golang.org/x/vuln/cmd/govulncheck@{{.GOVULNCHECK_VERSION}}
+      - go install github.com/zricethezav/gitleaks/v8@{{.GITLEAKS_VERSION}}
+      - cd tools/checks && go build -o {{.TOOLS_BIN}}/checks .
+    sources:
+      - Taskfile.yml
+      - tools/checks/**/*.go
+    generates:
+      - .tools/bin/golangci-lint
+      - .tools/bin/govulncheck
+      - .tools/bin/gitleaks
+      - .tools/bin/checks
+
+  fmt:
+    desc: すべてのモジュールのコードを整形する(gofmt、goimports)
+    deps: [tools:install]
+    cmds:
+      - for: { var: LINT_MODULES, split: " " }
+        cmd: cd {{.ITEM}} && {{.TOOLS_BIN}}/golangci-lint fmt ./...
+
+  lint:
+    desc: golangci-lint(.golangci.yml)と、1文字の名前とディレクトリの形の確認(tools/checks)
+    deps: [tools:install]
+    cmds:
+      - for: { var: LINT_MODULES, split: " " }
+        cmd: cd {{.ITEM}} && {{.TOOLS_BIN}}/golangci-lint run ./...
+      - "{{.TOOLS_BIN}}/checks rules ."
+
+  vuln:
+    desc: Go の依存の脆弱性を確かめる(govulncheck)
+    deps: [tools:install]
+    cmds:
+      # go.mod の依存と Go の版を見る(-scan module)。呼び出し元まで追う既定のモードは、
+      # govulncheck v1.11.0 が Go 1.27 の標準ライブラリの型の確認でつまずくので使えない。
+      # 呼んでいない関数の脆弱性も出るが、見逃しは無い
+      - for: { var: LINT_MODULES, split: " " }
+        cmd: cd {{.ITEM}} && {{.TOOLS_BIN}}/govulncheck -scan module
+
+  secrets:
+    desc: コミットの履歴に、鍵や kubeconfig などの秘密の値が入っていないかを確かめる(gitleaks)
+    deps: [tools:install]
+    cmds:
+      - "{{.TOOLS_BIN}}/gitleaks git --no-banner --redact ."
+
+  secrets:staged:
+    desc: これからコミットするもの(ステージしたもの)に、秘密の値が入っていないかを確かめる
+    deps: [tools:install]
+    cmds:
+      - "{{.TOOLS_BIN}}/gitleaks git --no-banner --redact --pre-commit --staged ."
+
+  image:scan:
+    desc: 実行基盤のコンテナイメージの脆弱性を確かめる(trivy。先に task k3s:up などでビルドしておく)
+    cmds:
+      # 直せる(修正版がある)重大な脆弱性があれば失敗にする
+      - for: [migrate, runner, reconciler, watcher]
+        cmd: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock {{.TRIVY_IMAGE}}
+          image --quiet --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL launchs-k3s-{{.ITEM}}
+
+  check:
+    desc: PR の前に確かめること全部(lint、テストとカバレッジ、hooks のテスト、脆弱性、秘密の値)。E2E は task e2e
+    cmds:
+      - task: lint
+      - task: test
+      - task: hooks:test
+      - task: vuln
+      - task: secrets
+
+  hooks:test:
+    desc: 品質の仕組み(Claude Code の hooks と git の hooks)のテスト。テストケースは dev-docs/testing.md
+    # after_edit.py のテストは本物の golangci-lint と tools/checks を使う
+    deps: [tools:install]
+    env:
+      # テストの度に __pycache__ を作らない
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python3 -m unittest discover -s .claude/hooks -p 'test_*.py'
+      - python3 -m unittest discover -s .githooks -p 'test_*.py'
+
+  check:commit:
+    desc: git の pre-commit で動かす確認(lint、テストとカバレッジ、ステージしたものの秘密の値)
+    cmds:
+      - task: lint
+      - task: secrets:staged
+      - task: test
+
+  hooks:install:
+    desc: git の hooks(.githooks)を使うように設定する。clone したら一度だけ実行する
+    cmds:
+      - git config core.hooksPath .githooks
+
+  migrate:run:
+    desc: PostgreSQL を起動して migrate をホストで実行(kubeconfig のクラスタを記録する)
+    deps: [db:up]
+    dir: migrate/src
+    env:
+      # ホストから実行するので、compose が公開している 127.0.0.1 のポートに接続する
+      DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
+    cmds:
+      - go run .
+
+  runner:run:
+    desc: runner をホスト上で直接実行(開発用)
+    deps: [migrate:run]
+    dir: runner/src
+    env:
+      DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
+      PAAS_API_KEY: "{{.LOCAL_PAAS_API_KEY}}"
+    cmds:
+      - go run .
+
+  reconciler:run:
+    desc: reconciler をホスト上で直接実行(開発用)
+    deps: [migrate:run]
+    dir: reconciler/src
+    env:
+      DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
+    cmds:
+      - go run .
+
+  watcher:run:
+    desc: watcher をホスト上で直接実行(開発用)
+    deps: [migrate:run]
+    dir: watcher/src
+    env:
+      DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
+    cmds:
+      - go run .
+
+  k3s:up:
+    desc: 検証用の k3s と PostgreSQL と実行基盤をまとめて起動
+    cmds:
+      # 先にクラスタと DB を起動して、使える状態になるまで待つ
+      - "{{.K3S_COMPOSE}} up -d --wait k3s postgres"
+      - mkdir -p .k3s
+      # 実行基盤のコンテナ用: 接続先を、コンテナから届くホスト名 k3s にする
+      - "{{.K3S_COMPOSE}} exec -T k3s cat /etc/rancher/k3s/k3s.yaml | sed 's#https://127.0.0.1:6443#https://k3s:6443#' > .k3s/kubeconfig"
+      # ホスト(E2E テスト)用: 接続先を、ホストに公開したポートにする
+      - "{{.K3S_COMPOSE}} exec -T k3s cat /etc/rancher/k3s/k3s.yaml | sed 's#https://127.0.0.1:6443#https://127.0.0.1:16443#' > .k3s/kubeconfig.host"
+      - chmod 600 .k3s/kubeconfig .k3s/kubeconfig.host
+      # クラスタを作り直すと証明書と kube-system の UID が変わるので、実行基盤は必ず作り直す。
+      # migrate が先に終わってから、他のサービスが起動する
+      - "{{.K3S_COMPOSE}} up -d --build --force-recreate migrate runner reconciler watcher"
+      # API が応答するまで待つ
+      - curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors --fail http://127.0.0.1:18080/healthz
+      - echo "起動しました http://127.0.0.1:18080(リクエストは runner/docs/api.http)"
+
+  k3s:down:
+    desc: 検証用の環境を削除(クラスタと DB のデータも消える)
+    cmds:
+      - "{{.K3S_COMPOSE}} down --volumes"
+      - rm -rf .k3s
+
+  k3s:kubectl:
+    desc: "検証用クラスタで kubectl を実行(例: task k3s:kubectl -- get pods)"
+    cmds:
+      - "{{.K3S_COMPOSE}} exec -T k3s kubectl {{.CLI_ARGS}}"
+
+  k3s:logs:
+    desc: 検証用の実行基盤のログを表示し続ける
+    cmds:
+      - "{{.K3S_COMPOSE}} logs -f migrate runner reconciler watcher"
+
+  e2e:
+    desc: 検証用の環境を起動して E2E テストを実行する
+    cmds:
+      - task: k3s:up
+      - task: e2e:run
+
+  e2e:run:
+    desc: 起動済みの検証用の環境に対して E2E テストを実行する
+    dir: e2e
+    env:
+      E2E_RUNNER_URL: http://127.0.0.1:18080
+      # compose.k3s.yaml の runner と同じ鍵
+      E2E_PAAS_API_KEY: e2e-paas-api-key-00000000000000000000
+      E2E_KUBECONFIG: "{{.ROOT_DIR}}/.k3s/kubeconfig.host"
+      E2E_DATABASE_URL: postgres://runner:runner@127.0.0.1:15433/runner?sslmode=disable
+    cmds:
+      # 結果を使い回さず、毎回クラスタに対して実行する
+      - go test -count=1 ./...

@@ -1,0 +1,25 @@
+# 運用
+
+実行基盤を動かす人のための手順。2026-12-21 時点の設計で、まだ実装していないものを含む。
+
+## Kubernetes のバージョンを上げる
+
+実行基盤は、バージョンごとに動かせる Kubernetes の範囲を持つ。migrate は起動時に確かめ、範囲の外なら失敗する(`dev-docs/concepts.md` の「Kubernetes のバージョン」)。
+
+1. 上げた後の Kubernetes のバージョンが、今の実行基盤の範囲に入っているかを確かめる。
+2. 入っていなければ、先に、そのバージョンに対応した実行基盤に上げる(migrate が先に動き、その後で runner、reconciler、watcher、logger が入れ替わる)。
+3. Kubernetes を上げる。
+4. migrate をもう一度動かし、範囲の中であることを確かめ、作り方の移行(manifest の置き換え)を済ませる。
+
+## DB のバックアップ
+
+- 実行基盤の外(運用)で取る。DB が常に正なので、古いバックアップから戻すと、その後に作ったものはクラスタから消える(`dev-docs/concepts.md` の「前提」)。
+
+## 監視
+
+- 各サービスは OTLP でメトリクス、トレース、ログを送る。送り先は `OTEL_EXPORTER_OTLP_ENDPOINT` などの環境変数で決める。Datadog に送るときは、Datadog Agent の OTLP の受け口に向ける。
+- アラートは運用で用意する。少なくとも次を見る。
+  - reconciler と watcher のリーダーが、それぞれちょうど1台いること
+  - reconcile の失敗が続いていないこと
+  - `degraded` の Workload の数
+  - logger の書き込みの失敗と遅れ

@@ -1,0 +1,242 @@
+# DB の設計
+
+実行基盤の PostgreSQL のテーブル。設計は `dev-docs/concepts.md`、API は `runner/docs/openapi.yaml` にある。2026-12-19 時点の設計で、今のコード(`deployments` テーブル)はまだこの形になっていない。
+
+## 決まり
+
+- マイグレーションは番号付きの SQL を順に適用するツール(候補は goose)で行う。`migrate` が runner、reconciler、watcher、logger より先に動かす。
+- ID は UUID v7。runner が発行する(`id` 列の DB の既定値には頼らない)。
+- 時刻は `timestamptz`。
+- 1つの列を書くサービスは1つだけにする(concepts.md の「状態の合わせ方」)。各テーブルの表の「書く」に、その列を書くサービスを書く。
+  - 行を作る(INSERT)ときに全部の列に値を入れるのは、作るサービスだけの例外とする。ただし、他のサービスの列は NULL のままにする。
+- 外部キーは `ON DELETE CASCADE` か、何も付けない(`NO ACTION`)。`RESTRICT` は使わない。Tenant を消すと中身が CASCADE で一緒に消えるが、`RESTRICT` だと消す順番によっては、同じ削除の中で断られてしまうため。
+
+## 状態と削除の列の分け方
+
+`status` を runner(削除を受け付けて `deleting` にする)と watcher(`ready` などにする)の両方が書くと、同じ列を2つのサービスが書くことになる。そこで列を分ける。
+
+| 列 | 書く | 意味 |
+|---|---|---|
+| `delete_requested_at` | runner | 削除を受け付けた時刻。NULL でなければ削除中 |
+| `status` / `reason` | watcher | Kubernetes を見て判断した状態と理由。NULL はまだ一度も見ていない |
+
+API で返す `status` は、次の順で決める。
+
+1. `delete_requested_at` が NULL でなければ `deleting`
+2. `status` が NULL でなければ `status`
+3. どちらも NULL なら、まだ一度も見ていないので、最初の状態にする
+
+| リソース | 最初の状態 |
+|---|---|
+| Tenant、Volume、Route | `creating` |
+| Workload(`long_running`) | `count` が 0 なら `stopped`、それ以外は `progressing` |
+| Workload(`job`) | `running` |
+
+消え終わったことを確かめて行を消すのは watcher。
+
+## テーブル
+
+### cluster
+
+DB とクラスタの取り違えを防ぐための、1行だけのテーブル。
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `smallint` PK | migrate | 常に 1(`CHECK (id = 1)`) |
+| `cluster_uid` | `text` | migrate | kube-system の namespace の UID |
+| `recorded_at` | `timestamptz` | migrate | 記録した時刻 |
+
+- migrate が初めて動いたときに記録する。以後、どのサービスも起動時に比べ、違えば何もせずに止まる。
+
+### tenants
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `uuid` PK | runner | |
+| `name` | `text` | runner | 表示用。一意にしない |
+| `namespace` | `text` UNIQUE | runner | ID から作る(`t-` + ID)。作った後は変えない |
+| `quota_cpu_millis` | `integer` | runner | |
+| `quota_memory_mib` | `integer` | runner | |
+| `quota_ephemeral_storage_mib` | `integer` | runner | |
+| `quota_volume_gib` | `integer` | runner | |
+| `quota_workloads` | `integer` | runner | |
+| `delete_requested_at` | `timestamptz` | runner | |
+| `status` | `text` | watcher | `creating` / `ready` |
+| `reason` | `text` | watcher | |
+| `created_at` / `updated_at` | `timestamptz` | runner | |
+
+- quota の列は、作成時に省かれた項目にも環境変数の既定値を入れて保存する。既定値を後で変えても、作った Tenant の上限が勝手に変わらないようにするため。
+
+### workloads
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `uuid` PK | runner | |
+| `tenant_id` | `uuid` FK → tenants CASCADE | runner | |
+| `name` | `text` | runner | `UNIQUE (tenant_id, name)`。削除中の行も残るので、消え終わるまで同じ name は 409 |
+| `type` | `text` | runner | `long_running` / `job` |
+| `count` | `integer` | runner | `job` は NULL |
+| `spec_version` | `integer` | runner | 今動かすべき版 |
+| `restart_generation` | `integer` | runner | `job` は NULL |
+| `delete_requested_at` | `timestamptz` | runner | |
+| `status` | `text` | watcher、migrate | 「状態と削除の列の分け方」を参照。migrate は作り方の移行に失敗したときだけ書く(そのとき watcher は動いていない) |
+| `reasons` | `jsonb` | watcher、migrate | `[{code, message}]`。大事な順に並べる。理由が無ければ空の配列 |
+| `observed_spec_version` | `integer` | watcher | 全台への反映が終わった版 |
+| `ready_count` | `integer` | watcher | |
+| `unready_since` | `timestamptz` | watcher | デプロイの後に `ready_count < count` になった時刻。1 分続いたら `degraded` にするため |
+| `exit_code` | `integer` | watcher | `job` だけ |
+| `finished_at` | `timestamptz` | watcher | `job` だけ。NULL でなければ終わっている |
+| `created_at` / `updated_at` | `timestamptz` | runner | |
+
+- `CHECK`: `long_running` なら `count` と `restart_generation` が NOT NULL、`job` なら両方とも NULL。
+- `internal_address` は保存しない。ポートの有無、name、namespace から API で組み立てる。
+- `(id, spec_version)` から `specs (workload_id, version)` へ外部キーを張る。存在しない版を指さないようにするため。`specs` の行は workloads の行の後に作るので、この外部キーは `DEFERRABLE INITIALLY DEFERRED` にする。
+- 終わった job の判断は `type = 'job' AND finished_at IS NOT NULL`。Workload の数の上限と、専有の Volume の「マウント中」から外すのに使う。
+
+### specs
+
+作ったら変えない(UPDATE しない)。
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `workload_id` | `uuid` FK → workloads CASCADE | runner | |
+| `version` | `integer` | runner | `PRIMARY KEY (workload_id, version)` |
+| `image` | `text` | runner | 送られたままの値(タグのこともある) |
+| `image_digest` | `text` | runner | digest に固定した値。Kubernetes にはこちらを使う |
+| `command` / `args` | `jsonb` | runner | 文字列の配列。省いたら NULL |
+| `env` | `jsonb` | runner | `[{name, value}]` か、秘密の値なら `[{name, secret: true, ciphertext, key_id}]` |
+| `files` | `jsonb` | runner | `env` と同じ形(`value` が `content` になる) |
+| `ports` | `jsonb` | runner | `[{name, port, protocol}]` |
+| `cpu_millis` / `memory_mib` / `ephemeral_storage_mib` | `integer` | runner | 既定値を入れて保存する |
+| `stop_grace_seconds` | `integer` | runner | |
+| `image_pull_auth` | `jsonb` | runner | `{username, ciphertext, key_id}`。password を暗号化する。実装は後 |
+| `health_check` | `jsonb` | runner | |
+| `api_permissions` | `jsonb` | runner | `[{action, workload}]` |
+| `deploy_timeout_seconds` | `integer` | runner | `long_running` だけ |
+| `retries` / `timeout_seconds` | `integer` | runner | `job` だけ |
+| `created_at` | `timestamptz` | runner | |
+
+- 秘密の値は AES-GCM で暗号化し、`ciphertext`(nonce を先頭に付けた base64)と、使った鍵の `key_id` を持つ。
+- 同じ中身かを比べるときは、今の版の行を読み、秘密の値を復号してから比べる。
+- ports、health_check などを `jsonb` にするのは、作ったら変えず、Workload ごとにまとめて読み書きするだけで、中の値で探すことが無いため。探す必要がある mounts だけは、次の `spec_mounts` に分ける。
+
+### spec_mounts
+
+Spec の mounts。Volume をどの Workload が使っているかを探すために、`specs` から分ける。
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `workload_id` | `uuid` | runner | `(workload_id, version)` FK → specs CASCADE |
+| `version` | `integer` | runner | |
+| `volume_name` | `text` | runner | Volume の name(ID ではない。巻き戻しで作り直した Volume にそのままつながるようにするため) |
+| `path` | `text` | runner | |
+| `read_only` | `boolean` | runner | |
+
+- `PRIMARY KEY (workload_id, version, path)`。インデックス `(volume_name)`。
+- 「Volume をマウントしている Workload」は、同じ Tenant の Workload のうち、今の版(`workloads.spec_version`)の `spec_mounts` にその name があり、終わった job でないもの。
+
+### volumes
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `uuid` PK | runner | |
+| `tenant_id` | `uuid` FK → tenants CASCADE | runner | |
+| `name` | `text` | runner | `UNIQUE (tenant_id, name)`。PVC の名前にそのまま使う |
+| `size_gib` | `integer` | runner | 増やすだけ |
+| `shared` | `boolean` | runner | |
+| `delete_requested_at` | `timestamptz` | runner | |
+| `status` | `text` | watcher | `creating` / `ready` / `resizing`(PVC の容量が `size_gib` より小さい間) |
+| `reason` | `text` | watcher | |
+| `created_at` / `updated_at` | `timestamptz` | runner | |
+
+### routes
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `uuid` PK | runner | Ingress の名前は ID から作る(`r-` + ID) |
+| `tenant_id` | `uuid` FK → tenants CASCADE | runner | |
+| `host` | `text` | runner | 小文字にして保存する |
+| `path` | `text` | runner | `UNIQUE (host, path)` |
+| `workload_id` | `uuid` FK → workloads(NO ACTION) | runner | |
+| `port` | `text` | runner | Spec の ports の名前 |
+| `delete_requested_at` | `timestamptz` | runner | |
+| `status` | `text` | watcher | `creating` / `ready` |
+| `reason` | `text` | watcher | |
+| `created_at` / `updated_at` | `timestamptz` | runner | |
+
+- 1つの host を1つの Tenant だけが使えるよう、排他制約にする: `EXCLUDE USING gist (host WITH =, tenant_id WITH <>)`(拡張の `btree_gist` が要る)。アプリで確かめるだけだと、2つの Tenant が同時に同じ host を作ったときに防げないため。
+- `workload_id` の外部キーは、Route が向いている Workload の行を消せないようにする安全網。API の 409 は runner が先に確かめる。
+
+### workload_api_keys
+
+Workload の鍵。DB にはハッシュだけを持つ。
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `uuid` PK | reconciler | 鍵の ID。鍵の文字列の先頭に入れて、探すのに使う |
+| `workload_id` | `uuid` FK → workloads CASCADE | reconciler | |
+| `spec_version` | `integer` | reconciler | どの版の鍵か |
+| `token_hash` | `bytea` | reconciler | 鍵の SHA-256 |
+| `created_at` | `timestamptz` | reconciler | |
+| `revoked_at` | `timestamptz` | watcher | NULL でなければ使えない |
+
+- 鍵を作るのは reconciler。`api_permissions` のある版を Kubernetes に反映するときに、使える鍵がその版に無ければ、鍵を作ってハッシュを DB に書き、平文は鍵ごとの Secret にだけ入れる。runner は平文に触らない。
+  - 鍵の Secret は、利用者の秘密の値の Secret とは別にし、名前に鍵の ID を入れる。巻き戻しで鍵を作り直したとき、版の Secret を変えずに、新しい鍵だけを渡せるようにするため。
+- 使えなくするのは watcher。今の版でなく、その版の Instance がもう無い鍵に `revoked_at` を入れる。巻き戻すと、その版の鍵は使えなくなっているので、reconciler が新しい鍵を作る。
+- 鍵の文字列は `lk_<鍵の ID>_<ランダムな 32 バイト>`。runner は鍵の ID で行を探し、ハッシュを比べ、`revoked_at` が NULL で、Workload が削除中でないことを確かめる。値がランダムで十分に長いので、パスワードのような遅いハッシュ(bcrypt など)は使わない。
+- Workload の行を消すと CASCADE で消え、鍵は使えなくなる。
+
+### logs
+
+コンテナの標準出力と標準エラー。書くのは logger だけ(読むのは runner)。
+
+| 列 | 型 | 内容 |
+|---|---|---|
+| `id` | `bigint`(identity) | |
+| `time` | `timestamptz` | コンテナが出力した時刻 |
+| `tenant_id` | `uuid` | |
+| `workload_id` | `uuid` | |
+| `instance` | `text` | Pod 名 |
+| `spec_version` | `integer` | |
+| `stream` | `text` | `stdout` / `stderr` |
+| `message` | `text` | 長すぎる行は logger が切る(上限は環境変数) |
+
+- `time` で日ごとに分けたパーティションテーブル(`PARTITION BY RANGE (time)`)。`PRIMARY KEY (time, id)`。
+- インデックス `(workload_id, time, id)` と `(tenant_id, time, id)`。
+- 外部キーは張らない。削除した Workload のログを保存期間まで残すため。
+- 保存期間は全体で1つ(環境変数)。logger が毎日、先の日のパーティションを作り、保存期間を過ぎた日のパーティションを丸ごと捨てる。
+- Tenant を消したら、logger が `tenants` に無い Tenant のログを消す(1 時間ごと)。
+- 一覧の cursor は `(time, id)`。
+- `follow=true` では、runner が 1 秒ごとに新しい行を読む。複数の logger が並んで書くと、コミットの順番と `id` の順番がずれて、後から前の `id` の行が見えることがある。取りこぼさないよう、直近の数秒分は読み直し、送った `id` を覚えておいて重複を省く。
+
+## Kubernetes のラベル
+
+DB の行と Kubernetes のものを結ぶ。Pod のラベルは、logger がログを Tenant と Workload に振り分けるのにも使う(Fluent Bit が Pod のラベルを付けて送る)。
+
+| ラベル | 付けるもの | 値 |
+|---|---|---|
+| `app.kubernetes.io/managed-by` | すべて | `runner`(印。DB に行が無いものを消す対象) |
+| `launchs.org/tenant-id` | すべて | `tenants.id` |
+| `launchs.org/workload-id` | Workload のもの(Deployment、Job、Pod、Service、ConfigMap、Secret) | `workloads.id` |
+| `launchs.org/spec-version` | Pod のひな形、版ごとの ConfigMap と Secret | `specs.version` |
+| `launchs.org/volume-id` | PVC | `volumes.id` |
+| `launchs.org/route-id` | Ingress | `routes.id` |
+
+- selector に使うのは `launchs.org/workload-id` だけ。selector は後から変えられないため(concepts.md の reconcile の節)。
+
+## 同時の要求の扱い
+
+runner は確認と書き込みを1つのトランザクションで行い、確認に使う行をロックする。
+
+| 操作 | ロックする行 | 防ぐこと |
+|---|---|---|
+| Workload の作成 | Tenant(`FOR UPDATE`) | 同時に作って Workload の数の上限を超える |
+| Volume の作成、容量の変更 | Tenant | 同時に作って容量の合計の上限を超える |
+| 専有の Volume をマウントする Spec(作成、デプロイ、巻き戻し) | Volume | 2つの Workload が同時にマウントする |
+| Volume の削除 | Volume | 削除と同時にマウントされる |
+| Workload の台数の変更、デプロイ、再起動、巻き戻し、削除 | Workload | 同じ Workload の変更が混ざる |
+| Route の作成、付け替え | 向け先の Workload(`FOR SHARE`) | 向け先の削除やポートの廃止と同時に作られる |
+| Workload の削除、ポートを無くすデプロイ | Workload(`FOR UPDATE`) | 上と同じ |
+
+- Workload の数は DB だけで守る(終わった job を数えないため)。Volume の容量の合計は Kubernetes の ResourceQuota でも守り、runner が DB で先に確かめるのは、Kubernetes に断られて後から失敗になるより、API の 409 で早く知らせるため。CPU とメモリは ResourceQuota だけで守る(ローリング更新で一時的に増える分は前もって数えられないため)。
+- ロックの順番は Tenant → Volume → Workload にそろえる。順番がばらばらだと、2つの要求が互いを待つデッドロックになるため。

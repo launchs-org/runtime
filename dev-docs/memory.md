@@ -1,0 +1,108 @@
+# メモ
+
+決まったことと、残っている課題を書く。状況が変わったら更新する。
+
+## 決まったこと
+
+- 2026-12-08: runner はまずシンプルにする。
+- 2026-12-08: `internal/` は使わず、`openapi.yaml` は `runner/docs/` に置く。
+- 2026-12-08: 最初に検証用クラスタと Kubernetes への接続認証を `main` に入れ、機能は別ブランチで作る。
+
+- 2026-12-08: 排他と取り消しはトランザクションで行う。
+
+- 2026-12-08: スケーリングは 0(停止)を許可する。起動時は 1 以上(2026-12-19 に変更。作成時も 0 にできる)。
+
+- 2026-12-08: クラスタの更新はパッチではなく、manifest を作り直して置き換える。DB の内容を正とする。
+
+- 2026-12-09: 削除は status を `deleting` にする。消え終わったことを watcher が確認して行を消す(履歴は残さない)。
+
+- 2026-12-09: watcher は全 namespace を対象にする。クラスタ内で動かすときは、Deployment の get を ClusterRole で許可する。
+
+- 2026-12-16: 最終的に PaaS を作る。runner はその下の実行基盤(ECS に相当)とし、用語と役割は `dev-docs/concepts.md` に従う。
+- 2026-12-16: Knative は使わない。HTTP の状態を持たないアプリしか動かせず、任意のコンテナを動かす目的に合わないため。
+- 2026-12-16: Spec は他のものを参照せず、中身をすべて持つ。設定の共有は PaaS が中身をコピーして行う。
+- 2026-12-16: Volume は Workload から独立したリソースにする。StatefulSet は使わない。ストレージは Longhorn を想定し、ストレージクラスは環境変数で変えられるようにする。
+- 2026-12-16: 外部公開は Route(Ingress)で HTTP だけ。Ingress コントローラーまで通信が届き、TLS は終端済みの前提とする。パスでの振り分けと WebSocket は最初から対応する。TCP と UDP はクラスタ内だけ。
+- 2026-12-16: Tenant(= namespace)を設ける。同じ Tenant の中の通信だけを許し、他の namespace からは塞ぐ(Ingress コントローラーだけ例外)。
+- 2026-12-16: 1回で終わる処理は、Workload の type を `job` にして扱う。
+- 2026-12-16: 命令型をやめて reconcile にする。runner と watcher は複数台で動かしてよく、クラスタを操作する watcher は PostgreSQL のロックでリーダーを選ぶ。
+- 2026-12-16: root でしか動かないイメージは、RuntimeClass で隔離したランタイムで動かす。
+- 2026-12-16: 同じ host を複数の Tenant で使えないようにする。Route は Workload から独立し、向け先が止まっていれば 503 を返す。
+- 2026-12-19: Route が使っている Workload の削除とポートの廃止は 409 で断る。結果は PaaS が GET で observed_spec_version と status を見て知る。ヘルスチェックは readiness と liveness の2種類。
+- 2026-12-19: デプロイが失敗しても実行基盤は戻さず、報告だけする(戻すかは PaaS が決める)。待つ時間は既定 5 分で、Spec で変えられる。
+- 2026-12-19: デプロイの失敗は、時間切れ、readiness が 10 秒続くまで待つこと、待っても直らない Pod の理由の3つで判断する。
+- 2026-12-19: Spec は中身が違うときだけ新しい版を作る。再起動は専用の API(restart)にする(同じ Spec の送り直しで再起動する案はやめた)。
+- 2026-12-19: job の Workload は1回の実行そのもの。Spec の差し替え、巻き戻し、再実行はせず、もう一度実行するなら新しく作る。停止 = 削除。既定で 3 回やり直し、上限 1 時間。終わったら結果を DB に記録して、Job と Pod はすぐ消す。
+- 2026-12-19: 利用者のコンテナは root かどうかに関係なく、すべて RuntimeClass で隔離したランタイムで動かす(上の 2026-12-16 の決定を広げた)。
+- 2026-12-19: Tenant の上限は作成時に PaaS が指定する。非公開レジストリの認証情報は Spec に入れる(実装は後)。
+- 2026-12-19: 既定値は、止めるときの猶予 30 秒(最大 300 秒)、CPU 0.25、メモリ 256Mi。メモリは確保量と上限を同じにし、CPU に上限は設けない。
+- 2026-12-19: Tenant から出ていく通信は、インターネット、DNS、自分の Tenant だけにする。クラスタ内の範囲とメタデータは塞ぐ。
+- 2026-12-19: 秘密の値は DB に暗号化して保存する(鍵は環境変数)。
+- 2026-12-19: Tenant の削除は中身(Workload、Volume、Route)ごと消す。
+- 2026-12-19: 動いていた Workload が落ちて、作り直しても 1 分直らなければ degraded にする。Route は job には向けられない。
+- 2026-12-19: 終わった job は、Volume のマウントと Workload の数の上限に数えない。
+- 2026-12-19: DB を常に正とし、クラスタにあって DB に無い runner のもの(Volume も含む)は消す。
+- 2026-12-19: 一時的なディスクの上限は既定 1Gi。Tenant の削除は 409 のルールを飛ばして全部消す。namespace に Pod Security の baseline を付ける。
+- 2026-12-19: 同じ中身かの比較は、秘密の値を復号してから行う。鍵の入れ替えは後で作る(暗号化した値に鍵の ID は付けておく)。PostgreSQL のバックアップは運用で取る前提。
+- 2026-12-19: k8s 側のものの名前は Workload の name をそのまま使う(DNS の制約、変更不可、削除中と同じ名前は 409)。
+- 2026-12-19: DB のマイグレーションは AutoMigrate をやめてマイグレーションツールにする。今の deployments の行は捨てる。
+- 2026-12-19: DB にクラスタの ID を記録し、組み合わせが違えば watcher は止まる。
+- 2026-12-19: 新しいバージョンの初期化処理(migrate)で、k8s のリソースが最新の作り方と違えば置き換える。違いは manifest のハッシュ(注釈 launchs.org/manifest-hash)で比べる。
+- 2026-12-19: ログの収集、保存、ローテーション、取得は実行基盤の仕事にする。DB なども Workload として動かし、組み合わせでシステムを作る。
+- 2026-12-19: ログは標準出力と標準エラーだけを集め、PostgreSQL に日ごとのパーティションで保存する。保存期間は既定 7 日で Tenant ごとに変えられる。取得は期間指定と追尾の両方。
+- 2026-12-19: 実行基盤の API に機械どうしの認証を持たせる。PaaS の鍵(全部できる)と、Spec の api_permissions の範囲だけできる Workload の鍵。権限を与えられるのは PaaS の鍵だけ。スケーラーなどを Workload として動かすため。
+- 2026-12-19: ログは実行基盤と同じ PostgreSQL に入れる。
+- 2026-12-19: ローリング更新は k8s の既定(25%)のまま。タグのイメージは受け取ったときに digest に固定する。リーダーが二重になっても resourceVersion と行ロックで壊れないようにする。
+- 2026-12-19: 検証用の k3s は Traefik だけ有効にし、Volume は local-path(専有だけ)、RuntimeClass は空で動かす。
+- 2026-12-19: watcher を、reconciler(DB → k8s)と watcher(k8s → DB)の2つのサービスに分ける。同じ DB の列を2つが書かないようにする。
+- 2026-12-19: Tenant、Volume、Route にも status と reason を持たせ、削除は Workload と同じ流れにする。
+- 2026-12-19: Workload の鍵は、動いている版のものだけ有効にする。
+- 2026-12-19: 削除した Workload のログは保存期間まで残す。Tenant ごとのログの量の上限は今は設けない。
+- 2026-12-19: long_running は count 0 でも作れる。Volume の k8s 側の名前は name のまま(Workload と同じ制約)。Ingress の名前は Route の ID から作る。
+- 2026-12-19: 作り方の移行は、置き換えがすべて終わってから runner などを起動する。失敗した Workload は degraded にして次へ進む。
+- 2026-12-19: API は作成と一覧だけ Tenant の下で、他は ID で指す。巻き戻しは専用の API。同時の更新は後から書いた方が勝つ。数は単位つきの整数。追尾するログは SSE。新しい API は runner/docs/openapi.yaml に書く。
+- 2026-12-19: 消した Volume を使う版への巻き戻しは常に 409。PaaS が同じ name の Volume を先に作る。Tenant の name は表示用で重複してよい。
+- 2026-12-19: ログの保存期間は全体で1つにする(Tenant ごとに変える決定をやめた)。ログは Fluent Bit から新しいサービス logger が受け取って DB に書く。
+- 2026-12-19: DB の設計は dev-docs/database.md。削除の受け付け(delete_requested_at、runner)と状態(status、watcher)を別の列にする。Workload の鍵は reconciler が作り、watcher が使えなくする。
+- 2026-12-19: ログは k8s の API(pods/log)では集めず、Fluent Bit のままにする。取りこぼしに強く、負荷が各ノードに分かれるため。
+- 2026-12-19: RBAC は dev-docs/rbac.md。reconciler に ConfigMap と Secret を読む権限は与えない。namespace を Tenant に絞る仕組み(ValidatingAdmissionPolicy など)は入れず、乗っ取られたらクラスタ全体が取られるリスクを受け入れる。
+- 2026-12-19: 実装の順番は dev-docs/plan.md。最初の段階で今の実装を全部消して作り直す。開発中は実行基盤を Docker で動かし、k3s の中に移すのは最後の段階。動作確認は Go の E2E テスト(task e2e)にする。
+- 2026-12-19: 段階 0 を runner/foundation ブランチで作った。migrate は migrate/ の1つのサービスにし、SQL は migrate/migration に埋め込む。DB の操作は GORM のまま。検証用の環境では、kubeconfig を読めるように実行基盤のコンテナをホストの UID で動かす。
+- 2026-12-19: テストの方針は dev-docs/testing.md。DB のテストは本物の PostgreSQL で、接続先が無ければ失敗にする。manifest は正解の YAML と比べる。Spec の比較は env などの並び順を無視する。列を書くサービスの決まりもテストで確かめる。
+
+- 2026-12-21: 指定できる値の上限は小さめの既定値にし、環境変数で変えられる(concepts.md の「指定できる値の上限」)。
+- 2026-12-21: Tenant から出る通信で塞ぐ範囲は環境変数 EGRESS_BLOCKED_CIDRS で必須にする。メタデータは常に塞ぐ。
+- 2026-12-21: マルチアーキテクチャのイメージは、まとめた方(index)の digest に固定する。
+- 2026-12-21: Workload の失敗の理由は reasons(配列)ですべて並べる。Tenant、Volume、Route は reason(1つ)のまま。
+- 2026-12-21: logger は共有の鍵と NetworkPolicy で、Fluent Bit からだけ受ける。
+- 2026-12-21: 実行基盤自身の監視は OTel で、メトリクス、トレース、ログ(標準出力の JSON と OTLP)を出す。Datadog には Agent の OTLP の受け口で送る。
+- 2026-12-21: API の呼び出し回数は Workload の鍵だけ制限する(runner の1台ごと、メモリの中で数える)。
+- 2026-12-21: 動かせる Kubernetes のバージョンの範囲をコードに持ち、migrate が確かめる。更新の手順は dev-docs/operations.md。
+
+- 2026-12-21: 品質保証の仕組みを作った(dev-docs/review.md)。段階ごとに仕様書(dev-docs/specs/)を書いて承認を受けてから作る。実装規約は dev-docs/conventions.md。
+- 2026-12-21: 自動の確認は手元(task check、hooks)と GitHub Actions の両方。golangci-lint、govulncheck、gitleaks、trivy、model と service のカバレッジ 80%。
+- 2026-12-21: 1文字の名前は varnamelen では止めきれない(使う範囲が短いと見逃す)ので、tools/checks で止める。
+- 2026-12-21: ハーネスは、編集のたびの整形と lint、コミットの前の task check:commit、危ない操作を断る hook。
+- 2026-12-21: 段階の終わりに、観点ごとのレビュー用 agent(規約、設計、セキュリティ、テスト)と /code-review を通してから PR を作る。main へは PR を通し、利用者がマージする。
+- 2026-12-21: Go を 1.27.5 に上げた(govulncheck が 1.27.4 の標準ライブラリと x/net の脆弱性を見つけたため)。govulncheck は -scan module で使う(v1.11.0 が Go 1.27 の標準ライブラリの型の確認でつまずくため)。
+
+- 2026-12-21: テストケースは、コードが仕様どおりかと、ちゃんと動くかを確かめるもの。決めた仕様をもとに Claude が書き、仕様で決まっていない曖昧なところだけを利用者に聞く(1つずつ全部を聞く形はやめた)。仕様書のテストケースには、確かめる仕様を書く。
+- 2026-12-21: API の本文は 2MiB まで、超えたら 400(invalid_request)のまま(413 にはしない)。
+- 2026-12-21: 段階 0 の仕様書(dev-docs/specs/00-foundation.md)を後から書いた。作った機能でテストが無いもののうち、必須の環境変数のテストだけを足すと決めた。
+- 2026-12-21: 品質の仕組み(hooks)にもテストを書き、task check で動かす。guard_bash.py は、コマンドを shell の書き方どおりに読む形に直した(正規表現だけでは、引用符の中の kubectl を断り、bash -c の中を見逃したため)。
+
+- 2026-12-21: リポジトリをパブリックにした(非公開だと GitHub Actions の実行時間を消費するため)。main にブランチの保護をかけた(PR 必須、CI の2つの確認が必須、force push と削除は不可。管理者には強制しない)。
+- 2026-12-21: このリポジトリは SHA-256 の形式なので、CI では actions/checkout を使わず、同じ形式で git init して取り出す。
+- 2026-12-21: GitHub の main は古いコードを消した状態(ファイル無し)だったので、dev/quality に取り込み、中身は dev/quality のものを残した。
+
+## まだ無いもの
+
+- 段階 1 以降のすべて(Tenant、Workload、Spec、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
+- Workload の鍵による認証(今は PaaS の鍵だけ)。
+- クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
+- architecture.drawio は段階 0 より前の形のまま。
+
+## 考慮事項
+
+- 2026-12-19 に古い実装(命令型の runner、`deployments` テーブル、AutoMigrate)をすべて消した。それに関わる注意(コミット前の失敗で DB と k8s がずれるなど)は、reconcile の形では起きないので消した。
+- DB の接続には `idle_in_transaction_session_timeout`(30 秒)と TCP の keepalive(約 25 秒で切断とみなす)を付けている(shared/database)。リーダーの接続が切れたことに PostgreSQL が気づくまでの間は、古いリーダーと新しいリーダーが同時に動くことがある。

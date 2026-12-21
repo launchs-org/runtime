@@ -1,0 +1,23 @@
+# VS Code の REST Client 拡張で使う。各リクエストの上の「Send Request」で送信する。
+# 先に task k3s:up で検証用の環境を起動しておくこと。
+# 新しい設計の API(openapi.yaml)のうち、実装済みのものだけを書く。段階ごとに足していく。
+
+# 検証用クラスタの runner。
+# task up の runner は 8080 番だが、そちらは kubeconfig の実クラスタにつながるので注意。
+@baseUrl = http://127.0.0.1:18080
+# compose.k3s.yaml の PaaS の鍵(検証用の環境だけで使う値)
+@paasApiKey = e2e-paas-api-key-00000000000000000000
+
+### 動いているかを確かめる(200。鍵は要らない)
+GET {{baseUrl}}/healthz
+
+### 鍵なしで API を呼ぶ(401)
+GET {{baseUrl}}/api/v1/tenants
+
+### 違う鍵で API を呼ぶ(401)
+GET {{baseUrl}}/api/v1/tenants
+Authorization: Bearer wrong-key
+
+### 正しい鍵で、まだ無い API を呼ぶ(404。Tenant の API は段階 1 で足す)
+GET {{baseUrl}}/api/v1/tenants
+Authorization: Bearer {{paasApiKey}}

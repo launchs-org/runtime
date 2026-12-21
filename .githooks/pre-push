@@ -1,0 +1,10 @@
+#!/bin/sh
+# git の pre-push。main への push を断る(main へは PR を通して人がマージする)。
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/master)
+      echo "main には直接 push しません。ブランチを push して PR を作ってください" >&2
+      exit 1
+      ;;
+  esac
+done

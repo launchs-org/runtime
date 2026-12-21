@@ -1,0 +1,84 @@
+# 品質保証とレビュー
+
+品質を守る仕組みと、開発中に自分から行うレビューの決まり。書き方の決まりは `dev-docs/conventions.md`、テストの方針は `dev-docs/testing.md` にある。
+
+## 全体の流れ
+
+段階(`dev-docs/plan.md`)ごとに、次の順で進める。
+
+1. **仕様書を書く**: `dev-docs/specs/<番号>-<名前>.md` を `dev-docs/specs/template.md` から作る。作るもの、ファイル、受け入れ条件、テストケース、その段階で決めることを書く。決めることは質問の形で利用者に聞く。
+2. **仕様書の承認**: 利用者が承認するまで、実装を始めない。テストケースは、コードが仕様どおりかと、ちゃんと動くかを確かめるもの。決めた仕様(`concepts.md` などと仕様書)をもとに Claude が書き、ケースごとにどの仕様を確かめるかを書く(ひな形の表)。仕様で決まっていない曖昧なところ(期待する結果が仕様から決まらないもの)だけを、質問の形で利用者に聞き、答えを仕様の文書に書き足す。
+3. **実装**: ブランチ(`サービス名/機能名`)を切って作る。編集のたびにハーネスが整形と lint を当てる。
+4. **コミットの前の自己確認**: 下の「コミットの前」のチェック項目を確かめる。git の pre-commit が `task check:commit` を通す。
+5. **段階の終わりのレビュー**: 下の「段階の終わり」の手順で、書いた本人ではない目で見る。
+6. **PR**: ブランチを push して PR を作る。CI がすべて通ることを確かめる。
+7. **マージ**: 利用者が PR を見てマージする。Claude はマージしない。
+
+## 自動の確認(ハーネス)
+
+| いつ | 何が | 確かめること |
+|---|---|---|
+| Go のファイルを編集した直後 | Claude Code の hook(`.claude/hooks/after_edit.py`) | 整形(gofmt、goimports)、golangci-lint、1文字の名前とディレクトリの形(`tools/checks`)。問題があれば Claude に返して直させる |
+| Bash を実行する前 | Claude Code の hook(`.claude/hooks/guard_bash.py`) | 検証用でない kubectl、main への commit / merge / push、force push、`--no-verify`、hooks の場所の変更、`.k3s` / `.env` / `.tools` と `git add -f` を断る |
+| コミットの前 | git の pre-commit(`.githooks/`) | main の上でないこと、`task check:commit`(lint、ステージしたものの秘密の値、テストとカバレッジ) |
+| main へのマージと push | git の pre-merge-commit、pre-push | main の上でのマージと、main への push を断る |
+| PR | GitHub Actions(`.github/workflows/ci.yml`) | `task check` の全部、E2E、コンテナイメージの脆弱性 |
+
+- git の hooks は、clone したら `task hooks:install` で一度だけ有効にする。人がコミットするときも同じ確認を通す。
+- 確認を飛ばさない。失敗したら直してからコミットする。`//nolint` で黙らせるときは、理由を書く。
+
+### task check の中身
+
+| タスク | 中身 |
+|---|---|
+| `task lint` | golangci-lint(`.golangci.yml`。層の依存、エラーの扱い、セキュリティ、ログの書き方など)と `tools/checks`(1文字の名前、ディレクトリの形) |
+| `task test` | go vet、go test(DB を使うテストを含む)、`model` と `service` のカバレッジ 80% 以上 |
+| `task hooks:test` | 品質の仕組みそのもののテスト(危ない操作を断る hook、編集の後の hook、git の hooks)。テストケースは `testing.md` の「品質の仕組み」 |
+| `task vuln` | govulncheck(Go の依存と Go の版の脆弱性) |
+| `task secrets` | gitleaks(コミットの履歴に秘密の値が無いか) |
+| `task image:scan` | trivy(コンテナイメージの、修正版のある重大な脆弱性。CI で動かす) |
+| `task e2e` | 検証用の k3s での E2E テスト |
+
+## チェック項目
+
+機械で止められない項目を、人(と Claude)の目で見る。
+
+### コミットの前(Claude が自分で確かめる)
+
+- [ ] 仕様書(`dev-docs/specs/`)の、このコミットに関わる受け入れ条件を満たしている。仕様書に無いものを作っていない。
+- [ ] `dev-docs/testing.md` と仕様書のテストケースを、テストに書いた。直したバグには、それを再現するテストを足した。
+- [ ] コメントは日本語で、なぜそうするかを書いた。
+- [ ] DB の列を書くのは、`dev-docs/database.md` の「書く」のサービスだけ。
+- [ ] Kubernetes の更新は `update` で、`patch` を使っていない。作るものにラベルを付けた。
+- [ ] 秘密の値を、ログ、エラーの文、API の応答に出していない。
+- [ ] API を変えたら `openapi.yaml` と `api.http` を直した。
+- [ ] サービスを足したら `compose.yaml`、`compose.k3s.yaml`、`Taskfile.yml` に足した。
+- [ ] 決めたことは `dev-docs/memory.md` に、今のコードの形の変化は `dev-docs/architecture.md` に書いた。
+
+### 段階の終わり(レビュー用の agent が見る)
+
+観点ごとに分けた agent(`.claude/agents/`)を並べて動かす。手順はスキル `phase-review`(`.claude/skills/phase-review/`)にある。
+
+| agent | 観点 |
+|---|---|
+| `review-conventions` | 実装規約(`conventions.md`)と決まり事(`rules.md`)。名前、層、ファイルの分け方、コメント、ログ、エラー |
+| `review-design` | 設計(`concepts.md`、`database.md`、`rbac.md`)と仕様書との食い違い。列を書くサービス、状態の決め方、API の形、作る順番 |
+| `review-security` | 秘密の値の扱い、認証と権限、SQL、Kubernetes の権限、利用者のコンテナの隔離、入力の検証 |
+| `review-tests` | 仕様書と `testing.md` のテストケースの抜け、テストの質(確かめていないテスト、時間に頼るテスト)、E2E の抜け |
+
+- agent は読むだけで、直さない。指摘は「場所、何が違うか、根拠(どの文書のどこ)、重さ」で返す。
+- その後で `/code-review` を通し、正しさのバグを見る。
+- 指摘は全部直すか、直さない理由を PR に書く。直したら `task check` と `task e2e` を通し直す。
+
+## 重さの決め方
+
+| 重さ | 例 | 扱い |
+|---|---|---|
+| 必須 | 設計との食い違い、秘密の値の漏れ、データが壊れる、テストの抜け | 直すまで PR を出さない |
+| 推奨 | 規約からの小さな外れ、分かりにくいコメント | 直す。直さないなら理由を PR に書く |
+| 参考 | 好みの範囲 | 直さなくてよい |
+
+## 決まりを変えるとき
+
+- 決まり(この文書、`conventions.md`、`.golangci.yml`、hooks)を変えるときは、利用者に聞いてから変える。変えた理由を `dev-docs/memory.md` に書く。
+- lint が実際のコードに合わないときは、lint の設定を緩める前に、コードを直せないかを考える。

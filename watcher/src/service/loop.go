@@ -1,0 +1,86 @@
+// Package service は watcher の手順を組み立てる。
+package service
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+)
+
+// ClusterIdentifier は、つないでいるクラスタの ID を返す。
+type ClusterIdentifier interface {
+	ClusterUID(ctx context.Context) (string, error)
+}
+
+// ClusterVerifier は、DB に記録したクラスタと、今のクラスタが同じかを確かめる。
+type ClusterVerifier interface {
+	Verify(ctx context.Context, actualUID string) error
+}
+
+// Step は1回分の仕事(例: Tenant を反映する、DB に無いものを消す)。
+// 段階 1 以降で、リソースごとに足していく。
+type Step interface {
+	// Name はログに出す名前。
+	Name() string
+	// Run は1回分の仕事をする。失敗しても次の回でやり直すので、エラーはログに出すだけにする。
+	Run(ctx context.Context) error
+}
+
+// Loop はリーダーの間、決まった間隔で Step を順に動かす。
+type Loop struct {
+	name       string // サービスの名前(ログ用)
+	identifier ClusterIdentifier
+	verifier   ClusterVerifier
+	steps      []Step
+	interval   time.Duration
+}
+
+// NewLoop は Loop を作る。
+func NewLoop(name string, identifier ClusterIdentifier, verifier ClusterVerifier, steps []Step, interval time.Duration) *Loop {
+	return &Loop{name: name, identifier: identifier, verifier: verifier, steps: steps, interval: interval}
+}
+
+// Run はリーダーになったときに呼ばれ、leaderCtx が終わるまで仕事を繰り返す。
+//
+// 始める前に、DB とクラスタの組み合わせをもう一度確かめる。違うクラスタを見たまま動くと、
+// 「DB に無いもの」を全部消してしまうので、違えばエラーを返してプロセスを止める(何もしない)。
+// 起動してからリーダーになるまでの間に、接続先が変わることは無いはずだが、念のため毎回確かめる。
+func (loop *Loop) Run(leaderCtx context.Context) error {
+	if err := loop.verifyCluster(leaderCtx); err != nil {
+		return err
+	}
+
+	ticker := time.NewTicker(loop.interval)
+	defer ticker.Stop()
+	for {
+		loop.runSteps(leaderCtx)
+		select {
+		case <-leaderCtx.Done():
+			return nil
+		case <-ticker.C:
+		}
+	}
+}
+
+// verifyCluster は DB とクラスタの組み合わせを確かめる。
+func (loop *Loop) verifyCluster(ctx context.Context) error {
+	clusterUID, err := loop.identifier.ClusterUID(ctx)
+	if err != nil {
+		return fmt.Errorf("クラスタの ID の取得: %w", err)
+	}
+	return loop.verifier.Verify(ctx, clusterUID)
+}
+
+// runSteps は Step を順に1回ずつ動かす。1つが失敗しても、残りは動かす。
+// 1つのリソースの失敗で、他のリソースの反映が止まらないようにするため。
+func (loop *Loop) runSteps(ctx context.Context) {
+	for _, step := range loop.steps {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := step.Run(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("仕事に失敗しました。次の回でやり直します", "service", loop.name, "step", step.Name(), "error", err)
+		}
+	}
+}
