@@ -22,6 +22,7 @@ func TestConfig_LoadRequiresDatabaseURL(test *testing.T) {
 			test.Setenv("RECONCILE_INTERVAL", "")
 			test.Setenv("INGRESS_NAMESPACE", "kube-system")
 			test.Setenv("EGRESS_BLOCKED_CIDRS", "10.0.0.0/8")
+			test.Setenv("SECRET_ENCRYPTION_KEY", "key")
 
 			cfg, err := Load()
 			if testCase.wantErr {
@@ -61,6 +62,7 @@ func TestConfig_LoadNetworkRules(test *testing.T) {
 			test.Setenv("RECONCILE_INTERVAL", "")
 			test.Setenv("INGRESS_NAMESPACE", testCase.ingressNS)
 			test.Setenv("EGRESS_BLOCKED_CIDRS", testCase.cidrs)
+			test.Setenv("SECRET_ENCRYPTION_KEY", "key")
 
 			cfg, err := Load()
 			if testCase.wantErr != "" {
@@ -74,6 +76,42 @@ func TestConfig_LoadNetworkRules(test *testing.T) {
 			}
 			if cfg.Network.IngressNamespace() != testCase.ingressNS || len(cfg.Network.BlockedCIDRs()) != 3 {
 				test.Errorf("2つの範囲とメタデータで 3 つのはずが %v でした", cfg.Network.BlockedCIDRs())
+			}
+		})
+	}
+}
+
+// TestConfig_LoadSecretAndRuntime は、秘密の値の鍵が必須で既定値が無いことと、RuntimeClass は空でもよいことを確かめる。
+// 鍵が無いまま動くと、秘密の値を復号できず、Workload が作れないため(conventions.md の「設定」)。
+func TestConfig_LoadSecretAndRuntime(test *testing.T) {
+	cases := []struct {
+		name        string
+		key         string
+		runtime     string
+		wantErr     string
+		wantRuntime string
+	}{
+		{name: "鍵と RuntimeClass があれば読み込める", key: "key", runtime: "gvisor", wantRuntime: "gvisor"},
+		{name: "RuntimeClass が空でも読み込める(隔離しない)", key: "key", runtime: ""},
+		{name: "鍵が無ければ失敗する", key: "", runtime: "gvisor", wantErr: "SECRET_ENCRYPTION_KEY"},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			test.Setenv("DATABASE_URL", "postgres://db")
+			test.Setenv("INGRESS_NAMESPACE", "kube-system")
+			test.Setenv("EGRESS_BLOCKED_CIDRS", "10.0.0.0/8")
+			test.Setenv("SECRET_ENCRYPTION_KEY", testCase.key)
+			test.Setenv("RUNTIME_CLASS_NAME", testCase.runtime)
+
+			cfg, err := Load()
+			if testCase.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), testCase.wantErr) {
+					test.Fatalf("%s の名前を出して失敗するはずが %v でした", testCase.wantErr, err)
+				}
+				return
+			}
+			if err != nil || cfg.RuntimeClassName != testCase.wantRuntime || cfg.SecretEncryptionKey != "key" {
+				test.Errorf("鍵と RuntimeClass がそのまま入るはずが %+v、%v でした", cfg, err)
 			}
 		})
 	}

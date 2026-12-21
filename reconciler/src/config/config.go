@@ -19,6 +19,9 @@ type Config struct {
 	KubeContext string             // 使用する kubeconfig のコンテキスト(空なら current-context)
 	Interval    time.Duration      // DB とクラスタを見比べる間隔
 	Network     model.NetworkRules // Tenant の通信の制限の決まり(塞ぐ範囲と Ingress の namespace)
+
+	SecretEncryptionKey string // 秘密の値を復号する鍵(base64 で 32 バイト。runner と同じ値)。形は shared/secret が確かめる
+	RuntimeClassName    string // 利用者のコンテナを隔離するための RuntimeClass の名前。空なら付けない
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無い場合や、値が不正な場合はエラーを返す。
@@ -27,9 +30,15 @@ func Load() (Config, error) {
 		Telemetry:   telemetry.LoadConfig("reconciler"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		KubeContext: os.Getenv("KUBE_CONTEXT"),
+		// 暗号化の鍵は秘密なので既定値を持たせない
+		SecretEncryptionKey: os.Getenv("SECRET_ENCRYPTION_KEY"),
+		RuntimeClassName:    os.Getenv("RUNTIME_CLASS_NAME"),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL が設定されていません")
+	}
+	if cfg.SecretEncryptionKey == "" {
+		return Config{}, errors.New("SECRET_ENCRYPTION_KEY が設定されていません")
 	}
 	interval, err := time.ParseDuration(getEnv("RECONCILE_INTERVAL", "3s"))
 	if err != nil || interval <= 0 {

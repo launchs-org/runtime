@@ -1,0 +1,135 @@
+//go:build dbtest
+
+package repository
+
+import (
+	"testing"
+
+	"gorm.io/gorm"
+
+	"github.com/launchs-org/migration/testdb"
+	"github.com/launchs-org/shared/database"
+	sharedmodel "github.com/launchs-org/shared/model"
+)
+
+const (
+	readyTenantID    = "0190a1b2-0000-7000-8000-000000000001"
+	creatingTenantID = "0190a1b2-0000-7000-8000-000000000002"
+	deletingTenantID = "0190a1b2-0000-7000-8000-000000000003"
+)
+
+// insertTenant は、状態の決まった Tenant の行を入れる。
+func insertTenant(test *testing.T, db *gorm.DB, id string, status any, deleteRequestedAt any) {
+	test.Helper()
+	err := db.Exec(`INSERT INTO tenants (id, name, namespace, quota_cpu_millis, quota_memory_mib, quota_ephemeral_storage_mib,
+		quota_volume_gib, quota_workloads, delete_requested_at, status, created_at, updated_at)
+		VALUES (?, 'x', ?, 1, 2, 3, 4, 5, ?, ?, '2026-12-22 00:00:00+00', '2026-12-22 00:00:00+00')`,
+		id, "t-"+id, deleteRequestedAt, status).Error
+	if err != nil {
+		test.Fatal(err)
+	}
+}
+
+// insertWorkload は、Workload と v1 の Spec を同じトランザクションで入れる(specs への外部キーは、コミットで確かめられる)。
+func insertWorkload(test *testing.T, db *gorm.DB, id, tenantID, name, workloadType, envJSON string, deleteRequestedAt any) {
+	test.Helper()
+	err := db.Transaction(func(tx *gorm.DB) error {
+		count, restart := any(2), any(0)
+		if workloadType == "job" {
+			count, restart = nil, nil
+		}
+		if err := tx.Exec(`INSERT INTO workloads (id, tenant_id, name, type, count, spec_version, restart_generation, delete_requested_at, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, 1, ?, ?, '2026-12-22 00:00:00+00', '2026-12-22 00:00:00+00')`, id, tenantID, name, workloadType, count, restart, deleteRequestedAt).Error; err != nil {
+			return err
+		}
+		return tx.Exec(`INSERT INTO specs (workload_id, version, image, image_digest, command, args, env, files, ports, cpu_millis, memory_mib,
+			ephemeral_storage_mib, stop_grace_seconds, deploy_timeout_seconds, created_at)
+			VALUES (?, 1, 'nginx:1', 'docker.io/library/nginx@sha256:aa', '["sh"]', NULL, ?::jsonb,
+			'[{"path":"/a","content":"body"}]', '[{"name":"http","port":80,"protocol":"http"}]', 250, 256, 1024, 30, 300, '2026-12-22 00:00:00+00')`,
+			id, envJSON).Error
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+}
+
+// TestWorkloadRepository_List は、Spec と Tenant の状態を結合して読めることと、job を読まないこと、壊れた Spec が他を巻き込まないことを確かめる。
+func TestWorkloadRepository_List(test *testing.T) {
+	db, err := database.Open(testdb.Create(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	insertTenant(test, db, readyTenantID, "ready", nil)
+	insertTenant(test, db, creatingTenantID, nil, nil)
+	insertTenant(test, db, deletingTenantID, "ready", "2026-12-22 01:00:00+00")
+	const good = `[{"name":"A","value":"1"},{"name":"S","secret":true,"ciphertext":"x","key_id":"k"}]`
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a1", readyTenantID, "ok", "long_running", good, nil)
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a2", creatingTenantID, "waiting", "long_running", good, nil)
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a3", readyTenantID, "going", "long_running", good, "2026-12-22 02:00:00+00")
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a4", deletingTenantID, "tenantgone", "long_running", good, nil)
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a5", readyTenantID, "broken", "long_running", `{"not":"an array"}`, nil)
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a6", readyTenantID, "batch", "job", good, nil)
+
+	records, err := NewWorkloadRepository(db).List(test.Context())
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(records) != 5 {
+		test.Fatalf("job を除いて 5 件のはずが %d 件でした", len(records))
+	}
+	byName := map[string]int{}
+	for index, record := range records {
+		byName[record.Name] = index
+	}
+	ok := records[byName["ok"]]
+	if !ok.TenantReady || ok.TenantDeleting || ok.DeleteRequested || ok.Count != 2 || ok.SpecVersion != 1 || ok.Spec == nil {
+		test.Fatalf("ready の Tenant の Workload のはずが %+v でした", ok)
+	}
+	if ok.Spec.ImageDigest != "docker.io/library/nginx@sha256:aa" || len(ok.Spec.Command) != 1 || ok.Spec.Args != nil ||
+		len(ok.Spec.Env) != 2 || !ok.Spec.Env[1].Secret || ok.Spec.Env[1].Ciphertext != "x" || ok.Spec.Env[1].KeyID != "k" ||
+		ok.Spec.Env[0].Value == nil || *ok.Spec.Env[0].Value != "1" || *ok.Spec.Files[0].Content != "body" ||
+		ok.Spec.Ports[0].Port != 80 || ok.Spec.CPUMillis != 250 || ok.Spec.MemoryMiB != 256 || ok.Spec.EphemeralStorageMiB != 1024 ||
+		ok.Spec.StopGraceSeconds != 30 || ok.Spec.DeployTimeoutSeconds != 300 {
+		test.Errorf("Spec を読むはずが %+v でした", ok.Spec)
+	}
+	if records[byName["waiting"]].TenantReady || !records[byName["going"]].DeleteRequested || !records[byName["tenantgone"]].TenantDeleting {
+		test.Error("Tenant の状態と削除の受け付けを読むはずです")
+	}
+	broken := records[byName["broken"]]
+	if broken.Spec != nil || broken.SpecError == nil {
+		test.Errorf("壊れた Spec は、その Workload だけの失敗になるはずが %+v でした", broken)
+	}
+}
+
+// TestWorkloadRepository_Wanted は、作る直前の確認が、行の消去と、Workload と Tenant の削除の受け付けで false になることを確かめる。
+func TestWorkloadRepository_Wanted(test *testing.T) {
+	db, err := database.Open(testdb.Create(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	insertTenant(test, db, readyTenantID, "ready", nil)
+	insertTenant(test, db, deletingTenantID, "ready", "2026-12-22 01:00:00+00")
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a1", readyTenantID, "ok", "long_running", "[]", nil)
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a2", readyTenantID, "going", "long_running", "[]", "2026-12-22 02:00:00+00")
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a3", deletingTenantID, "tenantgone", "long_running", "[]", nil)
+
+	repo := NewWorkloadRepository(db)
+	cases := []struct {
+		name string
+		id   string
+		want bool
+	}{
+		{"行があり、削除中でなければ true", "0190a1b2-0000-7000-8000-0000000000a1", true},
+		{"Workload が削除中なら false", "0190a1b2-0000-7000-8000-0000000000a2", false},
+		{"Tenant が削除中なら false", "0190a1b2-0000-7000-8000-0000000000a3", false},
+		{"行が消えていれば false", "0190a1b2-0000-7000-8000-0000000000ff", false},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			got, err := repo.Wanted(test.Context(), sharedmodel.WorkloadID(testCase.id))
+			if err != nil || got != testCase.want {
+				test.Errorf("%v のはずが %v、%v でした", testCase.want, got, err)
+			}
+		})
+	}
+}

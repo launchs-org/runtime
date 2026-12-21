@@ -9,16 +9,16 @@ import (
 )
 
 // Client は reconciler の Kubernetes クライアント。
-// namespace や Deployment などを作る操作は、段階 1 以降でここに足す。
 type Client struct {
 	*kube.Client
+	runtimeClass string // 利用者のコンテナを隔離するための RuntimeClass の名前。空なら付けない
 }
 
 // NewClient は Client を作る(この時点ではまだクラスタと通信しない)。
-func NewClient(kubeContext string, tracerProvider trace.TracerProvider) (*Client, error) {
+func NewClient(kubeContext, runtimeClass string, tracerProvider trace.TracerProvider) (*Client, error) {
 	client, err := kube.NewClient(kubeContext, tracerProvider)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{Client: client}, nil
+	return &Client{Client: client, runtimeClass: runtimeClass}, nil
 }

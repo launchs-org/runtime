@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: runner
+    launchs.org/tenant-id: 0190a1b2-0000-7000-8000-000000000001
+    launchs.org/workload-id: 0190a1b2-0000-7000-8000-0000000000aa
+  name: web
+  namespace: t-0190a1b2-0000-7000-8000-000000000001
+  ownerReferences:
+  - apiVersion: apps/v1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Deployment
+    name: web
+    uid: 11111111-2222-3333-4444-555555555555
+spec:
+  ports:
+  - name: http
+    port: 80
+    protocol: TCP
+    targetPort: 80
+  - name: dns
+    port: 53
+    protocol: UDP
+    targetPort: 53
+  selector:
+    launchs.org/workload-id: 0190a1b2-0000-7000-8000-0000000000aa
+  type: ClusterIP
+status:
+  loadBalancer: {}

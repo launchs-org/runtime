@@ -1,0 +1,72 @@
+package cluster
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	sharedmodel "github.com/launchs-org/shared/model"
+	"github.com/launchs-org/watcher/model"
+)
+
+// ObserveWorkload は、Workload の Deployment と Pod を読んで、様子を返す(読むだけ)。
+// ConfigMap、Secret、Service は読まない。消え終わったかは、持ち主の Deployment で分かる(dev-docs/rbac.md)。
+func (client *Client) ObserveWorkload(ctx context.Context, workload model.Workload) (model.WorkloadObservation, error) {
+	var observation model.WorkloadObservation
+	deployment, err := client.Clientset().AppsV1().Deployments(workload.Namespace()).Get(ctx, workload.Name, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return observation, fmt.Errorf("Deployment の取得: %w", err)
+	}
+	// 同じ名前でも、この Workload のものでなければ、無いものとして扱う。
+	// 数えると、持ち主の違うものが残っている限り、削除が終わらない(reconciler も、そのものには触らない)
+	if err == nil && deployment.Labels[sharedmodel.LabelWorkloadID] == workload.ID.String() {
+		observation = deploymentObservation(deployment)
+	}
+	// Pod は Deployment の後に読む。Deployment の status が示す数より、Pod が古いことが無いようにするため
+	selector := sharedmodel.LabelWorkloadID + "=" + workload.ID.String()
+	pods, err := client.Clientset().CoreV1().Pods(workload.Namespace()).List(ctx, metav1.ListOptions{LabelSelector: selector})
+	if err != nil {
+		return observation, fmt.Errorf("Pod の一覧の取得: %w", err)
+	}
+	for index := range pods.Items {
+		observation.PodCount++
+		if podReady(&pods.Items[index]) {
+			observation.ReadyPodCount++
+		}
+	}
+	return observation, nil
+}
+
+// deploymentObservation は、Deployment から、様子の数を取り出す。
+func deploymentObservation(deployment *appsv1.Deployment) model.WorkloadObservation {
+	observation := model.WorkloadObservation{
+		DeploymentFound: true, Generation: deployment.Generation, ObservedGeneration: deployment.Status.ObservedGeneration,
+		SpecReplicas: 1, // Kubernetes の既定値
+		Replicas:     int(deployment.Status.Replicas), UpdatedReplicas: int(deployment.Status.UpdatedReplicas),
+		AvailableReplicas: int(deployment.Status.AvailableReplicas),
+	}
+	if deployment.Spec.Replicas != nil {
+		observation.SpecReplicas = int(*deployment.Spec.Replicas)
+	}
+	// 読めなければ 0(どの版でもない)になり、running と判断されない
+	observation.TemplateSpecVersion, _ = strconv.Atoi(deployment.Spec.Template.Labels[sharedmodel.LabelSpecVersion])
+	return observation
+}
+
+// podReady は、Pod が通信を受けられる状態で、消えている途中でないかを返す。
+func podReady(pod *corev1.Pod) bool {
+	if pod.DeletionTimestamp != nil {
+		return false
+	}
+	for _, condition := range pod.Status.Conditions {
+		if condition.Type == corev1.PodReady {
+			return condition.Status == corev1.ConditionTrue
+		}
+	}
+	return false
+}

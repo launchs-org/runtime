@@ -1,0 +1,112 @@
+package cluster
+
+import (
+	"fmt"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/utils/ptr"
+
+	"github.com/launchs-org/reconciler/model"
+	sharedmodel "github.com/launchs-org/shared/model"
+)
+
+// versionLabels は、版ごとの ConfigMap と Secret に付けるラベル。
+func versionLabels(workload model.Workload) map[string]string {
+	labels := workloadLabels(workload.Ref())
+	labels[sharedmodel.LabelSpecVersion] = fmt.Sprint(workload.Spec.Version)
+	return labels
+}
+
+// ownerReference は、Deployment を持ち主にする印を返す。
+// 持ち主を消せば、ConfigMap、Secret、Service は Kubernetes が消す。
+// blockOwnerDeletion を付けると、Foreground で消すときに、これらが消え終わるまで Deployment が残るので、
+// watcher は Deployment が無くなったことだけを見れば、消え終わったと分かる(dev-docs/rbac.md)。
+func ownerReference(owner *appsv1.Deployment) metav1.OwnerReference {
+	return metav1.OwnerReference{
+		APIVersion: "apps/v1", Kind: "Deployment", Name: owner.Name, UID: owner.UID,
+		Controller: ptr.To(true), BlockOwnerDeletion: ptr.To(true),
+	}
+}
+
+// configMapManifest は、今の版の、秘密でない env と files の ConfigMap を組み立てる。
+// 中身が無ければ nil(作らない)。immutable にするのは、上書きすると、ローリング更新中の古い Pod に新しい設定が届くため。
+func configMapManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.ConfigMap {
+	data := map[string]string{}
+	for index, item := range workload.Spec.Env {
+		if !item.Secret {
+			data[envKey(index)] = item.Value.Reveal()
+		}
+	}
+	for index, item := range workload.Spec.Files {
+		if !item.Secret {
+			data[fileKey(index)] = item.Content.Reveal()
+		}
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	return &corev1.ConfigMap{
+		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: workload.ConfigName(), Namespace: workload.Namespace(), Labels: versionLabels(workload),
+			OwnerReferences: []metav1.OwnerReference{ownerReference(owner)},
+		},
+		Immutable: ptr.To(true), Data: data,
+	}
+}
+
+// secretManifest は、今の版の、秘密の env と files の Secret を組み立てる。中身が無ければ nil。
+func secretManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.Secret {
+	data := map[string][]byte{}
+	for index, item := range workload.Spec.Env {
+		if item.Secret {
+			data[envKey(index)] = []byte(item.Value.Reveal())
+		}
+	}
+	for index, item := range workload.Spec.Files {
+		if item.Secret {
+			data[fileKey(index)] = []byte(item.Content.Reveal())
+		}
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	return &corev1.Secret{
+		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: workload.ConfigName(), Namespace: workload.Namespace(), Labels: versionLabels(workload),
+			OwnerReferences: []metav1.OwnerReference{ownerReference(owner)},
+		},
+		Immutable: ptr.To(true), Type: corev1.SecretTypeOpaque, Data: data,
+	}
+}
+
+// serviceManifest は、ポートのある Workload の Service を組み立てる。ポートが無ければ nil(作らない)。
+// Service のポートには名前を付け、targetPort は番号にする(コンテナ側のポートには名前が無いため)。
+func serviceManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.Service {
+	if len(workload.Spec.Ports) == 0 {
+		return nil
+	}
+	ports := make([]corev1.ServicePort, 0, len(workload.Spec.Ports))
+	for _, port := range workload.Spec.Ports {
+		ports = append(ports, corev1.ServicePort{
+			Name: port.Name, Port: int32(port.Number), Protocol: transport(port.Protocol),
+			TargetPort: intstr.FromInt32(int32(port.Number)),
+		})
+	}
+	return &corev1.Service{
+		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Service"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: workload.Name, Namespace: workload.Namespace(), Labels: workloadLabels(workload.Ref()),
+			OwnerReferences: []metav1.OwnerReference{ownerReference(owner)},
+		},
+		Spec: corev1.ServiceSpec{
+			Type:     corev1.ServiceTypeClusterIP,
+			Selector: map[string]string{sharedmodel.LabelWorkloadID: workload.ID.String()},
+			Ports:    ports,
+		},
+	}
+}

@@ -1,0 +1,183 @@
+package cluster
+
+import (
+	"fmt"
+	"strings"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/launchs-org/reconciler/model"
+	sharedmodel "github.com/launchs-org/shared/model"
+)
+
+// containerName は、Pod の中のコンテナの名前。Workload に1つだけなので固定にする。
+const containerName = "app"
+
+// configVolumeName と secretVolumeName は、ファイルをマウントするための、Pod のボリュームの名前。
+const (
+	configVolumeName = "config"
+	secretVolumeName = "secret"
+)
+
+// workloadLabels は、Workload のものに付けるラベル(dev-docs/database.md のラベルの表)。
+func workloadLabels(ref model.WorkloadRef) map[string]string {
+	return map[string]string{
+		sharedmodel.LabelManagedBy:  sharedmodel.ManagedByValue,
+		sharedmodel.LabelTenantID:   ref.TenantID.String(),
+		sharedmodel.LabelWorkloadID: ref.ID.String(),
+	}
+}
+
+// envKey は、env の ConfigMap と Secret のキー。
+// env の name には、キーに使えない文字があるので、並び順の番号にする。
+func envKey(index int) string { return fmt.Sprintf("env-%d", index) }
+
+// fileKey は、files の ConfigMap と Secret のキー。
+// path には、キーに使えない文字(/ など)があるので、並び順の番号にする。
+func fileKey(index int) string { return fmt.Sprintf("file-%d", index) }
+
+// deploymentManifest は Workload の Deployment を組み立てる。replicas は呼ぶ側が決める。
+//
+// 新しく作るときは replicas を 0 にし、ハッシュの注釈も付けずに作る(dev-docs/rbac.md の「作る順番」)。
+// ConfigMap と Secret ができる前に Pod が起動して、CreateContainerConfigError になるのを防ぐため。
+// selector は後から変えられないので、launchs.org/workload-id だけにする。
+func deploymentManifest(workload model.Workload, runtimeClass string, replicas int) *appsv1.Deployment {
+	count := int32(replicas)
+	revisionHistory := int32(0)
+	ref := workload.Ref()
+	podLabels := workloadLabels(ref)
+	podLabels[sharedmodel.LabelSpecVersion] = fmt.Sprint(workload.Spec.Version)
+	return &appsv1.Deployment{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
+		ObjectMeta: metav1.ObjectMeta{Name: workload.Name, Namespace: workload.Namespace(), Labels: workloadLabels(ref)},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &count,
+			// 巻き戻しは DB の版で行い、Kubernetes の履歴は使わない。古い ReplicaSet を残さないため
+			RevisionHistoryLimit: &revisionHistory,
+			Selector:             &metav1.LabelSelector{MatchLabels: map[string]string{sharedmodel.LabelWorkloadID: ref.ID.String()}},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: podLabels},
+				Spec:       podSpec(workload, runtimeClass),
+			},
+		},
+	}
+}
+
+// podSpec は Pod のひな形の中身を組み立てる。
+func podSpec(workload model.Workload, runtimeClass string) corev1.PodSpec {
+	spec := workload.Spec
+	grace := int64(spec.StopGraceSeconds)
+	disabled := false
+	pod := corev1.PodSpec{
+		// 利用者のコンテナには、Kubernetes の API を呼べる ServiceAccount のトークンを渡さない
+		AutomountServiceAccountToken: &disabled,
+		// 他の Workload の Service の情報が、環境変数に混ざらないようにする
+		EnableServiceLinks:            &disabled,
+		TerminationGracePeriodSeconds: &grace,
+		SecurityContext:               &corev1.PodSecurityContext{SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
+		Containers:                    []corev1.Container{container(workload)},
+	}
+	if runtimeClass != "" {
+		pod.RuntimeClassName = &runtimeClass
+	}
+	pod.Volumes, pod.Containers[0].VolumeMounts = fileVolumes(workload)
+	return pod
+}
+
+// container は利用者のコンテナを組み立てる。
+// メモリと一時的なディスクは確保量と上限を同じにする。CPU は確保量だけで、上限は付けない(dev-docs/concepts.md)。
+func container(workload model.Workload) corev1.Container {
+	spec := workload.Spec
+	megabytes := func(value int) resource.Quantity { return *resource.NewQuantity(int64(value)<<20, resource.BinarySI) }
+	memory, storage := megabytes(spec.MemoryMiB), megabytes(spec.EphemeralStorageMiB)
+	built := corev1.Container{
+		Name: containerName, Image: spec.ImageDigest,
+		Command: escapeDollars(spec.Command), Args: escapeDollars(spec.Args),
+		Env: envVars(workload),
+		Resources: corev1.ResourceRequirements{
+			Requests: corev1.ResourceList{
+				corev1.ResourceCPU:              *resource.NewMilliQuantity(int64(spec.CPUMillis), resource.DecimalSI),
+				corev1.ResourceMemory:           memory,
+				corev1.ResourceEphemeralStorage: storage,
+			},
+			Limits: corev1.ResourceList{corev1.ResourceMemory: memory, corev1.ResourceEphemeralStorage: storage},
+		},
+	}
+	for _, port := range spec.Ports {
+		// コンテナのポート名は 15 文字までで、Workload のポート名(63 文字まで)が入らないので、名前は付けない
+		built.Ports = append(built.Ports, corev1.ContainerPort{ContainerPort: int32(port.Number), Protocol: transport(port.Protocol)})
+	}
+	return built
+}
+
+// transport は、実行基盤のプロトコルを、Kubernetes のものにする。http は TCP の上で動く。
+func transport(protocol string) corev1.Protocol {
+	if protocol == "udp" {
+		return corev1.ProtocolUDP
+	}
+	return corev1.ProtocolTCP
+}
+
+// escapeDollars は、command と args の $ を $$ にする。
+// Kubernetes は $(NAME) を環境変数の値に置き換えるので、送られた文字列をそのままコンテナに渡すため。
+func escapeDollars(values []string) []string {
+	if values == nil {
+		return nil
+	}
+	escaped := make([]string, len(values))
+	for index, value := range values {
+		escaped[index] = strings.ReplaceAll(value, "$", "$$")
+	}
+	return escaped
+}
+
+// envVars は環境変数を、送られた並び順のまま組み立てる。
+// 値は必ず ConfigMap か Secret の参照にする。Deployment に直接書くと、秘密の値が Deployment を読める人に見えてしまい、
+// 値の中の $(NAME) も展開されるため。
+func envVars(workload model.Workload) []corev1.EnvVar {
+	var vars []corev1.EnvVar
+	for index, item := range workload.Spec.Env {
+		reference := corev1.LocalObjectReference{Name: workload.ConfigName()}
+		source := corev1.EnvVarSource{}
+		if item.Secret {
+			source.SecretKeyRef = &corev1.SecretKeySelector{LocalObjectReference: reference, Key: envKey(index)}
+		} else {
+			source.ConfigMapKeyRef = &corev1.ConfigMapKeySelector{LocalObjectReference: reference, Key: envKey(index)}
+		}
+		vars = append(vars, corev1.EnvVar{Name: item.Name, ValueFrom: &source})
+	}
+	return vars
+}
+
+// fileVolumes は、files を、subPath で読み取り専用にマウントする設定を返す。
+// 秘密でないファイルは ConfigMap から、秘密のファイルは Secret から。キーの番号は、files の並び順。
+func fileVolumes(workload model.Workload) ([]corev1.Volume, []corev1.VolumeMount) {
+	var configItems, secretItems []corev1.KeyToPath
+	var mounts []corev1.VolumeMount
+	for index, item := range workload.Spec.Files {
+		volume := configVolumeName
+		keyItem := corev1.KeyToPath{Key: fileKey(index), Path: fileKey(index)}
+		if item.Secret {
+			volume = secretVolumeName
+			secretItems = append(secretItems, keyItem)
+		} else {
+			configItems = append(configItems, keyItem)
+		}
+		mounts = append(mounts, corev1.VolumeMount{Name: volume, MountPath: item.Path, SubPath: fileKey(index), ReadOnly: true})
+	}
+	var volumes []corev1.Volume
+	if len(configItems) > 0 {
+		volumes = append(volumes, corev1.Volume{Name: configVolumeName, VolumeSource: corev1.VolumeSource{
+			ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: workload.ConfigName()}, Items: configItems},
+		}})
+	}
+	if len(secretItems) > 0 {
+		volumes = append(volumes, corev1.Volume{Name: secretVolumeName, VolumeSource: corev1.VolumeSource{
+			Secret: &corev1.SecretVolumeSource{SecretName: workload.ConfigName(), Items: secretItems},
+		}})
+	}
+	return volumes, mounts
+}
