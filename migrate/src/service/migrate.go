@@ -90,10 +90,10 @@ func (svc *MigrateService) checkKubernetesVersion(ctx context.Context) error {
 	}
 	version, err := migratemodel.NewKubernetesVersion(gitVersion)
 	if err != nil {
-		return err
+		return fmt.Errorf("Kubernetes のバージョンの確認: %w", err)
 	}
 	if err := version.CheckSupported(); err != nil {
-		return err
+		return fmt.Errorf("Kubernetes のバージョンの確認: %w", err)
 	}
 	slog.Info("Kubernetes のバージョンを確かめました", "kubernetes_version", gitVersion)
 	return nil

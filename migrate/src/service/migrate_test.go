@@ -10,6 +10,9 @@ import (
 	"github.com/launchs-org/shared/model"
 )
 
+// errCannotConnect は、/version の取得の失敗を表す偽のエラー。包まれても元のエラーを取り出せることを確かめる。
+var errCannotConnect = errors.New("つながらない")
+
 // 偽物の部品。呼ばれた順番を steps に残し、決めたエラーを返す。
 
 type fakeVersion struct {
@@ -139,26 +142,27 @@ func TestMigrateService_Run(test *testing.T) {
 			test.Error("エラーが返るはずが nil でした")
 		}
 	})
-
 }
 
 // TestMigrateService_VersionCheck は、Kubernetes のバージョンの確認が他の手順より先に行われることを確かめる。
 func TestMigrateService_VersionCheck(test *testing.T) {
 	test.Run("範囲の外のバージョンなら失敗し、マイグレーションとクラスタの記録を呼ばない", func(test *testing.T) {
-		var steps []string
-		var recorded model.Cluster
-		svc := NewMigrateService(
-			fakeVersion{steps: &steps, gitVersion: "v1.36.0"},
-			fakeMigrator{steps: &steps},
-			fakeIdentifier{steps: &steps, uid: "uid-a"},
-			fakeRecorder{steps: &steps, recorded: &recorded},
-			time.Now,
-		)
-		if err := svc.Run(context.Background()); !errors.Is(err, migratemodel.ErrUnsupportedKubernetesVersion) {
-			test.Fatalf("ErrUnsupportedKubernetesVersion が返るはずが %v でした", err)
-		}
-		if len(steps) != 1 || steps[0] != "version" {
-			test.Errorf("バージョンの確認の後は何もしないはずが %v でした", steps)
+		for _, gitVersion := range []string{"v1.31.9", "v1.36.0", "v2.33.0"} {
+			var steps []string
+			var recorded model.Cluster
+			svc := NewMigrateService(
+				fakeVersion{steps: &steps, gitVersion: gitVersion},
+				fakeMigrator{steps: &steps},
+				fakeIdentifier{steps: &steps, uid: "uid-a"},
+				fakeRecorder{steps: &steps, recorded: &recorded},
+				time.Now,
+			)
+			if err := svc.Run(context.Background()); !errors.Is(err, migratemodel.ErrUnsupportedKubernetesVersion) {
+				test.Fatalf("%s は ErrUnsupportedKubernetesVersion が返るはずが %v でした", gitVersion, err)
+			}
+			if len(steps) != 1 || steps[0] != "version" {
+				test.Errorf("%s: バージョンの確認の後は何もしないはずが %v でした", gitVersion, steps)
+			}
 		}
 	})
 
@@ -168,7 +172,7 @@ func TestMigrateService_VersionCheck(test *testing.T) {
 			version fakeVersion
 			wantErr error
 		}{
-			{"/version の取得に失敗", fakeVersion{gitVersion: "", err: errors.New("つながらない")}, nil},
+			{"/version の取得に失敗", fakeVersion{gitVersion: "", err: errCannotConnect}, errCannotConnect},
 			{"形が違う文字列", fakeVersion{gitVersion: "まちがい"}, migratemodel.ErrInvalidKubernetesVersion},
 		}
 		for _, testCase := range cases {
