@@ -184,7 +184,9 @@ func (workload Workload) awaitingObservation() bool {
 // 削除の受け付けか、Tenant の削除があれば、status に関係なく deleting。
 // 次に、status があっても、あるべき状態を変えた後を watcher がまだ見ていなければ progressing
 // (変えた直後に古い running を返すと、PaaS が反映の前に成功とみなすため)。
-// status が NULL なら、まだ一度も見ていないので最初の状態(count が 0 なら stopped、それ以外は progressing)。
+// status が NULL なら、まだ一度も見ていないので最初の状態。
+// count が 0 の stopped は、作ったとき(generation が 1)のままの場合だけ。count 2 で作って、見られる前に 0 に変えたものは、
+// Pod がまだ動いているので stopped とは言えず、progressing(watcher が Pod の消えたのを見て stopped にする)。
 func (workload Workload) Status() WorkloadStatus {
 	if workload.record.DeleteRequestedAt != nil || workload.record.TenantDeleting {
 		return WorkloadDeleting
@@ -195,7 +197,7 @@ func (workload Workload) Status() WorkloadStatus {
 	if workload.record.Status != nil {
 		return WorkloadStatus(*workload.record.Status)
 	}
-	if workload.record.Count != nil && *workload.record.Count == 0 {
+	if workload.record.Count != nil && *workload.record.Count == 0 && workload.record.Generation == 1 {
 		return WorkloadStopped
 	}
 	return WorkloadProgressing

@@ -21,8 +21,9 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 | レジストリへの問い合わせ | `runner/src/registry`(新しいパッケージ。service は interface で受け取る)。`github.com/google/go-containerregistry` を使う(トークンの取得、省略形の補完、マルチアーキテクチャの index の digest を任せられる)。認証なし、上限時間は 10 秒 |
 | レジストリの答えの分け方 | 404 と 401 と 403 は `image_not_found`(400)。Docker Hub は、無いイメージに 401 を返すため。429、5xx、時間切れ、接続の失敗は `registry_unavailable`(502)。イメージの書き方が不正なら `invalid_request`(400、`spec.image`) |
 | `image_digest` の形 | `docker.io/library/nginx@sha256:...` のように、レジストリ名から書く。タグと digest の両方が書かれていれば digest を使う。digest で指定されていれば問い合わせない。組み立てた結果は `github.com/distribution/reference` でも確かめ、コンテナランタイムが読めない書き方は 400(`spec.image`) |
-| レジストリの接続先の制限(SSRF) | イメージの名前は利用者が決めるので、runner から内部のアドレスへ要求を出させられないようにする。名前を解決した後の、実際に接続する IP を見て、グローバルでないもの(ループバック、私設、リンクローカル、CGNAT、マルチキャスト、未指定など。IPv4 を埋め込んだ IPv6 も)を断る。リダイレクトとトークンの取得先にも効く。プロキシの環境変数は使わない。自前のレジストリのために、許す範囲を環境変数 `REGISTRY_ALLOWED_CIDRS`(カンマ区切り、既定は空)で足せる。断ったときは `registry_unavailable` |
+| レジストリの接続先の制限(SSRF) | イメージの名前は利用者が決めるので、runner から内部のアドレスへ要求を出させられないようにする。名前を解決した後の、実際に接続する IP を見て、グローバルでないもの(ループバック、私設、リンクローカル、CGNAT、マルチキャスト、未指定など。IPv4 を埋め込んだ IPv6 も)を断る。IPv6 は、公開の範囲(`2000::/3`)だけを許し、その中の特別な範囲を除く。リダイレクトとトークンの取得先にも効く。プロキシの環境変数は使わない。自前のレジストリのために、許す範囲を環境変数 `REGISTRY_ALLOWED_CIDRS`(カンマ区切り、既定は空)で足せる。断ったときは `registry_unavailable` |
 | レジストリの失敗のログ | HTTP の番号と失敗の種類だけを出す。応答の本文は、相手が自由に書けるので、エラーの文に入れない |
+| 上限が既定値より小さいとき | `MAX_*` を既定値(CPU 250 など)より小さくしたら、省いた項目には上限の値を入れる。省くだけで上限を超えられないようにするため |
 | `count` の必須 | `long_running` で省くと 400。上限は `MAX_COUNT` |
 | Workload の数の上限 | DB の行を数える(削除中も、消え終わるまで数える)。Tenant の行を `FOR UPDATE` でロックして数える |
 | Tenant が削除中のとき | 中の Workload の作成と変更は 409(`deleting`)。取得すると `status` は `deleting`。Workload の削除は 202。Tenant が `creating` の間は作成できる(反映は reconciler が Tenant の用意を待つ) |

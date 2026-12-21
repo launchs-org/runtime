@@ -1390,7 +1390,7 @@ components:
           type: integer
           minimum: 1
           default: 300
-          description: "`long_running` だけ。この間に新しい版が `count` 台とも準備できなければ失敗(degraded)。上限は環境変数 MAX_DEPLOY_TIMEOUT_SECONDS(既定 3600)"
+          description: "`long_running` だけ。この間に新しい版が `count` 台とも準備できなければ失敗(degraded)。上限は環境変数 MAX_DEPLOY_TIMEOUT_SECONDS(既定 3600)。省いたときの既定(300 秒)が上限より大きければ、上限の値になる"
         retries:
           type: integer
           minimum: 0
@@ -1513,7 +1513,7 @@ components:
       type: object
       additionalProperties: false
       description: |
-        省いた項目は既定値。上限は環境変数で決める(MAX_CPU_MILLIS 既定 4000、MAX_MEMORY_MIB 既定 8192、MAX_EPHEMERAL_STORAGE_MIB 既定 10240)。
+        省いた項目は既定値。上限は環境変数で決める(MAX_CPU_MILLIS 既定 4000、MAX_MEMORY_MIB 既定 8192、MAX_EPHEMERAL_STORAGE_MIB 既定 10240)。省いた項目の既定値が上限より大きいときは(上限を下げた環境)、上限の値になる。
         メモリは確保量と上限を同じにする。CPU は確保量だけで、上限は付けない。
       properties:
         cpu_millis:

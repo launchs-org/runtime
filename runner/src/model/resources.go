@@ -26,11 +26,13 @@ type Resources struct {
 func newResources(list *problemList, prefix string, input ResourcesInput, limits Limits) Resources {
 	pick := func(field string, given *int, fallback, maximum int) int {
 		if given == nil {
-			return fallback
+			// 既定値が上限(環境変数で下げられる)を超えるときは、上限の値にする。そうしないと、何も指定していない要求が、
+			// 上限を超えた値で通ってしまう
+			return min(fallback, maximum)
 		}
 		if message := rangeProblem(*given, 1, maximum); message != "" {
 			list.add(prefix+"."+field, message)
-			return fallback
+			return min(fallback, maximum)
 		}
 		return *given
 	}

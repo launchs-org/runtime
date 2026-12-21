@@ -25,7 +25,8 @@ func blockedPrefixes() []netip.Prefix {
 		"198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
 		// IPv6
 		"::/96", "::1/128", "::ffff:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64",
-		"2001::/32", "2001:db8::/32", "2002::/16", "fc00::/7", "fe80::/10", "ff00::/8",
+		// 2000::/3(グローバルユニキャスト)の中の、公開でない特別用途の範囲。2000::/3 の外は、下の Check がまとめて断る
+		"2001::/23", "2001::/32", "2001:db8::/32", "2002::/16", "3fff::/20", "fc00::/7", "fe80::/10", "ff00::/8",
 	}
 	prefixes := make([]netip.Prefix, 0, len(texts))
 	for _, text := range texts {
@@ -33,6 +34,11 @@ func blockedPrefixes() []netip.Prefix {
 	}
 	return prefixes
 }
+
+// globalIPv6 は、IPv6 で、インターネットの公開のアドレスとして割り当てられている範囲(2000::/3)を返す(グローバル変数を避けるため関数にする)。
+// これの外(fec0::/10 のサイトローカル、64:ff9b::/96 の NAT64、::ffff:0:0:0/96 の変換用など)は、一覧に漏れがあっても断るため、
+// 「許す範囲」を先に絞る形にしている。
+func globalIPv6() netip.Prefix { return netip.MustParsePrefix("2000::/3") }
 
 // Guard は、レジストリへの接続を、許した宛先だけに絞る。
 // 名前の解決の後、実際に接続する IP を見るので、DNS を書き換える攻撃(rebinding)や、リダイレクト、
@@ -61,7 +67,7 @@ func (guard *Guard) Check(address string) error {
 			return nil
 		}
 	}
-	if !addr.IsGlobalUnicast() {
+	if !addr.IsGlobalUnicast() || (addr.Is6() && !globalIPv6().Contains(addr)) {
 		return errBlockedAddress
 	}
 	for _, prefix := range guard.blocked {

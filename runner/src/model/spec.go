@@ -160,11 +160,12 @@ type secondsRange struct {
 // pickSeconds は、秒数を確かめる。省かれたら既定値を返す。
 func pickSeconds(list *problemList, field string, given *int, allowed secondsRange) int {
 	if given == nil {
-		return allowed.fallback
+		// 既定値が上限(環境変数で下げられる)を超えるときは、上限の値にする
+		return min(allowed.fallback, allowed.maximum)
 	}
 	if message := rangeProblem(*given, allowed.minimum, allowed.maximum); message != "" {
 		list.add(field, message)
-		return allowed.fallback
+		return min(allowed.fallback, allowed.maximum)
 	}
 	return *given
 }

@@ -30,7 +30,7 @@ API で返す `status` は、次の順で決める。
 | リソース | 最初の状態 |
 |---|---|
 | Tenant、Volume、Route | `creating` |
-| Workload(`long_running`) | `count` が 0 なら `stopped`、それ以外は `progressing` |
+| Workload(`long_running`) | `count` 0 で作ったまま(`generation` が 1)なら `stopped`、それ以外は `progressing`。作った後で 0 に変えたときは、Instance が動いているかもしれないので `stopped` にしない |
 | Workload(`job`) | `running` |
 
 消え終わったことを確かめて行を消すのは watcher。

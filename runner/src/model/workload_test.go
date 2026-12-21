@@ -110,7 +110,8 @@ func TestWorkload_Status(test *testing.T) {
 	}{
 		{"削除の受け付けがあれば、status に関係なく deleting", WorkloadRecord{DeleteRequestedAt: &deleted, Status: &running, Count: &two}, WorkloadDeleting},
 		{"Tenant が削除中なら deleting", WorkloadRecord{TenantDeleting: true, Status: &running, Count: &two}, WorkloadDeleting},
-		{"status が NULL で count が 0 なら stopped", WorkloadRecord{Count: &zero}, WorkloadStopped},
+		{"status が NULL で count が 0 で generation が 1 なら stopped", WorkloadRecord{Count: &zero, Generation: 1}, WorkloadStopped},
+		{"count 2 で作って、見られる前に 0 にしたら progressing(Pod がまだ動いている)", WorkloadRecord{Count: &zero, Generation: 2}, WorkloadProgressing},
 		{"status が NULL で count が 1 以上なら progressing", WorkloadRecord{Count: &two}, WorkloadProgressing},
 		{"watcher が書いた running をそのまま返す", WorkloadRecord{Status: &running, Count: &two, Generation: 1, ObservedGeneration: &one}, WorkloadRunning},
 		{"watcher が書いた degraded をそのまま返す", WorkloadRecord{Status: &degraded, Count: &two, Generation: 1, ObservedGeneration: &one}, WorkloadDegraded},
@@ -121,7 +122,7 @@ func TestWorkload_Status(test *testing.T) {
 		{"observed_generation が generation より大きくても、違うので progressing", WorkloadRecord{Status: &running, Count: &two, Generation: 1, ObservedGeneration: &other}, WorkloadProgressing},
 		{"status があるのに observed_generation が NULL なら progressing", WorkloadRecord{Status: &running, Count: &two, Generation: 1}, WorkloadProgressing},
 		{"削除の受け付けは、generation の差より先に deleting", WorkloadRecord{DeleteRequestedAt: &deleted, Status: &running, Count: &two, Generation: 2, ObservedGeneration: &one}, WorkloadDeleting},
-		{"status が NULL なら、generation の差があっても最初の状態(stopped)", WorkloadRecord{Count: &zero, Generation: 3}, WorkloadStopped},
+		{"status が NULL で generation が進んでいれば、count が 0 でも progressing", WorkloadRecord{Count: &zero, Generation: 3}, WorkloadProgressing},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
