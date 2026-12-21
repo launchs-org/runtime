@@ -78,6 +78,10 @@ services:
     environment:
       <<: *platform-environment
       RECONCILE_INTERVAL: ${RECONCILE_INTERVAL:-3s}
+      # Tenant から出る通信で塞ぐ範囲と、Ingress コントローラーの namespace。クラスタごとに違うので、
+      # 自分のクラスタに合わせて .env で必ず変える(下は、よくある私設のアドレスの範囲と ingress-nginx)
+      EGRESS_BLOCKED_CIDRS: ${EGRESS_BLOCKED_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      INGRESS_NAMESPACE: ${INGRESS_NAMESPACE:-ingress-nginx}
 
   # Kubernetes の状態を読んで DB に書き戻す(Kubernetes → DB)
   watcher:

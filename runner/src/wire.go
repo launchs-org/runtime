@@ -24,6 +24,14 @@ import (
 // verifyTimeout は、起動時の、クラスタの ID の取得と DB との照合に待つ上限。
 const verifyTimeout = 10 * time.Second
 
+// settings は、組み立ての間、部品に配る共通の入力。引数が増えすぎないよう、まとめて渡す。
+type settings struct {
+	cfg        config.Config
+	paasKey    model.PaaSKey
+	monitoring *telemetry.Telemetry
+	now        func() time.Time // 時計(テストで決められるよう外から受け取る)
+}
+
 // application は、組み立てた部品一式。
 type application struct {
 	sqlDB     *sql.DB              // 閉じるために持つ
@@ -44,7 +52,7 @@ func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*applic
 	}
 	slog.SetDefault(monitoring.Logger())
 
-	app, err := wireWithTelemetry(ctx, cfg, paasKey, monitoring, now)
+	app, err := wireWithTelemetry(ctx, settings{cfg: cfg, paasKey: paasKey, monitoring: monitoring, now: now})
 	if err != nil {
 		monitoring.Close() // 組み立てに失敗したので、ここまでのログとトレースを送ってから止める
 		return nil, err
@@ -54,9 +62,9 @@ func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*applic
 
 // wireWithTelemetry は、監視ができた後の部品を組み立てる。
 // 認証の間違いと、DB とクラスタの取り違えに、起動時に気づけるよう、組み立ての途中で確かめる。
-func wireWithTelemetry(ctx context.Context, cfg config.Config, paasKey model.PaaSKey, monitoring *telemetry.Telemetry, now func() time.Time) (*application, error) {
+func wireWithTelemetry(ctx context.Context, input settings) (*application, error) {
 	// PostgreSQL に接続する(テーブルは事前に migrate が作成する)
-	db, err := database.Open(cfg.DatabaseURL)
+	db, err := database.Open(input.cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("データベース接続: %w", err)
 	}
@@ -65,7 +73,7 @@ func wireWithTelemetry(ctx context.Context, cfg config.Config, paasKey model.Paa
 		return nil, fmt.Errorf("コネクションプールの取得: %w", err)
 	}
 
-	app, err := wireWithDatabase(ctx, cfg, paasKey, db, monitoring)
+	app, err := wireWithDatabase(ctx, input, db)
 	if err != nil {
 		_ = sqlDB.Close() // 組み立てに失敗したので閉じるだけ。閉じる失敗は打つ手が無い
 		return nil, err
@@ -73,7 +81,7 @@ func wireWithTelemetry(ctx context.Context, cfg config.Config, paasKey model.Paa
 	app.sqlDB = sqlDB
 
 	// 全部の API を計測で包む(/healthz は Wrap の中で外す)
-	observer, err := controller.NewObserver(monitoring.TracerProvider(), monitoring.MeterProvider(), now)
+	observer, err := controller.NewObserver(input.monitoring.TracerProvider(), input.monitoring.MeterProvider(), input.now)
 	if err != nil {
 		_ = sqlDB.Close() // 同上
 		return nil, err
@@ -83,7 +91,8 @@ func wireWithTelemetry(ctx context.Context, cfg config.Config, paasKey model.Paa
 }
 
 // wireWithDatabase は、DB に接続した後の部品を組み立てる。
-func wireWithDatabase(ctx context.Context, cfg config.Config, paasKey model.PaaSKey, db *gorm.DB, monitoring *telemetry.Telemetry) (*application, error) {
+func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*application, error) {
+	cfg, monitoring := input.cfg, input.monitoring
 	if err := database.Instrument(db, monitoring.TracerProvider(), monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
@@ -110,9 +119,12 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, paasKey model.PaaS
 	if err != nil {
 		return nil, err
 	}
+	tenantRepository := repository.NewTenantRepository(db)
+	tenantService := service.NewTenantService(tenantRepository, model.NewTenantID, input.now, cfg.DefaultQuota)
 	router := controller.NewRouter(
 		controller.NewHealthController(databaseHealth, clusterClient),
-		service.NewAuthService(paasKey),
+		service.NewAuthService(input.paasKey),
+		controller.NewTenantController(tenantService),
 	)
 	return &application{telemetry: monitoring, server: newServer(cfg.Addr, router)}, nil
 }

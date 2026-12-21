@@ -103,10 +103,12 @@
 - 2026-12-21: 段階 0 の残りを仕様書(00a、00b)にして PR #4 で承認を受けた。Kubernetes のバージョンの確認は migrate の最初の手順(範囲の外なら DB にもクラスタの記録にも触れない)。監視は PR を分け、メトリクスは土台の分だけ。
 - 2026-12-21: 段階 0 の監視(OTel)を実装した。送り先が無ければ標準出力の JSON だけ。区間とメトリクスのラベルに ID の入ったパスと秘密の値を入れない。sloglint は `context: scope`(context が使える場所だけ InfoContext にする)。メトリクスは土台の分だけ(runner の API、リーダーの gauge、DB の接続)。
 - 2026-12-21: 段階 0(土台)が完了した(PR #1、#2、#3、#5、#6)。次は段階 1(Tenant)。Tenant の既定の上限は小さめ(CPU 2000、メモリ 4096MiB、一時的なディスク 10240MiB、Volume 50GiB、Workload 10個)で環境変数で変えられる。INGRESS_NAMESPACE は EGRESS_BLOCKED_CIDRS と同じく必須。
+- 2026-12-22: 段階 1(Tenant)の仕様書(dev-docs/specs/01-tenant.md)を PR #7 で承認。既定の上限は小さめで、INGRESS_NAMESPACE は必須。
+- 2026-12-22: 段階 1 を runner/tenant で実装した。Kubernetes の manifest は、層の規則(model は k8s.io を使えない)に合わせて、reconciler の model ではなく cluster で組み立てる。Tenant の namespace の中の NetworkPolicy と ResourceQuota の名前は固定(launchs-tenant)。reconciler は namespace にラベル(managed-by、tenant-id、Pod Security の baseline)を付け、実行基盤の印の無い namespace は消さない。watcher は3つがそろって初めて ready にする。行を読むだけの構造体は TableName を持たせず、Table で指す(列を書く確認に引っかからないため)。
 
 ## まだ無いもの
 
-- 段階 1 以降のすべて(Tenant、Workload、Spec、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
+- 段階 2 以降のすべて(Workload、Spec、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
 - Workload の鍵による認証(今は PaaS の鍵だけ)。
 - クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
 - architecture.drawio は段階 0 より前の形のまま。

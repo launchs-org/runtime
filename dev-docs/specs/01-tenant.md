@@ -1,6 +1,6 @@
 # 段階 1: Tenant
 
-- 状態: 下書き
+- 状態: 承認済み(2026-12-22)
 - ブランチ: `runner/tenant`
 - 元の計画: `dev-docs/plan.md` の段階 1
 
@@ -21,7 +21,7 @@ PaaS が Tenant(= namespace)を作り、上限を変え、中身ごと消せる�
 | 一覧 | 並びは作った順(`created_at`、`id`)。`cursor` は中身を見せない文字列(作った時刻と ID を符号化したもの)。`limit` は 1〜500、既定 100(`openapi.yaml`) |
 | 上限の値の範囲 | 各項目は 0 以上、`int32` の範囲まで。0 は許す(その Tenant では何も作れなくなる) |
 | name | 1〜255 文字(前後の空白は削る)。重複してよい(`concepts.md`) |
-| 反映の間隔 | reconciler と watcher の間隔は、検証用の環境では 1 秒にする(E2E を速くするため。`RECONCILE_INTERVAL`) |
+| 反映の間隔 | reconciler と watcher の間隔は、検証用の環境では 1 秒にする(E2E を速くするため。`RECONCILE_INTERVAL` と `WATCH_INTERVAL`) |
 | 作り直しの判断 | namespace、NetworkPolicy、ResourceQuota には、manifest のハッシュを注釈 `launchs.org/manifest-hash` に付ける。ハッシュが違えば、`resourceVersion` 付きの `update` で置き換える(`patch` は使わない) |
 
 ## 作るもの
@@ -34,9 +34,9 @@ PaaS が Tenant(= namespace)を作り、上限を変え、中身ごと消せる�
 | runner controller | `runner/src/controller` の tenant.go ほか | `POST/GET /api/v1/tenants`、`GET/PATCH/DELETE /api/v1/tenants/{tenant_id}`。エラーの `code` への対応 |
 | runner repository | `runner/src/repository` の tenant.go | `tenants` の行(runner が書く列だけ)。一覧の cursor |
 | runner config | `runner/src/config` | `DEFAULT_QUOTA_*` |
-| reconciler model | `reconciler/src/model` の tenant_manifest.go ほか | namespace、NetworkPolicy、ResourceQuota の manifest の組み立てとハッシュ |
+| reconciler model | `reconciler/src/model` の tenant.go | 反映するべき Tenant の姿(`Tenant`)と、通信の制限の決まり(`NetworkRules`。範囲の検証、メタデータを必ず加える) |
 | reconciler service | `reconciler/src/service` の tenant.go | Step `tenant`: 行を読み、作る・置き換える・消す(`shared/service` の `Step`) |
-| reconciler cluster | `reconciler/src/cluster` の tenant.go | namespace、NetworkPolicy、ResourceQuota の get、create、update、delete |
+| reconciler cluster | `reconciler/src/cluster` の tenant.go、tenant_manifest.go | namespace、NetworkPolicy、ResourceQuota の manifest の組み立て(層の規則で、`model` は `k8s.io` を使えないので、cluster に置く)とハッシュ、get、create、update、delete |
 | reconciler repository | `reconciler/src/repository` の tenant.go | `tenants` の読み出し(列は書かない) |
 | reconciler config | `reconciler/src/config` | `EGRESS_BLOCKED_CIDRS`(必須)、`INGRESS_NAMESPACE`(必須) |
 | watcher model | `watcher/src/model` の tenant_status.go | 状態の判断(`Judge`): namespace、ResourceQuota、NetworkPolicy の有無と phase から `creating` か `ready` と理由 |
@@ -49,19 +49,19 @@ PaaS が Tenant(= namespace)を作り、上限を変え、中身ごと消せる�
 
 ## 受け入れ条件
 
-- [ ] (E2E)JSON でない本文は 415(`unsupported_media_type`)、知らない項目は 400(`invalid_request`)
-- [ ] (E2E)作ると 202 で `creating`、しばらくして `ready` になる
-- [ ] (E2E)namespace に `pod-security.kubernetes.io/enforce=baseline` と `launchs.org/tenant-id` と `app.kubernetes.io/managed-by=runner` が付く
-- [ ] (E2E)ResourceQuota に、指定した上限が入っている。省いた項目は既定値
-- [ ] (E2E)上限を変えると、ResourceQuota も変わる
-- [ ] (E2E)一覧と取得で同じ内容が返る。`limit` と `cursor` で区切れる
-- [ ] (E2E)削除すると `deleting` になり、namespace が消えた後で 404 になる
-- [ ] (E2E)削除中の Tenant の変更は 409(`deleting`)
-- [ ] (DB のテスト)Tenant の作成、変更、削除の指示、一覧の cursor が、本物の PostgreSQL で動く
-- [ ] (DB のテスト)runner の repository は watcher の列(`status`、`reason`)を書かず、watcher の repository は runner の列を書かない
-- [ ] (単体テスト)manifest が正解のファイルと一致する
-- [ ] (単体テスト)状態の判断(`Judge`)と、状態の導出(`Status()`)
-- [ ] `task check` と `task e2e` が通る
+- [x] (E2E)JSON でない本文は 415(`unsupported_media_type`)、知らない項目は 400(`invalid_request`)
+- [x] (E2E)作ると 202 で `creating`、しばらくして `ready` になる
+- [x] (E2E)namespace に `pod-security.kubernetes.io/enforce=baseline` と `launchs.org/tenant-id` と `app.kubernetes.io/managed-by=runner` が付く
+- [x] (E2E)ResourceQuota に、指定した上限が入っている。省いた項目は既定値
+- [x] (E2E)上限を変えると、ResourceQuota も変わる
+- [x] (E2E)一覧と取得で同じ内容が返る。`limit` と `cursor` で区切れる
+- [x] (E2E)削除すると `deleting` になり、namespace が消えた後で 404 になる
+- [x] (E2E)削除中の Tenant の変更は 409(`deleting`)
+- [x] (DB のテスト)Tenant の作成、変更、削除の指示、一覧の cursor が、本物の PostgreSQL で動く
+- [x] (DB のテスト)runner の repository は watcher の列(`status`、`reason`)を書かず、watcher の repository は runner の列を書かない
+- [x] (単体テスト)manifest が正解のファイルと一致する
+- [x] (単体テスト)状態の判断(`Judge`)と、状態の導出(`Status()`)
+- [x] `task check` と `task e2e` が通る
 
 ## テストケース
 

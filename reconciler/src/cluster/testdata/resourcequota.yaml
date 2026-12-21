@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: runner
+    launchs.org/tenant-id: 0190a1b2-0000-7000-8000-000000000001
+  name: launchs-tenant
+  namespace: t-0190a1b2-0000-7000-8000-000000000001
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.ephemeral-storage: 10Gi
+    requests.memory: 4Gi
+    requests.storage: 50Gi
+status: {}

@@ -70,7 +70,7 @@ def register(root, name):
     write(path, insert_after(text, anchor, block))
 
     path = os.path.join(root, "compose.k3s.yaml")
-    write(path, insert_after(read(path), "  watcher: *k3s-platform\n", f"\n  {name}: *k3s-platform\n"))
+    write(path, insert_after(read(path), "      WATCH_INTERVAL: 1s\n", f"\n  {name}: *k3s-platform\n"))
 
     path = os.path.join(root, "Taskfile.yml")
     text = read(path)
