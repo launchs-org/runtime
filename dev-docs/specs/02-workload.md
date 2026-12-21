@@ -85,15 +85,15 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 
 ### 2a
 
-- [ ] (単体)Workload と Spec の値の決まりが、上の「決めること」と `openapi.yaml` のとおり
-- [ ] (単体)タグが digest に固定される。index は index の digest になる。無いイメージは `image_not_found`、問い合わせの失敗は `registry_unavailable`
-- [ ] (単体)秘密の値が、API の応答、ログ、エラーの文に出ない
-- [ ] (DB)`specs` に秘密の値が平文で入らない
-- [ ] (DB)同じ name は 409、数の上限は同時に作っても守られる、Tenant を消すと中の行も消える
-- [ ] (単体)runner から内部のアドレスへ、イメージの名前、リダイレクト、DNS のどれを使っても接続できない
-- [ ] (DB)runner は watcher の列を書かない
-- [ ] (DB)台数の変更と削除が同時でも、受け付けた削除が消えない
-- [ ] `task check` と `task e2e`(前の段階の分)が通る
+- [x] (単体)Workload と Spec の値の決まりが、上の「決めること」と `openapi.yaml` のとおり
+- [x] (単体)タグが digest に固定される。index は index の digest になる。無いイメージは `image_not_found`、問い合わせの失敗は `registry_unavailable`
+- [x] (単体)秘密の値が、API の応答、ログ、エラーの文に出ない
+- [x] (DB)`specs` に秘密の値が平文で入らない
+- [x] (DB)同じ name は 409、数の上限は同時に作っても守られる、Tenant を消すと中の行も消える
+- [x] (単体)runner から内部のアドレスへ、イメージの名前、リダイレクト、DNS のどれを使っても接続できない
+- [x] (DB)runner は watcher の列を書かない
+- [x] (DB)台数の変更と削除が同時でも、受け付けた削除が消えない
+- [x] `task check` と `task e2e`(前の段階の分)が通る
 
 ### 2b
 
