@@ -18,6 +18,9 @@
 ## 監視
 
 - 各サービスは OTLP でメトリクス、トレース、ログを送る。送り先は `OTEL_EXPORTER_OTLP_ENDPOINT` などの環境変数で決める。Datadog に送るときは、Datadog Agent の OTLP の受け口に向ける。
+  - 送り方は HTTP(`http/protobuf`、受け口は 4318)だけ。`OTEL_EXPORTER_OTLP_PROTOCOL=grpc` は使えない(指定しても HTTP で送るので、gRPC の受け口(4317)に向けると、何も届かずに起動だけ成功する)。
+  - 送る内容には、ログの本文、エラーの文、Kubernetes の接続先、SQL の文(値は除く)が含まれる。送り先は同じノードの Agent(`localhost`)か `https://` にする。`OTEL_EXPORTER_OTLP_HEADERS` に API キーを入れるときは、必ず `https://` にする(`http://` だと、キーも平文で流れる)。
+  - 複数台の reconciler と watcher は、台ごとに `service.instance.id` が付く。リーダーの gauge(`launchs.leader.active`)は、台ごとに見て、台の合計が 1 であることをアラートにする。
 - アラートは運用で用意する。少なくとも次を見る。
   - reconciler と watcher のリーダーが、それぞれちょうど1台いること
   - reconcile の失敗が続いていないこと

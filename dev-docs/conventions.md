@@ -59,7 +59,7 @@
 
 - 包むときは `fmt.Errorf("何をしていたか: %w", err)` で、何をしていたかを日本語で前に付ける(機械: errorlint)。
 - 比べるときは `errors.Is` と `errors.As` を使う(機械: errorlint)。
-- エラーの文に、秘密の値(鍵、秘密の env と files、接続文字列のパスワード)を入れない。
+- エラーの文に、秘密の値(鍵、秘密の env と files、接続文字列のパスワード)を入れない。エラーの文は、ログだけでなく、トレースの区間にも付き、OTLP で外の送り先にも届く。
 - 捨てるエラーは `_ =` と書き、捨ててよい理由をコメントに書く(機械: errcheck)。
 
 ## ログ
@@ -72,7 +72,7 @@ slog.Info("リーダーになりました", "service", leader.name)
 ```
 
 - 秘密の値はログに出さない。Spec や env を丸ごとログに渡さない。
-- 段階 0 の監視の追加(OpenTelemetry)の後は、context を渡して、トレースの ID が付くようにする(`slog.InfoContext`)。
+- context が使える場所では、context を持つ呼び出し(`slog.InfoContext`)にする。トレースの ID(`trace_id`)がログに付く(機械: sloglint の `context: scope`)。`main` の起動の前など context が無い場所は、`slog.Info` のままでよい。
 
 ## context と時間
 

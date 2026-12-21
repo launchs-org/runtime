@@ -5,7 +5,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/launchs-org/reconciler/config"
 	"github.com/launchs-org/shared/model"
+	"github.com/launchs-org/shared/telemetry"
 )
 
 // fakeIdentifier は、決めた ID かエラーを返す、クラスタの ID の取得の偽物。
@@ -70,5 +72,28 @@ var errTestAny = errors.New("どれでもよい")
 func TestIsHealthcheck_Args(test *testing.T) {
 	if !isHealthcheck([]string{"healthcheck"}) || isHealthcheck(nil) || isHealthcheck([]string{"other"}) {
 		test.Fatal("healthcheck の引数だけが true のはずです")
+	}
+}
+
+// TestHealthcheck_WithoutTelemetry は、ヘルスチェックのときだけ、監視のデータを送らない設定になることを確かめる。
+// ヘルスチェックのプロセスが、動いているリーダーと同じ名前で gauge の 0 を送り、値を乱さないため。
+func TestHealthcheck_WithoutTelemetry(test *testing.T) {
+	cases := []struct {
+		name        string
+		args        []string
+		wantEnabled bool
+	}{
+		{"healthcheck のときは送らない", []string{"healthcheck"}, false},
+		{"通常の起動(引数なし)は送る", nil, true},
+		{"知らない引数のときは、通常の起動として送る", []string{"other"}, true},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			cfg := config.Config{Telemetry: telemetry.Config{OTLPEnabled: true}}
+			got := withoutTelemetryForHealthcheck(testCase.args, cfg)
+			if got.Telemetry.OTLPEnabled != testCase.wantEnabled {
+				test.Errorf("OTLPEnabled が %v のはずが %v でした", testCase.wantEnabled, got.Telemetry.OTLPEnabled)
+			}
+		})
 	}
 }

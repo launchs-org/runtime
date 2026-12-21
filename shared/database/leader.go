@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/metric"
 	"gorm.io/gorm"
 )
 
@@ -39,6 +41,7 @@ type Leader struct {
 	key           int64  // pg_advisory_lock の鍵
 	retryInterval time.Duration
 	checkInterval time.Duration
+	active        atomic.Bool // いまリーダーか(メトリクスが別の goroutine から読むので atomic にする)
 }
 
 // NewLeader はリーダーの選出を作る。name が同じサービスどうしで、リーダーを1台だけ選ぶ。
@@ -65,6 +68,28 @@ func NewLeader(gormDB *gorm.DB, name string, options LeaderOptions) (*Leader, er
 		leader.checkInterval = defaultCheckInterval
 	}
 	return leader, nil
+}
+
+// Observe は、リーダーかどうか(リーダーなら 1、そうでなければ 0)をメトリクスに出す。
+// 2台のうちどちらがリーダーか、リーダーがいない時間があるかを、外から見られるようにするため。
+func (leader *Leader) Observe(meterProvider metric.MeterProvider) error {
+	gauge, err := meterProvider.Meter("launchs.leader").Int64ObservableGauge("launchs.leader.active",
+		metric.WithDescription("リーダーなら 1、そうでなければ 0"))
+	if err != nil {
+		return fmt.Errorf("リーダーのメトリクスの作成: %w", err)
+	}
+	_, err = meterProvider.Meter("launchs.leader").RegisterCallback(func(_ context.Context, observer metric.Observer) error {
+		var value int64
+		if leader.active.Load() {
+			value = 1
+		}
+		observer.ObserveInt64(gauge, value)
+		return nil
+	}, gauge)
+	if err != nil {
+		return fmt.Errorf("リーダーのメトリクスの登録: %w", err)
+	}
+	return nil
 }
 
 // leaderKey はサービスの名前から pg_advisory_lock の鍵(64 ビットの整数)を作る。
@@ -115,7 +140,7 @@ func (leader *Leader) runOnce(ctx context.Context, work func(leaderCtx context.C
 			return false, nil
 		}
 		// DB に一時的につながらないだけなら、リーダーになれなかったとして試し直す
-		slog.Warn("リーダーの選出のための接続に失敗しました", "service", leader.name, "error", err)
+		slog.WarnContext(ctx, "リーダーの選出のための接続に失敗しました", "service", leader.name, "error", err)
 		return false, nil
 	}
 	// ロックを持ったままの接続がプールに戻ると、他の処理がその接続を使い続け、ロックが外れなくなる。
@@ -125,7 +150,7 @@ func (leader *Leader) runOnce(ctx context.Context, work func(leaderCtx context.C
 	// 待たずに試す(取れなければすぐ false が返る)
 	if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", leader.key).Scan(&acquired); err != nil {
 		if ctx.Err() == nil {
-			slog.Warn("リーダーのロックの取得に失敗しました", "service", leader.name, "error", err)
+			slog.WarnContext(ctx, "リーダーのロックの取得に失敗しました", "service", leader.name, "error", err)
 		}
 		return false, nil
 	}
@@ -133,7 +158,9 @@ func (leader *Leader) runOnce(ctx context.Context, work func(leaderCtx context.C
 		return false, nil
 	}
 
-	slog.Info("リーダーになりました", "service", leader.name)
+	slog.InfoContext(ctx, "リーダーになりました", "service", leader.name)
+	leader.active.Store(true)
+	defer leader.active.Store(false)
 	leaderCtx, cancelLeader := context.WithCancel(ctx)
 	defer cancelLeader()
 
@@ -150,13 +177,13 @@ func (leader *Leader) runOnce(ctx context.Context, work func(leaderCtx context.C
 	<-monitorDone
 
 	if ctx.Err() != nil {
-		slog.Info("停止するので、リーダーをやめます", "service", leader.name)
+		slog.InfoContext(ctx, "停止するので、リーダーをやめます", "service", leader.name)
 		return true, nil
 	}
 	if workErr != nil && !errors.Is(workErr, context.Canceled) {
 		return true, workErr
 	}
-	slog.Warn("リーダーでなくなりました。もう一度リーダーになるのを試します", "service", leader.name)
+	slog.WarnContext(ctx, "リーダーでなくなりました。もう一度リーダーになるのを試します", "service", leader.name)
 	return true, nil
 }
 
@@ -175,7 +202,7 @@ func (leader *Leader) monitor(leaderCtx context.Context, conn *sql.Conn, cancelL
 			_, err := conn.ExecContext(checkCtx, "SELECT 1")
 			cancelCheck()
 			if err != nil && leaderCtx.Err() == nil {
-				slog.Warn("リーダーのロックを持つ接続が切れました", "service", leader.name, "error", err)
+				slog.WarnContext(leaderCtx, "リーダーのロックを持つ接続が切れました", "service", leader.name, "error", err)
 				cancelLeader()
 				return
 			}

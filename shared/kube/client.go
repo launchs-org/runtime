@@ -5,7 +5,10 @@ package kube
 import (
 	"context"
 	"fmt"
+	"net/http"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/trace"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
@@ -26,7 +29,8 @@ type Client struct {
 // KUBECONFIG や ~/.kube/config があればそれを使い、
 // 無ければクラスタ内(Pod の ServiceAccount)の設定を使う。
 // kubeContext が空の場合は kubeconfig の current-context を使う。
-func NewClient(kubeContext string) (*Client, error) {
+// tracerProvider には、呼び出しを区間として記録する提供者を渡す。
+func NewClient(kubeContext string, tracerProvider trace.TracerProvider) (*Client, error) {
 	// kubectl と同じ規則で設定(接続先と認証情報)を読み込む
 	restConfig, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
 		clientcmd.NewDefaultClientConfigLoadingRules(),
@@ -35,6 +39,11 @@ func NewClient(kubeContext string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Kubernetes への呼び出しを、親の区間の中の区間として記録する。
+	// 認証のヘッダーは区間の属性に入らない(URL、メソッド、番号だけを記録する)。
+	restConfig.Wrap(func(transport http.RoundTripper) http.RoundTripper {
+		return otelhttp.NewTransport(transport, otelhttp.WithTracerProvider(tracerProvider))
+	})
 	// 読み込んだ設定から API クライアントを作る
 	clientset, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {

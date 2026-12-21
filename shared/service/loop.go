@@ -7,6 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 // ClusterIdentifier は、つないでいるクラスタの ID を返す。
@@ -35,11 +39,22 @@ type Loop struct {
 	verifier   ClusterVerifier
 	steps      []Step
 	interval   time.Duration
+	tracer     trace.Tracer // 仕事1回ごとの区間を作る(既定は何も記録しない)
 }
 
 // NewLoop は Loop を作る。name はログに出すサービスの名前、interval は仕事を繰り返す間隔。
 func NewLoop(name string, identifier ClusterIdentifier, verifier ClusterVerifier, steps []Step, interval time.Duration) *Loop {
-	return &Loop{name: name, identifier: identifier, verifier: verifier, steps: steps, interval: interval}
+	return &Loop{
+		name: name, identifier: identifier, verifier: verifier, steps: steps, interval: interval,
+		tracer: noop.NewTracerProvider().Tracer("launchs.loop"),
+	}
+}
+
+// Instrument は、仕事1回ごとの区間を記録する提供者を設定する。
+// 引数を増やさずに後から足せるよう、NewLoop とは別にしている。
+func (loop *Loop) Instrument(tracerProvider trace.TracerProvider) *Loop {
+	loop.tracer = tracerProvider.Tracer("launchs.loop")
+	return loop
 }
 
 // Run はリーダーになったときに呼ばれ、leaderCtx が終わるまで仕事を繰り返す。
@@ -80,8 +95,17 @@ func (loop *Loop) runSteps(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := step.Run(ctx); err != nil && ctx.Err() == nil {
-			slog.Warn("仕事に失敗しました。次の回でやり直します", "service", loop.name, "step", step.Name(), "error", err)
-		}
+		loop.runStep(ctx, step)
+	}
+}
+
+// runStep は Step を1回動かし、1回ごとに区間を作る。失敗したら区間にエラーを付ける。
+func (loop *Loop) runStep(ctx context.Context, step Step) {
+	stepCtx, span := loop.tracer.Start(ctx, loop.name+" "+step.Name())
+	defer span.End()
+	if err := step.Run(stepCtx); err != nil && ctx.Err() == nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "仕事に失敗しました")
+		slog.WarnContext(stepCtx, "仕事に失敗しました。次の回でやり直します", "service", loop.name, "step", step.Name(), "error", err)
 	}
 }

@@ -101,6 +101,7 @@
 - 2026-12-21: 実装規約の強化を dev/conventions に実装した。main.go は起動と停止だけで、組み立ては wire.go、ヘルスチェックは healthcheck サブコマンド。reconciler と watcher の同じコードは shared/service(Loop)と shared/database(ClusterRepository)に移した。Dockerfile は digest 固定の3ステージ。tools/checks にコメント、行数、層の公開関数、テストの名前、dbtest タグ、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照を足した。hadolint と redocly は digest 固定の Docker イメージで動かす。
 - 2026-12-21: API を変えたときの文書の確認は、tools/checks ではなく Claude の hook で知らせるだけにした(止めない)。Stop の hook は `task check` が作る .tools/last-check-ok の印で、Go を変えた後に check を通したかを見る。仕様書との違いは dev-docs/specs/dev-conventions.md の末尾にある。
 - 2026-12-21: 段階 0 の残りを仕様書(00a、00b)にして PR #4 で承認を受けた。Kubernetes のバージョンの確認は migrate の最初の手順(範囲の外なら DB にもクラスタの記録にも触れない)。監視は PR を分け、メトリクスは土台の分だけ。
+- 2026-12-21: 段階 0 の監視(OTel)を実装した。送り先が無ければ標準出力の JSON だけ。区間とメトリクスのラベルに ID の入ったパスと秘密の値を入れない。sloglint は `context: scope`(context が使える場所だけ InfoContext にする)。メトリクスは土台の分だけ(runner の API、リーダーの gauge、DB の接続)。
 
 ## まだ無いもの
 

@@ -45,7 +45,7 @@ func run() error {
 	ctx, cancel := context.WithTimeout(ctx, runTimeout)
 	defer cancel()
 
-	app, err := wire(cfg, time.Now)
+	app, err := wire(ctx, cfg, time.Now)
 	if err != nil {
 		return err
 	}

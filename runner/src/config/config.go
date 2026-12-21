@@ -4,20 +4,24 @@ package config
 import (
 	"errors"
 	"os"
+
+	"github.com/launchs-org/shared/telemetry"
 )
 
 // Config は runner の設定値をまとめた構造体。
 type Config struct {
-	Addr        string // HTTP サーバーの待ち受けアドレス(例: 127.0.0.1:8080)
-	DatabaseURL string // PostgreSQL の接続文字列
-	KubeContext string // 使用する kubeconfig のコンテキスト(空なら current-context)
-	PaaSAPIKey  string // PaaS の鍵。実行基盤の API のすべての操作ができる
+	Telemetry   telemetry.Config // 監視の設定(OTLP の送り先があるか)
+	Addr        string           // HTTP サーバーの待ち受けアドレス(例: 127.0.0.1:8080)
+	DatabaseURL string           // PostgreSQL の接続文字列
+	KubeContext string           // 使用する kubeconfig のコンテキスト(空なら current-context)
+	PaaSAPIKey  string           // PaaS の鍵。実行基盤の API のすべての操作ができる
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無ければエラーを返す。
 // 値の中身の決まり(鍵の長さなど)は model で確かめる。
 func Load() (Config, error) {
 	cfg := Config{
+		Telemetry: telemetry.LoadConfig("runner"),
 		// 既定はローカルからのみ受け付ける(コンテナでは compose が 0.0.0.0 を渡す)
 		Addr: getEnv("ADDR", "127.0.0.1:8080"),
 		// 接続情報と鍵は秘密なので既定値は持たせない

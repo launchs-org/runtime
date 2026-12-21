@@ -77,7 +77,7 @@ func (svc *MigrateService) Run(ctx context.Context) error {
 	if err := svc.recorder.Verify(ctx, clusterUID); err != nil {
 		return err
 	}
-	slog.Info("DB とクラスタの組み合わせを確かめました", "cluster_uid", clusterUID)
+	slog.InfoContext(ctx, "DB とクラスタの組み合わせを確かめました", "cluster_uid", clusterUID)
 	return nil
 }
 
@@ -95,6 +95,6 @@ func (svc *MigrateService) checkKubernetesVersion(ctx context.Context) error {
 	if err := version.CheckSupported(); err != nil {
 		return fmt.Errorf("Kubernetes のバージョンの確認: %w", err)
 	}
-	slog.Info("Kubernetes のバージョンを確かめました", "kubernetes_version", gitVersion)
+	slog.InfoContext(ctx, "Kubernetes のバージョンを確かめました", "kubernetes_version", gitVersion)
 	return nil
 }

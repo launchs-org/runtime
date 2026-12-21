@@ -254,7 +254,7 @@ tasks:
       - "{{.K3S_COMPOSE}} build"
       # クラスタを作り直すと証明書と kube-system の UID が変わるので、実行基盤は必ず作り直す。
       # migrate が先に終わってから、他のサービスが起動する
-      - "{{.K3S_COMPOSE}} up -d --build --force-recreate migrate runner reconciler watcher"
+      - "{{.K3S_COMPOSE}} up -d --build --force-recreate otel-collector migrate runner reconciler watcher"
       # API が応答するまで待つ
       - curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors --fail http://127.0.0.1:18080/healthz
       - echo "起動しました http://127.0.0.1:18080(リクエストは runner/docs/api.http)"
@@ -290,6 +290,9 @@ tasks:
       E2E_PAAS_API_KEY: e2e-paas-api-key-00000000000000000000
       E2E_KUBECONFIG: "{{.ROOT_DIR}}/.k3s/kubeconfig.host"
       E2E_DATABASE_URL: postgres://runner:runner@127.0.0.1:15433/runner?sslmode=disable
+      # 監視のデータを読むための、コンテナの名前(compose のプロジェクト launchs-k3s のもの)
+      E2E_COLLECTOR_CONTAINER: launchs-k3s-otel-collector-1
+      E2E_RUNNER_CONTAINER: launchs-k3s-runner-1
     cmds:
       # 結果を使い回さず、毎回クラスタに対して実行する
       - go test -count=1 ./...

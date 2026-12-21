@@ -40,6 +40,7 @@ type request struct {
 	body          any    // nil なら本文なし。[]byte ならそのまま送る
 	contentType   string // 空なら、本文があるときは application/json
 	authorization *string
+	headers       map[string]string // 足すヘッダー(traceparent など)
 }
 
 // paasAuthorization は PaaS の鍵の Authorization ヘッダーの値。
@@ -75,6 +76,9 @@ func send(test *testing.T, input request) apiResponse {
 	}
 	if contentType != "" {
 		httpRequest.Header.Set("Content-Type", contentType)
+	}
+	for name, value := range input.headers {
+		httpRequest.Header.Set(name, value)
 	}
 	authorization := input.authorization
 	if authorization == nil {

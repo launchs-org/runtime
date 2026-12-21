@@ -25,14 +25,14 @@
 | migrate | Kubernetes のバージョンの確認(1.32〜1.35) | 作った(`00a-k8s-version.md`) |
 | runner | PaaS の鍵での認証、エラーの形、Content-Type の確認、`/healthz` | 作った |
 | reconciler、watcher | リーダーの選出、クラスタの確認、DB 接続のタイムアウト | 作った |
-| 全サービス | 監視(OTel のメトリクス、トレース、ログ) | まだ |
-| 検証用の環境 | `task k3s:up`、`task e2e`、OTel Collector | Collector はまだ |
+| 全サービス | 監視(OTel のメトリクス、トレース、ログ) | 作った(`00b-observability.md`) |
+| 検証用の環境 | `task k3s:up`、`task e2e`、OTel Collector | 作った |
 
 ## 受け入れ条件
 
 - [x] (E2E)`/healthz` は鍵なしで 200。鍵なし、違う鍵で 401。知らないパスは 404
 - [x] (E2E)migrate が、DB に検証用のクラスタの ID を記録している
-- [ ] (E2E)API を呼ぶと、OTel Collector にトレースとメトリクスが届き、runner のログに同じトレースの ID が入る
+- [x] (E2E)API を呼ぶと、OTel Collector にトレースとメトリクスが届き、runner のログに同じトレースの ID が入る
 - [x] (DB のテスト)migrate を2回動かしても、2回目は何もしない
 - [x] (DB のテスト)`cluster` の ID が違うと、reconciler と watcher は何もせずに止まる
 - [x] (DB のテスト)リーダーは1つだけ。リーダーの接続を切ると、もう1つがリーダーになる
@@ -103,11 +103,11 @@
 
 | ケース | 状態 |
 |---|---|
-| 送り先が無ければ OTLP では送らず、ログは標準出力の JSON だけ | まだ |
-| API の呼び出しでトレースができ、DB と Kubernetes への問い合わせが中の区間になる | まだ |
-| ログにトレースの ID が入る | まだ |
-| 秘密の値が、ログにもトレースの属性にも入らない | まだ |
-| メトリクスのラベルに Tenant や Workload の ID が入らない | まだ |
+| 送り先が無ければ OTLP では送らず、ログは標準出力の JSON だけ | ある |
+| API の呼び出しでトレースができ、DB と Kubernetes への問い合わせが中の区間になる | ある |
+| ログにトレースの ID が入る | ある |
+| 秘密の値が、ログにもトレースの属性にも入らない | ある |
+| メトリクスのラベルに Tenant や Workload の ID が入らない | ある |
 
 ### E2E
 
@@ -117,7 +117,7 @@
 | 鍵なし、違う鍵、`Bearer` なしは 401(`unauthorized`) | ある | 同上 |
 | 知らないパスは 404(`not_found`) | ある | 同上 |
 | migrate が DB に検証用のクラスタの ID を記録している | ある | 同上 |
-| API を呼ぶと、Collector にトレースとメトリクスが届き、ログに同じトレースの ID が入る | まだ | |
+| API を呼ぶと、Collector にトレースとメトリクスが届き、ログに同じトレースの ID が入る | ある | `e2e/observability_test.go` |
 
 ### 追加の案(作った機能なのに、テストが無いもの)
 

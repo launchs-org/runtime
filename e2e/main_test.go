@@ -24,6 +24,8 @@ var env struct { //nolint:gochecknoglobals // 上のとおり
 	runnerURL   string               // runner の URL
 	paasAPIKey  string               // PaaS の鍵
 	databaseURL string               // 検証用の DB(DB を直接確かめるテストで使う)
+	collector   string               // OTel Collector のコンテナの名前(送られてきた監視のデータを、ログから確かめる)
+	runner      string               // runner のコンテナの名前(ログを確かめる)
 	kube        kubernetes.Interface // 検証用の k3s
 }
 
@@ -39,9 +41,11 @@ func TestMain(main *testing.M) {
 // 設定が無いときに飛ばさず失敗にするのは、確かめていないことに気づかないまま終わらないため。
 func setup() error {
 	required := map[string]*string{
-		"E2E_RUNNER_URL":   &env.runnerURL,
-		"E2E_PAAS_API_KEY": &env.paasAPIKey,
-		"E2E_DATABASE_URL": &env.databaseURL,
+		"E2E_RUNNER_URL":          &env.runnerURL,
+		"E2E_PAAS_API_KEY":        &env.paasAPIKey,
+		"E2E_DATABASE_URL":        &env.databaseURL,
+		"E2E_COLLECTOR_CONTAINER": &env.collector,
+		"E2E_RUNNER_CONTAINER":    &env.runner,
 	}
 	for key, target := range required {
 		*target = os.Getenv(key)

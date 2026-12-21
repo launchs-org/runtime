@@ -381,6 +381,8 @@ linters:
       key-naming-case: snake
       # メッセージは定数(日本語の決まった文)にし、変わる値は key と value で渡す
       static-msg: true
+      # context が使える場所では、context を持つ呼び出し(slog.InfoContext)にする。トレースの ID を付けるため
+      context: scope
 
     staticcheck:
       checks:

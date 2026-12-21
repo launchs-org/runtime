@@ -2,7 +2,11 @@
 // watcher の Kubernetes の権限は読むだけ(dev-docs/rbac.md)。
 package cluster
 
-import "github.com/launchs-org/shared/kube"
+import (
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/launchs-org/shared/kube"
+)
 
 // Client は watcher の Kubernetes クライアント。
 // namespace や Deployment などを読む操作は、段階 1 以降でここに足す。
@@ -11,8 +15,8 @@ type Client struct {
 }
 
 // NewClient は Client を作る(この時点ではまだクラスタと通信しない)。
-func NewClient(kubeContext string) (*Client, error) {
-	client, err := kube.NewClient(kubeContext)
+func NewClient(kubeContext string, tracerProvider trace.TracerProvider) (*Client, error) {
+	client, err := kube.NewClient(kubeContext, tracerProvider)
 	if err != nil {
 		return nil, err
 	}
