@@ -39,3 +39,35 @@ func TestConfig_LoadRequiresSecrets(test *testing.T) {
 		})
 	}
 }
+
+// TestConfig_DefaultQuota は、Tenant の上限の既定値と、環境変数での変更、不正な値の拒否を確かめる。
+func TestConfig_DefaultQuota(test *testing.T) {
+	test.Setenv("DATABASE_URL", "postgres://db")
+	test.Setenv("PAAS_API_KEY", "key")
+	test.Run("環境変数が無ければ、小さめの既定値になる", func(test *testing.T) {
+		cfg, err := Load()
+		if err != nil {
+			test.Fatal(err)
+		}
+		quota := cfg.DefaultQuota
+		if quota.CPUMillis != 2000 || quota.MemoryMiB != 4096 || quota.EphemeralStorageMiB != 10240 || quota.VolumeGiB != 50 || quota.Workloads != 10 {
+			test.Errorf("既定値が違います: %+v", quota)
+		}
+	})
+	test.Run("環境変数で変えられる(0 も許す)", func(test *testing.T) {
+		test.Setenv("DEFAULT_QUOTA_CPU_MILLIS", "500")
+		test.Setenv("DEFAULT_QUOTA_WORKLOADS", "0")
+		cfg, err := Load()
+		if err != nil || cfg.DefaultQuota.CPUMillis != 500 || cfg.DefaultQuota.Workloads != 0 {
+			test.Errorf("500 と 0 のはずが %+v、%v でした", cfg.DefaultQuota, err)
+		}
+	})
+	for _, raw := range []string{"abc", "-1", "2147483648"} {
+		test.Run("不正な値 "+raw+" は、環境変数の名前を出して失敗する", func(test *testing.T) {
+			test.Setenv("DEFAULT_QUOTA_MEMORY_MIB", raw)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DEFAULT_QUOTA_MEMORY_MIB") {
+				test.Errorf("名前を出して失敗するはずが %v でした", err)
+			}
+		})
+	}
+}

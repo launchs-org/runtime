@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: runner
+    launchs.org/tenant-id: 0190a1b2-0000-7000-8000-000000000001
+    pod-security.kubernetes.io/enforce: baseline
+  name: t-0190a1b2-0000-7000-8000-000000000001
+spec: {}
+status: {}

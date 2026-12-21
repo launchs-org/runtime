@@ -5,17 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
+	"github.com/launchs-org/reconciler/model"
 	"github.com/launchs-org/shared/telemetry"
 )
 
 // Config は reconciler の設定値をまとめた構造体。
 type Config struct {
-	Telemetry   telemetry.Config // 監視の設定(OTLP の送り先があるか)
-	DatabaseURL string           // PostgreSQL の接続文字列
-	KubeContext string           // 使用する kubeconfig のコンテキスト(空なら current-context)
-	Interval    time.Duration    // DB とクラスタを見比べる間隔
+	Telemetry   telemetry.Config   // 監視の設定(OTLP の送り先があるか)
+	DatabaseURL string             // PostgreSQL の接続文字列
+	KubeContext string             // 使用する kubeconfig のコンテキスト(空なら current-context)
+	Interval    time.Duration      // DB とクラスタを見比べる間隔
+	Network     model.NetworkRules // Tenant の通信の制限の決まり(塞ぐ範囲と Ingress の namespace)
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無い場合や、値が不正な場合はエラーを返す。
@@ -33,7 +36,35 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("RECONCILE_INTERVAL は 3s のような正の時間にしてください: %q", os.Getenv("RECONCILE_INTERVAL"))
 	}
 	cfg.Interval = interval
+	network, err := loadNetworkRules()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Network = network
 	return cfg, nil
+}
+
+// loadNetworkRules は、通信の制限の決まりを環境変数から読む。どちらも必須で、既定値は持たせない。
+// クラスタごとに値が違うので、既定値に頼ると、気づかないまま穴が開くため(dev-docs/concepts.md の「Tenant」)。
+func loadNetworkRules() (model.NetworkRules, error) {
+	ingressNamespace := os.Getenv("INGRESS_NAMESPACE")
+	if ingressNamespace == "" {
+		return model.NetworkRules{}, errors.New("INGRESS_NAMESPACE が設定されていません(Ingress コントローラーの namespace)")
+	}
+	var cidrs []string
+	for _, part := range strings.Split(os.Getenv("EGRESS_BLOCKED_CIDRS"), ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			cidrs = append(cidrs, trimmed)
+		}
+	}
+	if len(cidrs) == 0 {
+		return model.NetworkRules{}, errors.New("EGRESS_BLOCKED_CIDRS が設定されていません(塞ぐアドレスの範囲をカンマ区切りで)")
+	}
+	rules, err := model.NewNetworkRules(ingressNamespace, cidrs)
+	if err != nil {
+		return model.NetworkRules{}, fmt.Errorf("EGRESS_BLOCKED_CIDRS または INGRESS_NAMESPACE が正しくありません: %w", err)
+	}
+	return rules, nil
 }
 
 // getEnv は環境変数の値を返す。未設定または空の場合は fallback を返す。

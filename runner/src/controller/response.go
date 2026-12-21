@@ -13,6 +13,8 @@ const (
 	codeUnsupportedMediaType = "unsupported_media_type"
 	codeUnauthorized         = "unauthorized"
 	codeNotFound             = "not_found"
+	codeDeleting             = "deleting"
+	codeInternal             = "internal_error"
 	codeDatabaseUnavailable  = "database_unavailable"
 	codeClusterUnavailable   = "cluster_unavailable"
 )

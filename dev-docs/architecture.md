@@ -9,9 +9,9 @@
 | サービス | 役割 | 状態 |
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
-| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 0(認証、エラーの形、`/healthz`) |
-| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 0(リーダーの選出、クラスタの確認) |
-| watcher | Kubernetes → DB(状態の書き戻し) | 段階 0(リーダーの選出、クラスタの確認) |
+| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 1(Tenant の API)。段階 0: 認証、エラーの形、`/healthz` |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 1(Tenant の namespace、NetworkPolicy、ResourceQuota)。段階 0: リーダーの選出、クラスタの確認 |
+| watcher | Kubernetes → DB(状態の書き戻し) | 段階 1(Tenant の状態の書き戻しと、消え終わった行の削除)。段階 0: リーダーの選出、クラスタの確認 |
 | logger | ログを受け取って DB に書く | 段階 7 で作る |
 | backend | PaaS | 未着手 |
 
@@ -39,10 +39,10 @@ runner/
   src/                main.go / wire.go / healthcheck.go / config / model / controller / service / repository / cluster
 reconciler/
   Dockerfile / docs/
-  src/                main.go / wire.go / healthcheck.go / config / cluster(仕事は段階 1 以降で service、repository を足す)
+  src/                main.go / wire.go / healthcheck.go / config / model(Tenant と通信の制限の決まり) / service(Step) / repository / cluster(manifest の組み立てと、作る、置き換える、消す)
 watcher/
   Dockerfile / docs/
-  src/                main.go / wire.go / healthcheck.go / config / cluster(仕事は段階 1 以降で service、repository を足す)
+  src/                main.go / wire.go / healthcheck.go / config / model(状態の判断) / service(Step) / repository(状態の書き込み) / cluster(読むだけ)
 otel/collector.yaml    検証用の OTel Collector の設定(受け取ったものを標準出力に出す)
 e2e/                  E2E テスト(task e2e)
 tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)

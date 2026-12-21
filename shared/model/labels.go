@@ -1,0 +1,22 @@
+package model
+
+// Kubernetes のものに付けるラベルと注釈(dev-docs/database.md の「Kubernetes のラベル」)。
+// DB の行と Kubernetes のものを結び、実行基盤が作ったものを見分けるために、全サービスが同じ文字列を使う。
+const (
+	// LabelManagedBy は、実行基盤が作ったものの印。DB に行が無いものを消す対象を決めるのに使う。
+	LabelManagedBy = "app.kubernetes.io/managed-by"
+	// ManagedByValue は LabelManagedBy の値。
+	ManagedByValue = "runner"
+	// LabelTenantID は、Tenant の ID(tenants.id)。
+	LabelTenantID = "launchs.org/tenant-id"
+	// AnnotationManifestHash は、Kubernetes に送った manifest のハッシュ。
+	// Kubernetes が書き足す既定値に影響されずに、作り方が変わったかを比べるために付ける。
+	AnnotationManifestHash = "launchs.org/manifest-hash"
+	// LabelPodSecurityEnforce は、Pod Security の強制の水準を指定する namespace のラベル。
+	LabelPodSecurityEnforce = "pod-security.kubernetes.io/enforce"
+	// TenantObjectName は、Tenant の namespace の中に作る NetworkPolicy と ResourceQuota の名前。
+	// namespace ごとに1つずつなので固定にし、reconciler が作ったものを、watcher が同じ名前で探す。
+	TenantObjectName = "launchs-tenant"
+	// PodSecurityBaseline は、特権コンテナや hostPath を拒否する水準。
+	PodSecurityBaseline = "baseline"
+)

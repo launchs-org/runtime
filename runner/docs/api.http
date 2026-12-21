@@ -18,6 +18,57 @@ GET {{baseUrl}}/api/v1/tenants
 GET {{baseUrl}}/api/v1/tenants
 Authorization: Bearer wrong-key
 
-### 正しい鍵で、まだ無い API を呼ぶ(404。Tenant の API は段階 1 で足す)
-GET {{baseUrl}}/api/v1/tenants
+### 正しい鍵で、知らないパスを呼ぶ(404)
+GET {{baseUrl}}/api/v1/unknown
+Authorization: Bearer {{paasApiKey}}
+
+# ---------------------------------------------------------------- Tenant
+
+### Tenant を作る(202、status は creating。上限を省くと既定値)
+# @name createTenant
+POST {{baseUrl}}/api/v1/tenants
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{
+  "name": "org-1",
+  "quota": { "memory_mib": 2048, "workloads": 5 }
+}
+
+### 作った Tenant の ID(上のリクエストを送った後で使える)
+@tenantId = {{createTenant.response.body.$.id}}
+
+### Tenant を取得する(しばらくすると status が ready になる)
+GET {{baseUrl}}/api/v1/tenants/{{tenantId}}
+Authorization: Bearer {{paasApiKey}}
+
+### Tenant の一覧(limit と cursor で区切る。next_cursor を cursor に渡す)
+GET {{baseUrl}}/api/v1/tenants?limit=2
+Authorization: Bearer {{paasApiKey}}
+
+### 上限を変える(202。送った項目だけが変わる。ResourceQuota も変わる)
+PATCH {{baseUrl}}/api/v1/tenants/{{tenantId}}
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{
+  "quota": { "memory_mib": 1024 }
+}
+
+### 知らない項目は 400(invalid_request)
+POST {{baseUrl}}/api/v1/tenants
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "name": "org-1", "unknown": 1 }
+
+### JSON でない本文は 415(unsupported_media_type)
+POST {{baseUrl}}/api/v1/tenants
+Authorization: Bearer {{paasApiKey}}
+Content-Type: text/plain
+
+name=org-1
+
+### Tenant を中身ごと削除する(202、status は deleting。namespace が消えた後は 404)
+DELETE {{baseUrl}}/api/v1/tenants/{{tenantId}}
 Authorization: Bearer {{paasApiKey}}

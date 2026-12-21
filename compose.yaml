@@ -78,6 +78,11 @@ services:
     environment:
       <<: *platform-environment
       RECONCILE_INTERVAL: ${RECONCILE_INTERVAL:-3s}
+      # Tenant から出る通信で塞ぐ範囲と、Ingress コントローラーの namespace。クラスタごとに違うので、
+      # 既定値を持たせない。.env に書かないと、reconciler は起動しない(穴が開いたまま動かないようにするため)。
+      # 検証用の k3s(task k3s:up)は compose.k3s.yaml が値を渡す
+      EGRESS_BLOCKED_CIDRS: ${EGRESS_BLOCKED_CIDRS:-}
+      INGRESS_NAMESPACE: ${INGRESS_NAMESPACE:-}
 
   # Kubernetes の状態を読んで DB に書き戻す(Kubernetes → DB)
   watcher:

@@ -15,6 +15,8 @@ import (
 	"github.com/launchs-org/shared/telemetry"
 	"github.com/launchs-org/watcher/cluster"
 	"github.com/launchs-org/watcher/config"
+	"github.com/launchs-org/watcher/repository"
+	watcherservice "github.com/launchs-org/watcher/service"
 )
 
 // verifyTimeout は、起動時の、クラスタの ID の取得と DB との照合に待つ上限。
@@ -89,8 +91,10 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	if err := leader.Observe(monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
-	// 仕事(Step)は段階 1 以降で足す
-	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, nil, cfg.Interval).Instrument(monitoring.TracerProvider())
+	steps := []service.Step{
+		watcherservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient),
+	}
+	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
 	return &application{telemetry: monitoring, leader: leader, loop: loop}, nil
 }
 

@@ -37,7 +37,7 @@ const testToken = "test-token-0123456789-0123456789-abcd"
 
 func newTestRouter(databaseErr, clusterErr error) http.Handler {
 	health := NewHealthController(fakePinger{err: databaseErr}, fakePinger{err: clusterErr})
-	return NewRouter(health, fakeAuthenticator{validToken: testToken})
+	return NewRouter(health, fakeAuthenticator{validToken: testToken}, NewTenantController(&fakeTenantService{}))
 }
 
 // decodeError は応答の本文をエラーの形として読む。形が違えばテストを失敗にする。
@@ -105,7 +105,7 @@ func TestRouter_APIRequiresAuth(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/api/v1/tenants", nil)
+			request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/api/v1/no-such-path", nil)
 			if testCase.authorization != "" {
 				request.Header.Set("Authorization", testCase.authorization)
 			}

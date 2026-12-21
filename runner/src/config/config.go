@@ -3,18 +3,23 @@ package config
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"os"
+	"strconv"
 
+	"github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/telemetry"
 )
 
 // Config は runner の設定値をまとめた構造体。
 type Config struct {
-	Telemetry   telemetry.Config // 監視の設定(OTLP の送り先があるか)
-	Addr        string           // HTTP サーバーの待ち受けアドレス(例: 127.0.0.1:8080)
-	DatabaseURL string           // PostgreSQL の接続文字列
-	KubeContext string           // 使用する kubeconfig のコンテキスト(空なら current-context)
-	PaaSAPIKey  string           // PaaS の鍵。実行基盤の API のすべての操作ができる
+	Telemetry    telemetry.Config // 監視の設定(OTLP の送り先があるか)
+	Addr         string           // HTTP サーバーの待ち受けアドレス(例: 127.0.0.1:8080)
+	DatabaseURL  string           // PostgreSQL の接続文字列
+	KubeContext  string           // 使用する kubeconfig のコンテキスト(空なら current-context)
+	PaaSAPIKey   string           // PaaS の鍵。実行基盤の API のすべての操作ができる
+	DefaultQuota model.Quota      // Tenant の上限を省かれたときの既定値
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無ければエラーを返す。
@@ -35,7 +40,41 @@ func Load() (Config, error) {
 	if cfg.PaaSAPIKey == "" {
 		return Config{}, errors.New("PAAS_API_KEY が設定されていません")
 	}
+	quota, err := loadDefaultQuota()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.DefaultQuota = quota
 	return cfg, nil
+}
+
+// loadDefaultQuota は、Tenant の上限の既定値を環境変数から読む。
+// 既定値は、小さなクラスタでも収まる大きさにする。足りなければ PaaS が作成時に指定するか、環境変数で上げる。
+func loadDefaultQuota() (model.Quota, error) {
+	var quota model.Quota
+	items := []struct {
+		key      string
+		fallback int
+		target   *int
+	}{
+		{"DEFAULT_QUOTA_CPU_MILLIS", 2000, &quota.CPUMillis},
+		{"DEFAULT_QUOTA_MEMORY_MIB", 4096, &quota.MemoryMiB},
+		{"DEFAULT_QUOTA_EPHEMERAL_STORAGE_MIB", 10240, &quota.EphemeralStorageMiB},
+		{"DEFAULT_QUOTA_VOLUME_GIB", 50, &quota.VolumeGiB},
+		{"DEFAULT_QUOTA_WORKLOADS", 10, &quota.Workloads},
+	}
+	for _, item := range items {
+		value := item.fallback
+		if raw := os.Getenv(item.key); raw != "" {
+			parsed, err := strconv.Atoi(raw)
+			if err != nil || parsed < 0 || parsed > math.MaxInt32 {
+				return model.Quota{}, fmt.Errorf("%s は 0 以上 2147483647 以下の整数にしてください: %q", item.key, raw)
+			}
+			value = parsed
+		}
+		*item.target = value
+	}
+	return quota, nil
 }
 
 // getEnv は環境変数の値を返す。未設定または空の場合は fallback を返す。

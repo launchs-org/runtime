@@ -67,6 +67,27 @@ services:
     ports: !override
       - "127.0.0.1:18080:8080"
 
-  reconciler: *k3s-platform
+  reconciler:
+    <<: *k3s-platform
+    environment:
+      <<: *k3s-environment
+      # E2E が待つ時間を短くする
+      RECONCILE_INTERVAL: 1s
+      # Tenant から出る通信で塞ぐ範囲: k3s の Pod(10.42.0.0/16)と Service(10.43.0.0/16)、下で固定した Docker のネットワーク
+      EGRESS_BLOCKED_CIDRS: 10.42.0.0/16,10.43.0.0/16,172.28.0.0/16
+      # 検証用の k3s は Traefik を kube-system に置くので、Ingress コントローラーの namespace はそこ
+      INGRESS_NAMESPACE: kube-system
 
-  watcher: *k3s-platform
+  watcher:
+    <<: *k3s-platform
+    environment:
+      <<: *k3s-environment
+      # E2E が待つ時間を短くする
+      WATCH_INTERVAL: 1s
+
+# 塞ぐ範囲(EGRESS_BLOCKED_CIDRS)に Docker のネットワークを含めるため、範囲を固定する
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
