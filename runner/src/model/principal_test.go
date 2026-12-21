@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestNewPaaSKey(test *testing.T) {
+func TestPaaSKey_New(test *testing.T) {
 	cases := []struct {
 		name    string
 		value   string
@@ -28,7 +28,7 @@ func TestNewPaaSKey(test *testing.T) {
 	}
 }
 
-func TestPaaSKeyMatches(test *testing.T) {
+func TestPaaSKey_Matches(test *testing.T) {
 	key, err := NewPaaSKey(strings.Repeat("k", 40))
 	if err != nil {
 		test.Fatal(err)
@@ -40,5 +40,15 @@ func TestPaaSKeyMatches(test *testing.T) {
 		if key.Matches(token) {
 			test.Errorf("違う鍵 %q が合ってしまいました", token)
 		}
+	}
+}
+
+func TestPrincipal_NewPaaSPrincipal(test *testing.T) {
+	principal := NewPaaSPrincipal()
+	if !principal.IsPaaS() {
+		test.Error("PaaS の呼び出し元のはずが、PaaS ではありません")
+	}
+	if (Principal{}).IsPaaS() {
+		test.Error("何も設定していない呼び出し元が PaaS になっています")
 	}
 }

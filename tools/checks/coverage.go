@@ -13,8 +13,10 @@ import (
 // ルールが集まる層なので下限を設ける。controller、repository、cluster は E2E と DB のテストで確かめるので数えない。
 const minimumCoverage = 80.0
 
-// coveredLayers は、下限を求めるパッケージ(パスの最後の要素)。
-var coveredLayers = map[string]bool{"model": true, "service": true}
+// isCoveredName は、カバレッジの下限を求めるパッケージ名(model か service)かを返す。
+func isCoveredName(name string) bool {
+	return name == "model" || name == "service"
+}
 
 // coverageLine は `go test -cover` の1行から、パッケージとカバレッジを取り出す。
 // 例: "ok  	github.com/launchs-org/runner/model	0.007s	coverage: 83.3% of statements"
@@ -58,5 +60,5 @@ func checkCoverage(reader io.Reader, minimum float64) ([]finding, error) {
 // isCoveredLayer は、パッケージが下限を求める層(model、service)かを返す。
 func isCoveredLayer(packagePath string) bool {
 	parts := strings.Split(packagePath, "/")
-	return coveredLayers[parts[len(parts)-1]]
+	return isCoveredName(parts[len(parts)-1])
 }

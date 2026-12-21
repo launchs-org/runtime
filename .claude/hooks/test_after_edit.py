@@ -15,7 +15,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "after_edit.py")
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
-CLEAN_BUT_UNFORMATTED = """package hooktest
+CLEAN_BUT_UNFORMATTED = """// Package hooktest は、hook のテストの見本。
+package hooktest
 
 // Add は2つの数を足す。
 func Add(left, right int) int {

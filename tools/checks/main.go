@@ -21,11 +21,15 @@ import (
 	"sort"
 )
 
-// services は、Dockerfile、docs/、src/main.go を持つサービス。サービスを足したらここにも足す。
-var services = []string{"migrate", "runner", "reconciler", "watcher"}
-
-// skippedDirs は、Go のコードを探さないディレクトリ。
-var skippedDirs = map[string]bool{".git": true, ".tools": true, ".k3s": true, ".task": true, "node_modules": true}
+// isSkippedDir は、Go のコードを探さないディレクトリかを返す。
+func isSkippedDir(name string) bool {
+	switch name {
+	case ".git", ".tools", ".k3s", ".task", "node_modules":
+		return true
+	default:
+		return false
+	}
+}
 
 // finding は、決まりに合わなかった1か所。
 type finding struct {
@@ -33,6 +37,7 @@ type finding struct {
 	message  string // 何が決まりに合わないか
 }
 
+// main は、引数のコマンド(rules か coverage)を動かし、指摘があれば場所と理由を出して 1 で終わる。
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "使い方: checks rules <リポジトリの根> | checks coverage")
@@ -69,13 +74,30 @@ func main() {
 
 // run はリポジトリの根から、すべての決まりを確かめる。
 func run(root string) ([]finding, error) {
-	findings := checkLayout(root)
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+	services, err := readServices(root)
+	if err != nil {
+		return nil, err
+	}
+	findings := checkLayout(root, services)
+	findings = append(findings, checkRegistrations(root, services)...)
+	findings = append(findings, checkDockerfiles(root, services)...)
+	columnFindings, err := checkColumnWriters(root, services)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, columnFindings...)
+	referenceFindings, err := checkDocReferences(root, services)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, referenceFindings...)
+	packages := newPackageComments()
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		if entry.IsDir() {
-			if skippedDirs[entry.Name()] {
+			if isSkippedDir(entry.Name()) {
 				return filepath.SkipDir
 			}
 			if entry.Name() == "internal" {
@@ -91,21 +113,13 @@ func run(root string) ([]finding, error) {
 			return err
 		}
 		findings = append(findings, found...)
+		source, err := checkSource(path, packages)
+		if err != nil {
+			return err
+		}
+		findings = append(findings, source...)
 		return nil
 	})
+	findings = append(findings, packages.findings()...)
 	return findings, err
-}
-
-// checkLayout は、各サービスのディレクトリの形を確かめる。
-func checkLayout(root string) []finding {
-	var findings []finding
-	for _, service := range services {
-		for _, required := range []string{"Dockerfile", "docs", filepath.Join("src", "main.go")} {
-			path := filepath.Join(root, service, required)
-			if _, err := os.Stat(path); err != nil {
-				findings = append(findings, finding{location: path, message: "サービスには Dockerfile、docs/、src/main.go を置く"})
-			}
-		}
-	}
-	return findings
 }

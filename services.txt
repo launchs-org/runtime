@@ -1,0 +1,6 @@
+# 実行基盤のサービスの一覧。1行に1つ。サービスを足したら、ここに足す(task service:new が足す)。
+# tools/checks が、compose、Taskfile、architecture.md、Dockerfile などに足し忘れが無いかを、この一覧と突き合わせる。
+migrate
+runner
+reconciler
+watcher

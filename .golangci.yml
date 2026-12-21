@@ -49,10 +49,78 @@ linters:
     - durationcheck
     # 不要な型変換
     - unconvert
+    # グローバルな状態と init() の禁止(依存は New... の引数で受け取る。dev-docs/conventions.md の「DI」)
+    - gochecknoglobals
+    - gochecknoinits
+    # 大きすぎる関数と、複雑すぎる関数(超えたら分ける)
+    - funlen
+    - gocyclo
+    # 引数の数の上限(revive は、下の rules に書いたものだけを動かす)
+    - revive
 
   settings:
     depguard:
       rules:
+        no-mock-libraries:
+          files:
+            - "$all"
+          deny:
+            - pkg: "github.com/stretchr/testify/mock"
+              desc: "モックのライブラリは使わず、テストのファイルに手書きの fake を置く(dev-docs/conventions.md)"
+            - pkg: "go.uber.org/mock"
+              desc: "モックのライブラリは使わず、テストのファイルに手書きの fake を置く(dev-docs/conventions.md)"
+            - pkg: "github.com/golang/mock"
+              desc: "モックのライブラリは使わず、テストのファイルに手書きの fake を置く(dev-docs/conventions.md)"
+            - pkg: "github.com/vektra/mockery"
+              desc: "モックのライブラリは使わず、テストのファイルに手書きの fake を置く(dev-docs/conventions.md)"
+        runner-not-other-services:
+          files:
+            - "**/runner/src/**"
+          deny:
+            - pkg: "github.com/launchs-org/migrate"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/reconciler"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/watcher"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/logger"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+        migrate-not-other-services:
+          files:
+            - "**/migrate/src/**"
+          deny:
+            - pkg: "github.com/launchs-org/runner"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/reconciler"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/watcher"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/logger"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+        reconciler-not-other-services:
+          files:
+            - "**/reconciler/src/**"
+          deny:
+            - pkg: "github.com/launchs-org/runner"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/migrate"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/watcher"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/logger"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+        watcher-not-other-services:
+          files:
+            - "**/watcher/src/**"
+          deny:
+            - pkg: "github.com/launchs-org/runner"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/migrate"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/reconciler"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
+            - pkg: "github.com/launchs-org/logger"
+              desc: "サービスどうしは import しない。共有するものは shared に置く(dev-docs/conventions.md)"
         model:
           files:
             - "**/model/**"
@@ -269,16 +337,36 @@ linters:
     forbidigo:
       analyze-types: true
       forbid:
+        - pattern: ^time\.Now$
+          msg: 今の時刻は、時計(func() time.Time)を外から受け取って使う。テストで時刻を決められるようにするため(main.go とテストは除く)
+        - pattern: \.Patch$
+          msg: Kubernetes の更新は update(resourceVersion 付き)で行い、patch は使わない(dev-docs/rbac.md)
         - pattern: ^fmt\.Print.*$
           msg: 標準出力には書かず、log/slog を使う(dev-docs/conventions.md のログ)
         - pattern: ^log\.(Print|Fatal|Panic).*$
           msg: log ではなく log/slog を使う
+        - pattern: \.Save$
+          msg: GORM の Save は全部の列を書くので使わない。書く列を Select や Updates で決める(他のサービスの列を上書きしないため。dev-docs/database.md)
         - pattern: \.AutoMigrate$
           msg: マイグレーションは migrate/migration の SQL で行う
         - pattern: ^os\.Exit$
           msg: os.Exit は main.go だけで使う
         - pattern: ^time\.Sleep$
           msg: 待つときは context で止められる time.NewTimer などを使う(テストは e2e の eventually などを使う)
+
+    funlen:
+      # 1関数 60 行まで(コメントと空行は数えない)
+      lines: 60
+      statements: -1
+      ignore-comments: true
+
+    gocyclo:
+      min-complexity: 15
+
+    revive:
+      rules:
+        - name: argument-limit
+          arguments: [5]
 
     gosec:
       excludes:
@@ -341,6 +429,13 @@ linters:
       - path: tools/
         linters: [gosec]
         text: G703
+      # 今の時刻は、時計を外から渡して使う。main.go は時計を作る場所で、テストは待つ時間の計算に使う
+      - path: (main|.*_test)\.go
+        linters: [forbidigo]
+        text: time\.Now
+      # 表で回すテストは長くなるので、関数の長さの上限は、テストには当てない
+      - path: _test\.go
+        linters: [funlen]
       # テストの、時間を待つ確かめ(リーダーの選出など)は time.Sleep を許す
       - path: _test\.go
         linters: [forbidigo]

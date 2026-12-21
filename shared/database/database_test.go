@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestAddSessionParameters(test *testing.T) {
+func TestDatabase_AddSessionParameters(test *testing.T) {
 	test.Run("足りない設定を足す", func(test *testing.T) {
 		result, err := addSessionParameters("postgres://user:pass@db:5432/launchs?sslmode=disable")
 		if err != nil {
@@ -16,7 +16,7 @@ func TestAddSessionParameters(test *testing.T) {
 			test.Fatal(err)
 		}
 		query := parsed.Query()
-		for key, value := range sessionParameters {
+		for key, value := range sessionParameters() {
 			if query.Get(key) != value {
 				test.Errorf("%s は %q のはずが %q でした", key, value, query.Get(key))
 			}

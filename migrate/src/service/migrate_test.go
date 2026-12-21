@@ -49,7 +49,7 @@ func (fake fakeRecorder) Verify(context.Context, string) error {
 	return fake.verify
 }
 
-func TestMigrateServiceRun(test *testing.T) {
+func TestMigrateService_Run(test *testing.T) {
 	fixedNow := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
 
 	test.Run("マイグレーション、ID の取得、記録、確認の順に行う", func(test *testing.T) {

@@ -2,10 +2,7 @@ module github.com/launchs-org/reconciler
 
 go 1.27.5
 
-require (
-	github.com/launchs-org/shared v0.0.0
-	gorm.io/gorm v1.31.2
-)
+require github.com/launchs-org/shared v0.0.0
 
 require (
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
@@ -53,6 +50,7 @@ require (
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	gorm.io/driver/postgres v1.6.3 // indirect
+	gorm.io/gorm v1.31.2 // indirect
 	k8s.io/api v0.37.3 // indirect
 	k8s.io/apimachinery v0.37.3 // indirect
 	k8s.io/client-go v0.37.3 // indirect

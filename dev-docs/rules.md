@@ -7,8 +7,11 @@
 - コメントは日本語で細かく書く。何をするかに加えて、なぜそうするかも書く。
 - 言語は Go、DB は PostgreSQL、実行環境は Docker。
 - 層は controller / service / model / repository に分ける。
-- オブジェクト指向で書く。値の検証などのルールは `model` のコンストラクタとメソッドに持たせ、`service` は手順の組み立てに集中する。
-- 複数のサービスで使うモデルは `shared/model`、Kubernetes への接続は `shared/kube` に置き、サービスごとに写さない。
+- オブジェクト指向で書く。1つのオブジェクトの中で決まる規則と処理(値の検証、状態の変更、状態の判断)は `model` のコンストラクタとメソッドに持たせ、`service` は手順の組み立てと、他のデータを見ないと決まらない判定に集中する。
+- 依存は `NewXxx()` の引数で受け取り(手で組み立てる DI)、組み立ては各サービスの `wire.go` に置く。グローバルな状態と `init()` は使わず、テストの偽物は手書きの fake にする。
+- コメントはすべての型、関数、パッケージに付ける(生成コードと `_test.go` は除く)。
+- 2つ以上のサービスで使うものは `shared/` に置き、サービスごとに写さない(Kubernetes への接続は `shared/kube`、DB は `shared/database`、リーダーの繰り返しは `shared/service`、全員が同じ意味で使う値のモデルは `shared/model`)。サービスどうしの import は禁止。
+- サービス固有のモデルは、そのサービスの `model` に置く(runner は検証、reconciler は manifest、watcher は状態の判断)。`shared/model` を膨らませない。
 - ファイルは操作ごとに分ける(`create.go` / `scale.go` / `delete.go` など)。
 - `repository` は DB だけを扱う。Kubernetes の操作は `cluster` に置く。
 - DB の操作は GORM を使う。
@@ -36,7 +39,7 @@
 ## 起動
 
 - Taskfile で簡単に起動できるようにする。
-- サービスを追加したら `compose.yaml` と `Taskfile.yml` にも追加する。
+- サービスを追加したら `task service:new -- 名前` で作り、`services.txt`、`compose.yaml`、`compose.k3s.yaml`、`Taskfile.yml`、`architecture.md` に足す(足し忘れは `tools/checks` が止める)。
 
 ## 安全
 

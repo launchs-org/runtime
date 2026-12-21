@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func TestNewCluster(test *testing.T) {
+func TestCluster_New(test *testing.T) {
 	cases := []struct {
 		name    string
 		uid     string
@@ -35,7 +35,7 @@ func TestNewCluster(test *testing.T) {
 	}
 }
 
-func TestClusterVerify(test *testing.T) {
+func TestCluster_Verify(test *testing.T) {
 	cluster, err := NewCluster("uid-a", time.Unix(0, 0))
 	if err != nil {
 		test.Fatal(err)

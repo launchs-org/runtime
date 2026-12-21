@@ -33,11 +33,12 @@ const environmentKey = "TEST_DATABASE_URL"
 // go test はパッケージごとに別のプロセスで動くので、複数のプロセスが同時にひな形を作らないようにする。
 const templateLockKey = 7410_2026_1219
 
-// 1つのプロセスの中では、ひな形を1回だけ用意する
+// 1つのプロセスの中では、ひな形を1回だけ用意する。テストの補助のパッケージで、
+// 複数のテストが同じひな形を共有する必要があり、引数では受け渡せないため、グローバルに持つ。
 var (
-	templateOnce sync.Once
-	templateName string
-	templateErr  error
+	templateOnce sync.Once //nolint:gochecknoglobals // プロセスで1回だけひな形を作るための状態(上のとおり)
+	templateName string    //nolint:gochecknoglobals // 同上
+	templateErr  error     //nolint:gochecknoglobals // 同上
 )
 
 // Create は使い捨てのデータベースを作り、その接続文字列を返す。テストが終わると消す。

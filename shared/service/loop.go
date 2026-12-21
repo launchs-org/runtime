@@ -1,4 +1,5 @@
-// Package service は watcher の手順を組み立てる。
+// Package service は、reconciler と watcher が共通で使う、リーダーの間の仕事の繰り返しを持つ。
+// 仕事そのもの(Step)は、サービスごとに足す。
 package service
 
 import (
@@ -36,7 +37,7 @@ type Loop struct {
 	interval   time.Duration
 }
 
-// NewLoop は Loop を作る。
+// NewLoop は Loop を作る。name はログに出すサービスの名前、interval は仕事を繰り返す間隔。
 func NewLoop(name string, identifier ClusterIdentifier, verifier ClusterVerifier, steps []Step, interval time.Duration) *Loop {
 	return &Loop{name: name, identifier: identifier, verifier: verifier, steps: steps, interval: interval}
 }

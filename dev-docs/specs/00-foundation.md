@@ -64,7 +64,7 @@
 | migrate: マイグレーションに失敗したら、クラスタには触れない | ある | 同上 |
 | migrate: クラスタが違えば、または ID が取れなければエラー | ある | 同上 |
 | migrate: Kubernetes のバージョンが範囲の外なら、クラスタの記録の前に失敗する | まだ | |
-| reconciler、watcher: クラスタが違えば、または ID が取れなければ、仕事をせずに止まる | ある | `reconciler/src/service/loop_test.go`、`watcher/...` |
+| reconciler、watcher: クラスタが違えば、または ID が取れなければ、仕事をせずに止まる | ある | `shared/service/loop_test.go`(reconciler と watcher の共通) |
 | reconciler、watcher: 仕事を繰り返し、1つが失敗しても次の仕事を続ける | ある | 同上 |
 
 ### controller

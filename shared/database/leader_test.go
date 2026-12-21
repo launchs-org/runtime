@@ -1,3 +1,5 @@
+//go:build dbtest
+
 package database
 
 import (
@@ -12,10 +14,12 @@ import (
 	"github.com/launchs-org/migration/testdb"
 )
 
-// テストでは間隔を短くして、交代を早く確かめる
-var testLeaderOptions = LeaderOptions{
-	RetryInterval: 100 * time.Millisecond,
-	CheckInterval: 100 * time.Millisecond,
+// testLeaderOptions は、テストでは間隔を短くして、交代を早く確かめるための設定を返す。
+func testLeaderOptions() LeaderOptions {
+	return LeaderOptions{
+		RetryInterval: 100 * time.Millisecond,
+		CheckInterval: 100 * time.Millisecond,
+	}
 }
 
 // leaderUnderTest は Run を別の goroutine で動かし、リーダーかどうかを外から見られるようにする。
@@ -34,7 +38,7 @@ func startLeader(test *testing.T, databaseURL, name string) *leaderUnderTest {
 	if err != nil {
 		test.Fatal(err)
 	}
-	leader, err := NewLeader(db, name, testLeaderOptions)
+	leader, err := NewLeader(db, name, testLeaderOptions())
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -77,7 +81,7 @@ func waitLeader(test *testing.T, subject *leaderUnderTest, label string) {
 	}
 }
 
-func TestLeaderOnlyOneAtATime(test *testing.T) {
+func TestLeader_OnlyOneAtATime(test *testing.T) {
 	databaseURL := testdb.Create(test)
 
 	first := startLeader(test, databaseURL, "reconciler")
@@ -85,7 +89,7 @@ func TestLeaderOnlyOneAtATime(test *testing.T) {
 
 	second := startLeader(test, databaseURL, "reconciler")
 	// 2台目は、試し直す間隔の何倍待ってもリーダーにならない
-	time.Sleep(10 * testLeaderOptions.RetryInterval)
+	time.Sleep(10 * testLeaderOptions().RetryInterval)
 	if second.isLeader.Load() {
 		test.Fatal("1台目がリーダーなのに、2台目もリーダーになりました")
 	}
@@ -99,7 +103,7 @@ func TestLeaderOnlyOneAtATime(test *testing.T) {
 	waitLeader(test, second, "2台目")
 }
 
-func TestLeaderTakesOverWhenConnectionIsLost(test *testing.T) {
+func TestLeader_TakesOverWhenConnectionIsLost(test *testing.T) {
 	databaseURL := testdb.Create(test)
 
 	first := startLeader(test, databaseURL, "watcher")
@@ -127,13 +131,13 @@ func TestLeaderTakesOverWhenConnectionIsLost(test *testing.T) {
 	case <-time.After(10 * time.Second):
 		test.Fatal("どちらもリーダーになりませんでした")
 	}
-	time.Sleep(5 * testLeaderOptions.RetryInterval)
+	time.Sleep(5 * testLeaderOptions().RetryInterval)
 	if first.isLeader.Load() == second.isLeader.Load() {
 		test.Errorf("リーダーはちょうど1台のはずが、1台目=%v、2台目=%v でした", first.isLeader.Load(), second.isLeader.Load())
 	}
 }
 
-func TestLeaderNamesAreIndependent(test *testing.T) {
+func TestLeader_NamesAreIndependent(test *testing.T) {
 	databaseURL := testdb.Create(test)
 
 	// 名前が違えば、別々にリーダーになる(reconciler と watcher は互いに邪魔しない)
@@ -143,12 +147,12 @@ func TestLeaderNamesAreIndependent(test *testing.T) {
 	waitLeader(test, watcher, "watcher")
 }
 
-func TestLeaderReturnsWorkError(test *testing.T) {
+func TestLeader_ReturnsWorkError(test *testing.T) {
 	db, err := Open(testdb.Create(test))
 	if err != nil {
 		test.Fatal(err)
 	}
-	leader, err := NewLeader(db, "reconciler", testLeaderOptions)
+	leader, err := NewLeader(db, "reconciler", testLeaderOptions())
 	if err != nil {
 		test.Fatal(err)
 	}

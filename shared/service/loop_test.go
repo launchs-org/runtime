@@ -10,19 +10,23 @@ import (
 	"github.com/launchs-org/shared/model"
 )
 
+// fakeIdentifier は、決めた ID かエラーを返す、クラスタの ID の取得の偽物。
 type fakeIdentifier struct {
 	uid string
 	err error
 }
 
+// ClusterUID は、決めた ID とエラーを返す。
 func (fake fakeIdentifier) ClusterUID(context.Context) (string, error) {
 	return fake.uid, fake.err
 }
 
+// fakeVerifier は、決めたエラーを返す、クラスタの確認の偽物。
 type fakeVerifier struct {
 	err error
 }
 
+// Verify は、決めたエラーを返す。
 func (fake fakeVerifier) Verify(context.Context, string) error {
 	return fake.err
 }
@@ -34,16 +38,19 @@ type countingStep struct {
 	err   error
 }
 
+// Name は、決めた名前を返す。
 func (step *countingStep) Name() string { return step.name }
 
+// Run は、呼ばれた回数を数えて、決めたエラーを返す。
 func (step *countingStep) Run(context.Context) error {
 	step.calls.Add(1)
 	return step.err
 }
 
-func TestLoopStopsWhenClusterDiffers(test *testing.T) {
+// TestLoop_RunStopsWhenClusterDiffers は、DB のクラスタと違うときに、仕事をせずにエラーを返すことを確かめる。
+func TestLoop_RunStopsWhenClusterDiffers(test *testing.T) {
 	step := &countingStep{name: "tenant"}
-	loop := NewLoop("watcher", fakeIdentifier{uid: "uid-b"}, fakeVerifier{err: model.ErrClusterMismatch}, []Step{step}, time.Millisecond)
+	loop := NewLoop("worker", fakeIdentifier{uid: "uid-b"}, fakeVerifier{err: model.ErrClusterMismatch}, []Step{step}, time.Millisecond)
 
 	err := loop.Run(context.Background())
 	if !errors.Is(err, model.ErrClusterMismatch) {
@@ -54,9 +61,10 @@ func TestLoopStopsWhenClusterDiffers(test *testing.T) {
 	}
 }
 
-func TestLoopStopsWhenClusterIDIsUnavailable(test *testing.T) {
+// TestLoop_RunStopsWhenClusterIDIsUnavailable は、クラスタの ID が取れないときに、仕事をせずにエラーを返すことを確かめる。
+func TestLoop_RunStopsWhenClusterIDIsUnavailable(test *testing.T) {
 	step := &countingStep{name: "tenant"}
-	loop := NewLoop("watcher", fakeIdentifier{err: errors.New("接続できない")}, fakeVerifier{}, []Step{step}, time.Millisecond)
+	loop := NewLoop("worker", fakeIdentifier{err: errors.New("接続できない")}, fakeVerifier{}, []Step{step}, time.Millisecond)
 	if err := loop.Run(context.Background()); err == nil {
 		test.Fatal("エラーが返るはずが nil でした")
 	}
@@ -65,10 +73,11 @@ func TestLoopStopsWhenClusterIDIsUnavailable(test *testing.T) {
 	}
 }
 
-func TestLoopRepeatsStepsAndContinuesAfterFailure(test *testing.T) {
+// TestLoop_RunRepeatsStepsAndContinuesAfterFailure は、仕事を間隔ごとに繰り返し、1つが失敗しても残りを続け、止めたら nil で戻ることを確かめる。
+func TestLoop_RunRepeatsStepsAndContinuesAfterFailure(test *testing.T) {
 	failing := &countingStep{name: "failing", err: errors.New("一時的な失敗")}
 	healthy := &countingStep{name: "healthy"}
-	loop := NewLoop("watcher", fakeIdentifier{uid: "uid-a"}, fakeVerifier{}, []Step{failing, healthy}, 5*time.Millisecond)
+	loop := NewLoop("worker", fakeIdentifier{uid: "uid-a"}, fakeVerifier{}, []Step{failing, healthy}, 5*time.Millisecond)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

@@ -1,21 +1,37 @@
-# ビルドの基準はリポジトリ直下(compose.yaml で指定している)
+# ビルドの基準はリポジトリ直下(compose.yaml で指定している)。
+# ベースイメージは、タグと digest の両方で固定する(同じソースから同じイメージを作るため)。
+# 更新するときは、タグと digest を一緒に変える。Go の版は go.mod、Taskfile.yml、CI と同じにする。
+
 # ビルド用ステージ
-FROM golang:1.27-alpine AS build
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /app
 # 依存を先にダウンロードしてキャッシュを効かせる
+# (go.mod の replace が migrate/migration も指すので、使わなくても go.mod は入れる)
 COPY shared/go.mod shared/go.sum shared/
 COPY migrate/migration/go.mod migrate/migration/go.sum migrate/migration/
 COPY migrate/src/go.mod migrate/src/go.sum migrate/src/
-RUN cd migrate/src && go mod download
-# src は shared と migration(埋め込んだ SQL)を参照する
+WORKDIR /app/migrate/src
+RUN go mod download
+WORKDIR /app
 COPY shared/ shared/
 COPY migrate/migration/ migrate/migration/
 COPY migrate/src/ migrate/src/
 # 静的バイナリにする(-trimpath と -ldflags はパスやデバッグ情報を削る)
 ENV CGO_ENABLED=0
-RUN cd migrate/src && go build -trimpath -ldflags="-s -w" -o /migrate .
+WORKDIR /app/migrate/src
+RUN go build -trimpath -ldflags="-s -w" -o /migrate .
+
+# テスト用ステージ。通らないイメージを作らせない。DB を使うテスト(dbtest タグ)は DB が要るので、
+# ここでは動かさず、task test と CI で動かす。
+FROM build AS test
+WORKDIR /app/shared
+RUN go vet ./... && go test ./...
+WORKDIR /app/migrate/src
+RUN go vet ./... && go test ./...
 
 # 実行用ステージ(最小構成・非 root)
-FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /migrate /migrate
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+COPY --from=test /migrate /migrate
+# migrate は1回動いて終わるので、ヘルスチェックはしない
+HEALTHCHECK NONE
 ENTRYPOINT ["/migrate"]

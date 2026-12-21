@@ -13,13 +13,13 @@ import (
 
 // 段階 0(土台)の E2E テスト(dev-docs/plan.md)。
 
-func TestHealthzWithoutKey(test *testing.T) {
+func TestRunner_HealthzWithoutKey(test *testing.T) {
 	empty := ""
 	response := send(test, request{method: http.MethodGet, path: "/healthz", authorization: &empty})
 	expectStatus(test, response, http.StatusOK)
 }
 
-func TestAPIRejectsMissingOrWrongKey(test *testing.T) {
+func TestRunner_APIRejectsMissingOrWrongKey(test *testing.T) {
 	empty := ""
 	wrong := "Bearer wrong-key"
 	withoutScheme := env.paasAPIKey
@@ -39,7 +39,7 @@ func TestAPIRejectsMissingOrWrongKey(test *testing.T) {
 	}
 }
 
-func TestUnknownPathIsNotFound(test *testing.T) {
+func TestRunner_UnknownPathIsNotFound(test *testing.T) {
 	// 正しい鍵で、まだ無い API を呼ぶと、決まった形の 404 になる
 	response := send(test, request{method: http.MethodGet, path: "/api/v1/unknown"})
 	expectError(test, response, http.StatusNotFound, "not_found")
@@ -50,7 +50,7 @@ func TestUnknownPathIsNotFound(test *testing.T) {
 }
 
 // migrate が、DB に検証用のクラスタの ID を記録している。
-func TestMigrateRecordedCluster(test *testing.T) {
+func TestMigrate_RecordedCluster(test *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 

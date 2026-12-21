@@ -1,3 +1,5 @@
+//go:build dbtest
+
 package repository
 
 import (
@@ -11,7 +13,7 @@ import (
 	"github.com/launchs-org/shared/model"
 )
 
-func TestRecordIfEmpty(test *testing.T) {
+func TestClusterRepository_RecordIfEmpty(test *testing.T) {
 	db, err := database.Open(testdb.Create(test))
 	if err != nil {
 		test.Fatal(err)

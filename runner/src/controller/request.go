@@ -23,6 +23,7 @@ type requestError struct {
 	details []fieldDetail
 }
 
+// Error はエラーの文を返す(error の interface を満たすため)。
 func (err *requestError) Error() string {
 	return err.message
 }

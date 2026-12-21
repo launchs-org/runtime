@@ -1,3 +1,5 @@
+//go:build dbtest
+
 package migration_test
 
 import (
@@ -12,7 +14,7 @@ import (
 )
 
 // ひな形から作ったデータベースは適用済みなので、もう一度 Up しても何も起きず、テーブルも残っている。
-func TestUpIsIdempotent(test *testing.T) {
+func TestMigration_UpIsIdempotent(test *testing.T) {
 	db, err := sql.Open("pgx", testdb.Create(test))
 	if err != nil {
 		test.Fatal(err)
@@ -36,7 +38,7 @@ func TestUpIsIdempotent(test *testing.T) {
 }
 
 // cluster テーブルは1行だけ。2行目(ID が 1 以外)は CHECK 制約で断られる。
-func TestClusterTableHasOneRow(test *testing.T) {
+func TestMigration_ClusterTableHasOneRow(test *testing.T) {
 	db, err := sql.Open("pgx", testdb.Create(test))
 	if err != nil {
 		test.Fatal(err)

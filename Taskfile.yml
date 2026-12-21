@@ -26,6 +26,9 @@ vars:
   GOVULNCHECK_VERSION: v1.11.0
   GITLEAKS_VERSION: v8.30.1
   TRIVY_IMAGE: aquasec/trivy:0.77.0
+  # Dockerfile と openapi.yaml の確認に使うイメージ(digest で固定する)
+  HADOLINT_IMAGE: hadolint/hadolint:v2.12.0@sha256:30a8fd2e785ab6176eed53f74769e04f125afb2f74a6c52aef7d463583b6d45e
+  REDOCLY_IMAGE: redocly/cli@sha256:d224c3306b0d77d6e5ad904508a2218c3bf968fb9690a43d9946bd27a30efd1c
 
 # task <タスク名> で実行する。タスク一覧は task だけで表示される。
 tasks:
@@ -73,7 +76,7 @@ tasks:
       # モジュールごとに vet とテストを行う。1つでも失敗したら止まる。
       # テストの結果を画面に出しつつ、カバレッジの下限を確かめる(dev-docs/testing.md)
       - for: { var: GO_MODULES, split: " " }
-        cmd: set -o pipefail; cd {{.ITEM}} && go vet ./... && go test -cover ./... | tee /dev/stderr | {{.TOOLS_BIN}}/checks coverage
+        cmd: set -o pipefail; cd {{.ITEM}} && go vet -tags dbtest ./... && go test -tags dbtest -cover ./... | tee /dev/stderr | {{.TOOLS_BIN}}/checks coverage
       # E2E テストは検証用の k3s が要るので、ここでは vet だけ行う(実行は task e2e)
       - cd e2e && go vet ./...
 
@@ -111,6 +114,19 @@ tasks:
       - for: { var: LINT_MODULES, split: " " }
         cmd: cd {{.ITEM}} && {{.TOOLS_BIN}}/golangci-lint run ./...
       - "{{.TOOLS_BIN}}/checks rules ."
+      - task: lint:docker
+      - task: lint:openapi
+
+  lint:docker:
+    desc: Dockerfile を hadolint で確かめる
+    cmds:
+      - for: [migrate, runner, reconciler, watcher]
+        cmd: docker run --rm -i {{.HADOLINT_IMAGE}} < {{.ITEM}}/Dockerfile
+
+  lint:openapi:
+    desc: runner/docs/openapi.yaml の書き方を確かめる(redocly。警告は出すだけで、エラーなら失敗)
+    cmds:
+      - docker run --rm -v "{{.ROOT_DIR}}/runner/docs:/spec:ro" {{.REDOCLY_IMAGE}} lint /spec/openapi.yaml
 
   vuln:
     desc: Go の依存の脆弱性を確かめる(govulncheck)
@@ -151,6 +167,8 @@ tasks:
       - task: hooks:test
       - task: vuln
       - task: secrets
+      # 全部通った印。Stop hook が、変えた Go のファイルがこの印より新しいかを見る
+      - touch .tools/last-check-ok
 
   hooks:test:
     desc: 品質の仕組み(Claude Code の hooks と git の hooks)のテスト。テストケースは dev-docs/testing.md
@@ -162,6 +180,12 @@ tasks:
     cmds:
       - python3 -m unittest discover -s .claude/hooks -p 'test_*.py'
       - python3 -m unittest discover -s .githooks -p 'test_*.py'
+      - python3 -m unittest discover -s tools -p 'test_*.py'
+
+  service:new:
+    desc: "新しいサービスの骨組みを作り、compose、Taskfile、文書、一覧に足す(task service:new -- 名前)"
+    cmds:
+      - python3 tools/service_new.py {{.CLI_ARGS}}
 
   check:commit:
     desc: git の pre-commit で動かす確認(lint、テストとカバレッジ、ステージしたものの秘密の値)
