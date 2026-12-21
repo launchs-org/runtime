@@ -68,8 +68,8 @@ func TestWorkload_RejectsInvalid(test *testing.T) {
 		{"memory_mib が上限(8192)を超える", workloadBody("over-mem", 0, map[string]any{"resources": map[string]any{"memory_mib": 8193}}), "invalid_request", "spec.resources.memory_mib"},
 		{"name が DNS の制約に合わない", workloadBody("Bad_Name", 0, nil), "invalid_request", "name"},
 		{"無いイメージ", workloadBody("no-image", 0, map[string]any{"image": "docker.io/library/launchs-e2e-no-such-image:none"}), "image_not_found", ""},
-		{"env と files が 1MiB を超える", workloadBody("too-large", 0, map[string]any{
-			"env": []map[string]any{{"name": "BIG", "value": strings.Repeat("a", 1<<20+1)}}}), "spec_too_large", ""},
+		{"files が 1MiB を超える(env の1つは 131071 バイトまでなので、files で試す)", workloadBody("too-large", 0, map[string]any{
+			"files": []map[string]any{{"path": "/big.txt", "content": strings.Repeat("a", 1<<20+1)}}}), "spec_too_large", ""},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
