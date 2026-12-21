@@ -128,6 +128,25 @@ func TestClient_ApplyWorkloadResume(test *testing.T) {
 	}
 }
 
+// TestClient_ApplyWorkloadResumeStopped は、count 0 の Workload でも、ハッシュが無い Deployment を完成させる(replicas が同じでも、反映済みとみなさない)ことを確かめる。
+func TestClient_ApplyWorkloadResumeStopped(test *testing.T) {
+	workload := testWorkload()
+	workload.Count = 0
+	half := deploymentManifest(workload, "", 0)
+	half.UID = "uid-web"
+	client, clientset := newWorkloadClient(half)
+
+	if err := client.ApplyWorkload(test.Context(), workload, alwaysWanted); err != nil {
+		test.Fatal(err)
+	}
+	if got := writes(clientset); got != "create configmaps,create secrets,create services,update deployments" {
+		test.Errorf("ConfigMap と Secret と Service を作り、ハッシュ付きに置き換えるはずが %s でした", got)
+	}
+	if getDeployment(test, clientset, "web").Annotations[sharedmodel.AnnotationManifestHash] == "" {
+		test.Error("ハッシュの注釈が付くはずです")
+	}
+}
+
 // TestClient_ApplyWorkloadReplace は、台数とハッシュが違うとき(台数の変更と、手で変えられた replicas)に、置き換えて元に戻すことを確かめる。
 func TestClient_ApplyWorkloadReplace(test *testing.T) {
 	test.Run("count が変わると、先に ConfigMap と Secret を作ってから置き換える(同じ版なら AlreadyExists で続く)", func(test *testing.T) {
