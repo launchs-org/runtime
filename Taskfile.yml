@@ -144,12 +144,24 @@ tasks:
           image --quiet --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL launchs-k3s-{{.ITEM}}
 
   check:
-    desc: コミットの前と PR で確かめること全部(lint、テストとカバレッジ、脆弱性、秘密の値)。E2E は task e2e
+    desc: PR の前に確かめること全部(lint、テストとカバレッジ、hooks のテスト、脆弱性、秘密の値)。E2E は task e2e
     cmds:
       - task: lint
       - task: test
+      - task: hooks:test
       - task: vuln
       - task: secrets
+
+  hooks:test:
+    desc: 品質の仕組み(Claude Code の hooks と git の hooks)のテスト。テストケースは dev-docs/testing.md
+    # after_edit.py のテストは本物の golangci-lint と tools/checks を使う
+    deps: [tools:install]
+    env:
+      # テストの度に __pycache__ を作らない
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python3 -m unittest discover -s .claude/hooks -p 'test_*.py'
+      - python3 -m unittest discover -s .githooks -p 'test_*.py'
 
   check:commit:
     desc: git の pre-commit で動かす確認(lint、テストとカバレッジ、ステージしたものの秘密の値)

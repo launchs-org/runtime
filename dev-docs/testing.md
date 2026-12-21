@@ -216,3 +216,42 @@ job:
 - Kubernetes のバージョンが範囲の外なら失敗する(範囲の端のバージョンは通る)。
 - `cluster` テーブルが空なら、クラスタの ID を記録する。違う ID が入っていれば止まる。
 - manifest のハッシュが同じものは置き換えない。違うものだけを置き換える。
+
+### 品質の仕組み(hooks)
+
+hooks が壊れると、実クラスタへの kubectl や main への push を黙って通してしまうので、hooks にもテストを書く。Python の `unittest` で書き、`task check` で動かす。コマンドを実際には流さず、hook に「このコマンドを実行しようとしている」という入力を渡して、断るか通すかを見る。
+
+**危ない操作を断る hook(`guard_bash.py`)**
+
+コマンドは shell の書き方どおりに読む(引用符の中の `|` や `;` で切らない、`bash -c "..."` の中も見る)。
+
+| 場面 | 断る | 通す |
+|---|---|---|
+| kubectl(helm も同じ) | `kubectl get pods`、`KUBECONFIG=~/.kube/config kubectl ...`、`sudo kubectl ...`、`/usr/local/bin/kubectl ...`、`cd x && kubectl ...`、`echo $(kubectl ...)`、`bash -c "kubectl ..."`、`env kubectl ...`、`helm list` | `kubectl --kubeconfig .k3s/kubeconfig.host ...`、`KUBECONFIG=.k3s/kubeconfig.host kubectl ...`、`docker compose exec -T k3s kubectl ...`、`task k3s:kubectl -- ...`、`grep -rn kubectl dev-docs`、ヒアドキュメントや引用符の中の文に kubectl が出てくるだけのもの |
+| 確認を飛ばす | `git commit --no-verify`、`git commit -n -m x`、`git commit -nm x`、`git push --no-verify`、`git merge --no-verify`、`git config core.hooksPath /dev/null`、`git config --unset core.hooksPath`、`git -c core.hooksPath=/dev/null commit ...` | `git config core.hooksPath .githooks`、`git commit -m "-n の扱いを直す"`(引用符の中の `-n`)、`git commit -am x` |
+| force push | `git push --force`、`git push -f`、`git push -uf origin x`、`git push --force-with-lease`、`git push origin +x` | `git push -u origin dev/quality` |
+| main への push | `git push origin main`、`git push origin HEAD:main`、`git push origin x:refs/heads/main`、`git push origin :main`(消す)、`git push --all`、`git push --mirror`、main の上での `git push`、`git push origin`、`git push origin HEAD` | ブランチの上での `git push`、`git push origin dev/maintenance`(名前に main を含むだけ) |
+| main の上での変更 | `git commit`、`git merge`、`git rebase`、`git cherry-pick`、`git revert`、`git -C <main のリポジトリ> commit` | main の上での `git status`、`git pull`、`git log main`、`git switch -c dev/commit-tools`(名前に commit を含むだけ)、ブランチの上での `git commit` |
+| 入れてはいけないファイル | `git add -f x`、`git add --force x`、`git add -fA`、`git add .k3s/kubeconfig`、`git add .env`、`git add .env.local`、`git add .tools/bin/x`、`git add path/kubeconfig` | `git add dev-docs/review.md`、`git add -A` |
+| 読めないコマンド | 引用符が閉じていないなど shell として読めないときも、ざっくり切って同じ確認をする(読めないから全部通す、にはしない) | — |
+
+**編集の後の hook(`after_edit.py`)**
+
+| 場面 | 期待 |
+|---|---|
+| Go 以外のファイル、リポジトリの外のファイル、消えたファイル | 何もしない(終了コード 0) |
+| 字下げの崩れた Go のファイル | 整形して書き換え、終了コード 0 |
+| 1文字の名前、`fmt.Println` のある Go のファイル | 終了コード 2。stderr に tools/checks と golangci-lint の指摘が入る |
+| 道具(`.tools/bin`)が無い | 終了コード 2。`task tools:install` を案内する |
+
+**git の hooks(`.githooks`)**
+
+使い捨ての git のリポジトリと、偽物の `task`(呼ばれたことを記録する)で確かめる。
+
+| hook | 断る | 通す |
+|---|---|---|
+| pre-commit | main と master の上でのコミット。偽物の `task` が失敗したとき | ブランチの上で、`task check:commit` が呼ばれて通ったとき |
+| pre-merge-commit | main の上でのマージ(マージのコミットを作るもの) | ブランチの上でのマージ |
+| pre-push | `main`、`master`、`x:main` への push | ブランチへの push |
+
+- main の上での早送りのマージ(マージのコミットを作らないもの)は、git が hook を呼ばないので git の hooks では止まらない。Claude の操作は `guard_bash.py`、人の操作は pre-push と GitHub のブランチの保護が止める。この前提もテストに書き、知らないうちに変わらないようにする。

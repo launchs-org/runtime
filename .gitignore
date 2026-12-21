@@ -3,3 +3,4 @@
 .task
 .DS_Store
 .tools/
+__pycache__/
