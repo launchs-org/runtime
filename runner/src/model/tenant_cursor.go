@@ -1,11 +1,7 @@
 package model
 
 import (
-	"encoding/base64"
 	"errors"
-	"fmt"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/launchs-org/shared/model"
@@ -20,29 +16,20 @@ type TenantCursor struct {
 	ID        model.TenantID
 }
 
-// Encode は、中身を見せない文字列にする。PaaS が中身に頼らず、そのまま返すだけにするため。
+// Encode は、中身を見せない文字列にする。
 func (cursor TenantCursor) Encode() string {
-	raw := fmt.Sprintf("%d,%s", cursor.CreatedAt.UnixMicro(), cursor.ID)
-	return base64.RawURLEncoding.EncodeToString([]byte(raw))
+	return encodeCursor(cursor.CreatedAt, cursor.ID.String())
 }
 
 // DecodeTenantCursor は、Encode した文字列を元に戻す。壊れていれば ErrInvalidCursor。
 func DecodeTenantCursor(encoded string) (TenantCursor, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(encoded)
+	createdAt, id, err := decodeCursor(encoded)
 	if err != nil {
-		return TenantCursor{}, ErrInvalidCursor
-	}
-	micros, id, found := strings.Cut(string(raw), ",")
-	if !found || id == "" {
-		return TenantCursor{}, ErrInvalidCursor
-	}
-	value, err := strconv.ParseInt(micros, 10, 64)
-	if err != nil {
-		return TenantCursor{}, ErrInvalidCursor
+		return TenantCursor{}, err
 	}
 	parsedID, err := ParseTenantID(id)
 	if err != nil {
 		return TenantCursor{}, ErrInvalidCursor
 	}
-	return TenantCursor{CreatedAt: time.UnixMicro(value).UTC(), ID: parsedID}, nil
+	return TenantCursor{CreatedAt: createdAt, ID: parsedID}, nil
 }

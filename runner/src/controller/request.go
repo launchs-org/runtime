@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"reflect"
 	"strings"
 )
 
@@ -57,6 +58,26 @@ func decodeJSON(writer http.ResponseWriter, request *http.Request, target any) *
 	return nil
 }
 
+// describeKind は、Go の型を、JSON の言葉(文字列、整数など)で言い表す。
+func describeKind(kind reflect.Type) string {
+	switch kind.Kind() {
+	case reflect.String:
+		return "文字列"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return "整数"
+	case reflect.Float32, reflect.Float64:
+		return "数"
+	case reflect.Bool:
+		return "真偽値"
+	case reflect.Slice, reflect.Array:
+		return "配列"
+	case reflect.Struct, reflect.Map:
+		return "オブジェクト"
+	default:
+		return "正しい型"
+	}
+}
+
 // describeDecodeError は JSON の読み込みの失敗を、PaaS に分かる説明にする。
 func describeDecodeError(err error) *requestError {
 	invalid := func(message string, details ...fieldDetail) *requestError {
@@ -74,7 +95,8 @@ func describeDecodeError(err error) *requestError {
 	case errors.Is(err, io.EOF):
 		return invalid("本文が空です")
 	case errors.As(err, &typeError):
-		return invalid("値の型が違います", fieldDetail{Field: typeError.Field, Message: fmt.Sprintf("%s にしてください", typeError.Type.String())})
+		// Go の型の名前は応答に出さない(内部の名前が見えるため)。JSON の言葉にする
+		return invalid("値の型が違います", fieldDetail{Field: typeError.Field, Message: describeKind(typeError.Type) + "にしてください"})
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
 		// encoding/json は知らない項目を専用の型で返さないので、決まった文言から項目名を取り出す
 		field := strings.Trim(strings.TrimPrefix(err.Error(), "json: unknown field "), `"`)

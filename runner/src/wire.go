@@ -15,19 +15,29 @@ import (
 	"github.com/launchs-org/runner/config"
 	"github.com/launchs-org/runner/controller"
 	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/registry"
 	"github.com/launchs-org/runner/repository"
 	"github.com/launchs-org/runner/service"
 	"github.com/launchs-org/shared/database"
+	"github.com/launchs-org/shared/secret"
 	"github.com/launchs-org/shared/telemetry"
 )
 
 // verifyTimeout は、起動時の、クラスタの ID の取得と DB との照合に待つ上限。
 const verifyTimeout = 10 * time.Second
 
+// instanceTimeout は、Instance の一覧で Kubernetes への問い合わせを待つ上限。
+const instanceTimeout = 5 * time.Second
+
+// registryTimeout は、レジストリへの1回の問い合わせに待つ上限。
+// Workload の作成の要求を待たせたままにしないよう、短くする(dev-docs/specs/02-workload.md)。
+const registryTimeout = 10 * time.Second
+
 // settings は、組み立ての間、部品に配る共通の入力。引数が増えすぎないよう、まとめて渡す。
 type settings struct {
 	cfg        config.Config
 	paasKey    model.PaaSKey
+	cipher     *secret.Cipher // 秘密の値の暗号化(鍵の形は、起動時に確かめる)
 	monitoring *telemetry.Telemetry
 	now        func() time.Time // 時計(テストで決められるよう外から受け取る)
 }
@@ -46,13 +56,17 @@ func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*applic
 	if err != nil {
 		return nil, err
 	}
+	cipher, err := secret.NewCipher(cfg.SecretEncryptionKey)
+	if err != nil {
+		return nil, fmt.Errorf("SECRET_ENCRYPTION_KEY: %w", err)
+	}
 	monitoring, err := telemetry.Setup(ctx, cfg.Telemetry, os.Stdout)
 	if err != nil {
 		return nil, fmt.Errorf("監視の初期化: %w", err)
 	}
 	slog.SetDefault(monitoring.Logger())
 
-	app, err := wireWithTelemetry(ctx, settings{cfg: cfg, paasKey: paasKey, monitoring: monitoring, now: now})
+	app, err := wireWithTelemetry(ctx, settings{cfg: cfg, paasKey: paasKey, cipher: cipher, monitoring: monitoring, now: now})
 	if err != nil {
 		monitoring.Close() // 組み立てに失敗したので、ここまでのログとトレースを送ってから止める
 		return nil, err
@@ -121,10 +135,18 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	}
 	tenantRepository := repository.NewTenantRepository(db)
 	tenantService := service.NewTenantService(tenantRepository, model.NewTenantID, input.now, cfg.DefaultQuota)
+	workloadRepository := repository.NewWorkloadRepository(db)
+	workloadService := service.NewWorkloadService(service.WorkloadDependencies{
+		Store: workloadRepository, Tenants: tenantRepository, Images: registry.NewClient(registryTimeout, registry.NewGuard(cfg.RegistryAllowedCIDRs)), Sealer: input.cipher,
+		NewID: model.NewWorkloadID, Now: input.now, Limits: cfg.Limits,
+	})
+	instanceService := service.NewInstanceService(workloadRepository, cluster.NewInstanceCluster(clusterClient), instanceTimeout)
 	router := controller.NewRouter(
 		controller.NewHealthController(databaseHealth, clusterClient),
 		service.NewAuthService(input.paasKey),
 		controller.NewTenantController(tenantService),
+		controller.NewWorkloadController(workloadService),
+		controller.NewInstanceController(instanceService),
 	)
 	return &application{telemetry: monitoring, server: newServer(cfg.Addr, router)}, nil
 }

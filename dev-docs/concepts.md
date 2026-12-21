@@ -148,7 +148,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 
 - 作成や更新の API は、DB に書いた時点で 202 を返す。クラスタへの反映は reconciler が後で行う。
 - PaaS は `GET /workloads/{id}` で `spec_version`、`observed_spec_version`、`status`、`reasons` を見て、反映の完了や失敗を知る。
-- 2つの版が同じで `status` が `running` なら成功。通知(webhook)は後で足す。
+- 2つの版が同じで `status` が `running` なら成功。台数、版、再起動を変えた直後は、watcher がその変更を見るまで `progressing` を返すので、変える前の `running` と取り違えることは無い。通知(webhook)は後で足す。
 - 失敗は次の3つで判断する。
   - 時間切れ: `deploy_timeout_seconds` の間に、新しい版が `count` 台とも準備できなければ失敗(Kubernetes の `progressDeadlineSeconds`)。
   - 落ち着くまで待つ: readiness が通ってから 10 秒通り続けて、はじめて準備できたとみなす(`minReadySeconds`)。起動直後だけ動いてすぐ落ちるアプリを、成功と誤判定しないため。

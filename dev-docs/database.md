@@ -8,7 +8,7 @@
 - ID は UUID v7。runner が発行する(`id` 列の DB の既定値には頼らない)。
 - 時刻は `timestamptz`。
 - 1つの列を書くサービスは1つだけにする(concepts.md の「状態の合わせ方」)。各テーブルの表の「書く」に、その列を書くサービスを書く。
-  - 行を作る(INSERT)ときに全部の列に値を入れるのは、作るサービスだけの例外とする。ただし、他のサービスの列は NULL のままにする。
+  - 行を作る(INSERT)ときに全部の列に値を入れるのは、作るサービスだけの例外とする。ただし、他のサービスの列は NULL のままにする(`workloads.reasons` だけは、DB の既定値の空の配列になる)。
 - 外部キーは `ON DELETE CASCADE` か、何も付けない(`NO ACTION`)。`RESTRICT` は使わない。Tenant を消すと中身が CASCADE で一緒に消えるが、`RESTRICT` だと消す順番によっては、同じ削除の中で断られてしまうため。
 
 ## 状態と削除の列の分け方
@@ -22,14 +22,15 @@
 
 API で返す `status` は、次の順で決める。
 
-1. `delete_requested_at` が NULL でなければ `deleting`
-2. `status` が NULL でなければ `status`
-3. どちらも NULL なら、まだ一度も見ていないので、最初の状態にする
+1. `delete_requested_at` が NULL でなければ `deleting`(Tenant の中のものは、Tenant が削除中のときも `deleting`)
+2. Workload で、`status` があるのに `generation` と `observed_generation` が違えば `progressing`(変えた後を、watcher がまだ見ていない)
+3. `status` が NULL でなければ `status`
+4. どれでもなければ、まだ一度も見ていないので、最初の状態にする
 
 | リソース | 最初の状態 |
 |---|---|
 | Tenant、Volume、Route | `creating` |
-| Workload(`long_running`) | `count` が 0 なら `stopped`、それ以外は `progressing` |
+| Workload(`long_running`) | `count` 0 で作ったまま(`generation` が 1)なら `stopped`、それ以外は `progressing`。作った後で 0 に変えたときは、Instance が動いているかもしれないので `stopped` にしない |
 | Workload(`job`) | `running` |
 
 消え終わったことを確かめて行を消すのは watcher。
@@ -78,9 +79,11 @@ DB とクラスタの取り違えを防ぐための、1行だけのテーブル�
 | `count` | `integer` | runner | `job` は NULL |
 | `spec_version` | `integer` | runner | 今動かすべき版 |
 | `restart_generation` | `integer` | runner | `job` は NULL |
+| `generation` | `bigint` | runner | あるべき状態(台数、版、再起動)を変えるたびに 1 増やす。1 から始まる |
 | `delete_requested_at` | `timestamptz` | runner | |
 | `status` | `text` | watcher、migrate | 「状態と削除の列の分け方」を参照。migrate は作り方の移行に失敗したときだけ書く(そのとき watcher は動いていない) |
 | `reasons` | `jsonb` | watcher、migrate | `[{code, message}]`。大事な順に並べる。理由が無ければ空の配列 |
+| `observed_generation` | `bigint` | watcher | `status` を判断したときに見た `generation`。`status` と一緒に書く |
 | `observed_spec_version` | `integer` | watcher | 全台への反映が終わった版 |
 | `ready_count` | `integer` | watcher | |
 | `unready_since` | `timestamptz` | watcher | デプロイの後に `ready_count < count` になった時刻。1 分続いたら `degraded` にするため |
@@ -234,7 +237,7 @@ runner は確認と書き込みを1つのトランザクションで行い、確
 | Volume の作成、容量の変更 | Tenant | 同時に作って容量の合計の上限を超える |
 | 専有の Volume をマウントする Spec(作成、デプロイ、巻き戻し) | Volume | 2つの Workload が同時にマウントする |
 | Volume の削除 | Volume | 削除と同時にマウントされる |
-| Workload の台数の変更、デプロイ、再起動、巻き戻し、削除 | Workload | 同じ Workload の変更が混ざる |
+| Workload の台数の変更、デプロイ、再起動、巻き戻し、削除 | Workload | 同じ Workload の変更が混ざる。先に Tenant も `FOR SHARE` でロックし、Tenant の削除の受け付けと重ならないようにする |
 | Route の作成、付け替え | 向け先の Workload(`FOR SHARE`) | 向け先の削除やポートの廃止と同時に作られる |
 | Workload の削除、ポートを無くすデプロイ | Workload(`FOR UPDATE`) | 上と同じ |
 

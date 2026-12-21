@@ -1,0 +1,172 @@
+package controller
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/launchs-org/runner/model"
+	sharedmodel "github.com/launchs-org/shared/model"
+)
+
+// WorkloadService は、controller が必要とする Workload と Spec の手順(service.WorkloadService が満たす)。
+type WorkloadService interface {
+	Create(ctx context.Context, tenantID sharedmodel.TenantID, input model.WorkloadInput) (model.Workload, error)
+	Get(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
+	List(ctx context.Context, tenantID sharedmodel.TenantID, limit int, cursor string) (model.WorkloadPage, error)
+	Scale(ctx context.Context, id sharedmodel.WorkloadID, count *int) (model.Workload, error)
+	Delete(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
+	GetSpec(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Spec, error)
+	ListSpecs(ctx context.Context, id sharedmodel.WorkloadID, limit int, cursor string) (model.SpecPage, error)
+}
+
+// WorkloadController は Workload と Spec の API を担当する。
+type WorkloadController struct {
+	workloads WorkloadService
+}
+
+// NewWorkloadController は WorkloadController を作る。
+func NewWorkloadController(workloads WorkloadService) *WorkloadController {
+	return &WorkloadController{workloads: workloads}
+}
+
+// create は POST /api/v1/tenants/{tenant_id}/workloads。受け付けたら 202 を返す(反映は reconciler が後で行う)。
+func (ctrl *WorkloadController) create(writer http.ResponseWriter, request *http.Request) {
+	tenantID, ok := tenantIDFrom(writer, request)
+	if !ok {
+		return
+	}
+	var body createWorkloadRequest
+	if failure := decodeJSON(writer, request, &body); failure != nil {
+		failure.write(writer)
+		return
+	}
+	input := model.WorkloadInput{Name: body.Name, Type: body.Type, Count: body.Count, Spec: body.Spec.input()}
+	workload, err := ctrl.workloads.Create(request.Context(), tenantID, input)
+	if err != nil {
+		writeWorkloadError(request.Context(), writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+}
+
+// get は GET /api/v1/workloads/{workload_id}。
+func (ctrl *WorkloadController) get(writer http.ResponseWriter, request *http.Request) {
+	id, ok := workloadIDFrom(writer, request)
+	if !ok {
+		return
+	}
+	workload, err := ctrl.workloads.Get(request.Context(), id)
+	if err != nil {
+		writeWorkloadError(request.Context(), writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, newWorkloadResponse(workload))
+}
+
+// list は GET /api/v1/tenants/{tenant_id}/workloads。limit と cursor で区切る。
+func (ctrl *WorkloadController) list(writer http.ResponseWriter, request *http.Request) {
+	tenantID, ok := tenantIDFrom(writer, request)
+	if !ok {
+		return
+	}
+	limit, ok := listLimit(writer, request, defaultListLimit, maxListLimit)
+	if !ok {
+		return
+	}
+	page, err := ctrl.workloads.List(request.Context(), tenantID, limit, request.URL.Query().Get("cursor"))
+	if err != nil {
+		writeWorkloadError(request.Context(), writer, err)
+		return
+	}
+	items := make([]workloadResponse, 0, len(page.Items))
+	for _, workload := range page.Items {
+		items = append(items, newWorkloadResponse(workload))
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
+}
+
+// scale は PATCH /api/v1/workloads/{workload_id}。台数だけを変える。
+func (ctrl *WorkloadController) scale(writer http.ResponseWriter, request *http.Request) {
+	id, ok := workloadIDFrom(writer, request)
+	if !ok {
+		return
+	}
+	var body scaleWorkloadRequest
+	if failure := decodeJSON(writer, request, &body); failure != nil {
+		failure.write(writer)
+		return
+	}
+	workload, err := ctrl.workloads.Scale(request.Context(), id, body.Count)
+	if err != nil {
+		writeWorkloadError(request.Context(), writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+}
+
+// remove は DELETE /api/v1/workloads/{workload_id}。削除中の Workload にも 202 を返す。
+func (ctrl *WorkloadController) remove(writer http.ResponseWriter, request *http.Request) {
+	id, ok := workloadIDFrom(writer, request)
+	if !ok {
+		return
+	}
+	workload, err := ctrl.workloads.Delete(request.Context(), id)
+	if err != nil {
+		writeWorkloadError(request.Context(), writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+}
+
+// nextCursor は、次の cursor を応答の形にする。最後のページなら null。
+func nextCursor(cursor string) *string {
+	if cursor == "" {
+		return nil
+	}
+	return &cursor
+}
+
+// workloadIDFrom は、パスの workload_id を読む。UUID でなければ、あり得ない ID なので 404 を返す。
+func workloadIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmodel.WorkloadID, bool) {
+	id, err := model.ParseWorkloadID(request.PathValue("workload_id"))
+	if err != nil {
+		writeWorkloadError(request.Context(), writer, err)
+		return "", false
+	}
+	return id, true
+}
+
+// writeWorkloadError は、Workload に関わるエラーを HTTP の番号とエラーの形にする。
+// 先に Workload 固有のものを見て、それ以外(入力の不正、cursor、Tenant、内部エラー)は writeTenantError に任せる。
+// エラーの code への対応は、controller だけが持つ(dev-docs/conventions.md)。
+func writeWorkloadError(ctx context.Context, writer http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, model.ErrWorkloadNotFound):
+		writeError(writer, http.StatusNotFound, codeNotFound, "Workload が見つかりません")
+	case errors.Is(err, model.ErrSpecNotFound):
+		writeError(writer, http.StatusNotFound, codeNotFound, "Spec の版が見つかりません")
+	case errors.Is(err, model.ErrWorkloadDeleting):
+		writeError(writer, http.StatusConflict, codeDeleting, "Workload は削除中なので変えられません")
+	case errors.Is(err, model.ErrNameTaken):
+		writeError(writer, http.StatusConflict, codeNameTaken, "同じ name の Workload が Tenant の中にあります(削除中のものも含みます)")
+	case errors.Is(err, model.ErrQuotaExceeded):
+		writeError(writer, http.StatusConflict, codeQuotaExceeded, "Tenant の Workload の数が上限に達しています")
+	case errors.Is(err, model.ErrSpecTooLarge):
+		writeError(writer, http.StatusBadRequest, codeSpecTooLarge, "env と files の合計が 1MiB を超えています",
+			fieldDetail{Field: "spec", Message: "env の value と files の content の合計を 1MiB 以下にしてください"})
+	case errors.Is(err, model.ErrImageNotFound):
+		writeError(writer, http.StatusBadRequest, codeImageNotFound, "イメージがレジストリに見つかりません",
+			fieldDetail{Field: "spec.image", Message: "イメージの名前とタグを確かめてください"})
+	case errors.Is(err, model.ErrRegistryUnavailable):
+		// 原因(レジストリの応答など)はログにだけ出す
+		slog.WarnContext(ctx, "レジストリに問い合わせられませんでした", "error", err)
+		writeError(writer, http.StatusBadGateway, codeRegistryUnavailable, "レジストリに問い合わせられません。しばらくしてからやり直してください")
+	case errors.Is(err, model.ErrClusterUnavailable):
+		slog.ErrorContext(ctx, "Kubernetes に問い合わせられませんでした", "error", err)
+		writeError(writer, http.StatusServiceUnavailable, codeClusterUnavailable, "Kubernetes に接続できません")
+	default:
+		writeTenantError(ctx, writer, err)
+	}
+}

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -12,10 +13,13 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// 一覧の件数の範囲(runner/docs/openapi.yaml の Limit)。
+// 一覧の件数の範囲(runner/docs/openapi.yaml の Limit と SpecLimit)。
+// Spec の一覧は1件が大きい(env と files を含む)ので、小さくする。
 const (
-	defaultListLimit = 100
-	maxListLimit     = 500
+	defaultListLimit     = 100
+	maxListLimit         = 500
+	defaultSpecListLimit = 10
+	maxSpecListLimit     = 20
 )
 
 // TenantService は、controller が必要とする Tenant の手順(service.TenantService が満たす)。
@@ -137,7 +141,7 @@ func (ctrl *TenantController) get(writer http.ResponseWriter, request *http.Requ
 
 // list は GET /api/v1/tenants。limit と cursor で区切る。
 func (ctrl *TenantController) list(writer http.ResponseWriter, request *http.Request) {
-	limit, ok := listLimit(writer, request)
+	limit, ok := listLimit(writer, request, defaultListLimit, maxListLimit)
 	if !ok {
 		return
 	}
@@ -201,16 +205,16 @@ func tenantIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmode
 	return id, true
 }
 
-// listLimit は、クエリの limit を読む。省けば既定、範囲の外なら 400 を返す。
-func listLimit(writer http.ResponseWriter, request *http.Request) (int, bool) {
+// listLimit は、クエリの limit を読む。省けば fallback、1 未満か maximum を超えれば 400 を返す。
+func listLimit(writer http.ResponseWriter, request *http.Request, fallback, maximum int) (int, bool) {
 	raw := request.URL.Query().Get("limit")
 	if raw == "" {
-		return defaultListLimit, true
+		return fallback, true
 	}
 	limit, err := strconv.Atoi(raw)
-	if err != nil || limit < 1 || limit > maxListLimit {
-		writeError(writer, http.StatusBadRequest, codeInvalidRequest, "limit は 1 以上 500 以下の整数にしてください",
-			fieldDetail{Field: "limit", Message: "1 以上 500 以下の整数にしてください"})
+	if err != nil || limit < 1 || limit > maximum {
+		message := fmt.Sprintf("1 以上 %d 以下の整数にしてください", maximum)
+		writeError(writer, http.StatusBadRequest, codeInvalidRequest, "limit は "+message, fieldDetail{Field: "limit", Message: message})
 		return 0, false
 	}
 	return limit, true
@@ -222,11 +226,7 @@ func writeTenantError(ctx context.Context, writer http.ResponseWriter, err error
 	var inputErr *model.InputError
 	switch {
 	case errors.As(err, &inputErr):
-		details := make([]fieldDetail, 0, len(inputErr.Problems))
-		for _, problem := range inputErr.Problems {
-			details = append(details, fieldDetail{Field: problem.Field, Message: problem.Message})
-		}
-		writeError(writer, http.StatusBadRequest, codeInvalidRequest, "入力が正しくありません", details...)
+		writeError(writer, http.StatusBadRequest, codeInvalidRequest, "入力が正しくありません", limitDetails(inputErr.Problems)...)
 	case errors.Is(err, model.ErrInvalidCursor):
 		writeError(writer, http.StatusBadRequest, codeInvalidRequest, "cursor が正しくありません",
 			fieldDetail{Field: "cursor", Message: "前の応答の next_cursor をそのまま渡してください"})
@@ -236,7 +236,7 @@ func writeTenantError(ctx context.Context, writer http.ResponseWriter, err error
 		writeError(writer, http.StatusConflict, codeDeleting, "Tenant は削除中なので変えられません")
 	default:
 		// 原因はログにだけ出す(DB の中の様子を応答に出さない)
-		slog.ErrorContext(ctx, "Tenant の処理に失敗しました", "error", err)
+		slog.ErrorContext(ctx, "API の処理に失敗しました", "error", err)
 		writeError(writer, http.StatusInternalServerError, codeInternal, "サーバーの内部でエラーが起きました")
 	}
 }

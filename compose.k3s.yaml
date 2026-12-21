@@ -64,6 +64,8 @@ services:
       <<: *k3s-environment
       # E2E テストと同じ鍵にする(検証用の環境だけで使う値)
       PAAS_API_KEY: e2e-paas-api-key-00000000000000000000
+      # 検証用の環境だけで使う鍵(base64 で 32 バイト。中身は文字の 0 を 32 個並べただけの値で、本番では使わない)
+      SECRET_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
     ports: !override
       - "127.0.0.1:18080:8080"
 

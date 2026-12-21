@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 
+	runnermodel "github.com/launchs-org/runner/model"
 	"github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/telemetry"
 )
@@ -20,6 +23,13 @@ type Config struct {
 	KubeContext  string           // 使用する kubeconfig のコンテキスト(空なら current-context)
 	PaaSAPIKey   string           // PaaS の鍵。実行基盤の API のすべての操作ができる
 	DefaultQuota model.Quota      // Tenant の上限を省かれたときの既定値
+
+	SecretEncryptionKey string             // 秘密の値を暗号化する鍵(base64 で 32 バイト)。runner と reconciler で同じ値にする
+	Limits              runnermodel.Limits // PaaS が指定できる値の上限(MAX_*)
+
+	// RegistryAllowedCIDRs は、レジストリへの接続を、公開のアドレスでなくても許す範囲(REGISTRY_ALLOWED_CIDRS)。
+	// 既定は空で、内部のアドレスには接続しない。
+	RegistryAllowedCIDRs []netip.Prefix
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無ければエラーを返す。
@@ -33,6 +43,8 @@ func Load() (Config, error) {
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		KubeContext: os.Getenv("KUBE_CONTEXT"),
 		PaaSAPIKey:  os.Getenv("PAAS_API_KEY"),
+		// 暗号化の鍵も秘密なので既定値を持たせない。形(base64 で 32 バイト)は shared/secret が確かめる
+		SecretEncryptionKey: os.Getenv("SECRET_ENCRYPTION_KEY"),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL が設定されていません")
@@ -40,12 +52,42 @@ func Load() (Config, error) {
 	if cfg.PaaSAPIKey == "" {
 		return Config{}, errors.New("PAAS_API_KEY が設定されていません")
 	}
+	if cfg.SecretEncryptionKey == "" {
+		return Config{}, errors.New("SECRET_ENCRYPTION_KEY が設定されていません")
+	}
+	limits, err := loadLimits()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Limits = limits
 	quota, err := loadDefaultQuota()
 	if err != nil {
 		return Config{}, err
 	}
 	cfg.DefaultQuota = quota
+	allowed, err := ParseCIDRs("REGISTRY_ALLOWED_CIDRS", os.Getenv("REGISTRY_ALLOWED_CIDRS"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.RegistryAllowedCIDRs = allowed
 	return cfg, nil
+}
+
+// ParseCIDRs は、カンマ区切りの CIDR の一覧を読む。空なら何も無い。
+// 読めない項目(空の項目も含む)があれば、設定の間違いに気づけるよう、起動を止めるエラーにする。
+func ParseCIDRs(key, raw string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var prefixes []netip.Prefix
+	for _, item := range strings.Split(raw, ",") {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(item))
+		if err != nil {
+			return nil, fmt.Errorf("%s は、カンマ区切りの CIDR にしてください(例: 10.0.0.0/8): %q", key, item)
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	return prefixes, nil
 }
 
 // loadDefaultQuota は、Tenant の上限の既定値を環境変数から読む。
@@ -75,6 +117,35 @@ func loadDefaultQuota() (model.Quota, error) {
 		*item.target = value
 	}
 	return quota, nil
+}
+
+// loadLimits は、PaaS が指定できる値の上限を環境変数から読む(dev-docs/concepts.md の「指定できる値の上限」)。
+// 小さなクラスタでも安全な値を既定にし、足りなければ環境変数で上げる。0 以下は、何も指定できなくなるので断る。
+func loadLimits() (runnermodel.Limits, error) {
+	var limits runnermodel.Limits
+	items := []struct {
+		key      string
+		fallback int
+		target   *int
+	}{
+		{"MAX_COUNT", 100, &limits.MaxCount},
+		{"MAX_CPU_MILLIS", 4000, &limits.MaxCPUMillis},
+		{"MAX_MEMORY_MIB", 8192, &limits.MaxMemoryMiB},
+		{"MAX_EPHEMERAL_STORAGE_MIB", 10240, &limits.MaxEphemeralStorageMiB},
+		{"MAX_DEPLOY_TIMEOUT_SECONDS", 3600, &limits.MaxDeployTimeoutSeconds},
+	}
+	for _, item := range items {
+		value := item.fallback
+		if raw := os.Getenv(item.key); raw != "" {
+			parsed, err := strconv.Atoi(raw)
+			if err != nil || parsed < 1 || parsed > math.MaxInt32 {
+				return runnermodel.Limits{}, fmt.Errorf("%s は 1 以上 2147483647 以下の整数にしてください: %q", item.key, raw)
+			}
+			value = parsed
+		}
+		*item.target = value
+	}
+	return limits, nil
 }
 
 // getEnv は環境変数の値を返す。未設定または空の場合は fallback を返す。

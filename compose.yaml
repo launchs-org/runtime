@@ -65,6 +65,16 @@ services:
       ADDR: 0.0.0.0:8080
       # PaaS の鍵。ローカル開発用の既定値なので、他の環境では必ず .env などで変える
       PAAS_API_KEY: ${PAAS_API_KEY:-local-development-paas-api-key-0000}
+      # 秘密の値(Spec の secret: true)を暗号化する鍵。base64 で 32 バイト(例: openssl rand -base64 32)。
+      # 秘密の値なので既定値を持たせない。.env に書かないと runner は起動しない(reconciler も同じ値を使う)
+      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
+      # PaaS が指定できる値の上限(dev-docs/concepts.md)。空なら既定値
+      REGISTRY_ALLOWED_CIDRS: ${REGISTRY_ALLOWED_CIDRS:-}
+      MAX_COUNT: ${MAX_COUNT:-}
+      MAX_CPU_MILLIS: ${MAX_CPU_MILLIS:-}
+      MAX_MEMORY_MIB: ${MAX_MEMORY_MIB:-}
+      MAX_EPHEMERAL_STORAGE_MIB: ${MAX_EPHEMERAL_STORAGE_MIB:-}
+      MAX_DEPLOY_TIMEOUT_SECONDS: ${MAX_DEPLOY_TIMEOUT_SECONDS:-}
     ports:
       # ホストからのみアクセスできるようにする
       - "127.0.0.1:${RUNNER_PORT:-8080}:8080"

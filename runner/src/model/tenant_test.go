@@ -1,7 +1,9 @@
 package model
 
 import (
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -239,5 +241,28 @@ func TestTenantCursor_Decode(test *testing.T) {
 		if _, err := DecodeTenantCursor(broken); !errors.Is(err, ErrInvalidCursor) {
 			test.Errorf("%q は ErrInvalidCursor のはずが %v でした", broken, err)
 		}
+	}
+}
+
+// TestTenantCursor_Range は、時刻が範囲の外(負、西暦 10000 年以降)の cursor を断ることを確かめる。
+// 範囲の外の時刻を DB に渡すと問い合わせが失敗して 500 になるので、400 にする。
+func TestTenantCursor_Range(test *testing.T) {
+	id := "0190a1b2-0000-7000-8000-000000000003"
+	for micros, valid := range map[int64]bool{0: true, -1: false, 253402300799999999: true, 253402300800000000: false} {
+		raw := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf("%d,%s", micros, id)))
+		if _, err := DecodeTenantCursor(raw); (err == nil) != valid {
+			test.Errorf("時刻 %d が通るかが %v のはずが %v でした", micros, valid, err)
+		}
+	}
+}
+
+// TestTenant_CheckAcceptsWorkloads は、削除中の Tenant だけが Workload の作成を受け付けないことを確かめる。
+func TestTenant_CheckAcceptsWorkloads(test *testing.T) {
+	deleted := testNow()
+	if err := RestoreTenant(TenantRecord{}).CheckAcceptsWorkloads(); err != nil {
+		test.Errorf("通常の Tenant は受け付けるはずが %v でした", err)
+	}
+	if err := RestoreTenant(TenantRecord{DeleteRequestedAt: &deleted}).CheckAcceptsWorkloads(); !errors.Is(err, ErrTenantDeleting) {
+		test.Errorf("削除中は ErrTenantDeleting のはずが %v でした", err)
 	}
 }

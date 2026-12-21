@@ -9,6 +9,10 @@ const (
 	ManagedByValue = "runner"
 	// LabelTenantID は、Tenant の ID(tenants.id)。
 	LabelTenantID = "launchs.org/tenant-id"
+	// LabelWorkloadID は、Workload の ID(workloads.id)。Workload のもの(Deployment、Pod、Service など)に付け、selector にも使う。
+	LabelWorkloadID = "launchs.org/workload-id"
+	// LabelSpecVersion は、Spec の版(specs.version)。Pod のひな形と、版ごとの ConfigMap と Secret に付ける。
+	LabelSpecVersion = "launchs.org/spec-version"
 	// AnnotationManifestHash は、Kubernetes に送った manifest のハッシュ。
 	// Kubernetes が書き足す既定値に影響されずに、作り方が変わったかを比べるために付ける。
 	AnnotationManifestHash = "launchs.org/manifest-hash"
