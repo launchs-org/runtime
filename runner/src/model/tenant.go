@@ -162,3 +162,16 @@ func (tenant *Tenant) RequestDelete(now time.Time) {
 	tenant.record.DeleteRequestedAt = &stamp
 	tenant.record.UpdatedAt = stamp
 }
+
+// AdmitWorkload は、この Tenant の中に Workload をもう1つ作ってよいかを決める。
+// existing は、今ある Workload の数(削除中も、消え終わるまで数える。Kubernetes ではまだ動いているため)。
+// 削除中の Tenant には作れず(ErrTenantDeleting)、上限に達していれば ErrQuotaExceeded。
+func (tenant Tenant) AdmitWorkload(existing int) error {
+	if tenant.Status() == TenantDeleting {
+		return ErrTenantDeleting
+	}
+	if existing >= tenant.record.Quota.Workloads {
+		return ErrQuotaExceeded
+	}
+	return nil
+}

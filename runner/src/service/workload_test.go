@@ -1,0 +1,452 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/launchs-org/runner/model"
+	sharedmodel "github.com/launchs-org/shared/model"
+	"github.com/launchs-org/shared/secret"
+)
+
+// fakeWorkloadStore は、メモリの中に Workload を持つ WorkloadStore の偽物。呼ばれた順番と受け取った値を記録する。
+type fakeWorkloadStore struct {
+	workloads []model.Workload
+	specs     []model.SpecRecord
+	calls     []string
+	lastLimit int
+	failWith  error // 設定すると、どの操作もこのエラーで失敗する
+}
+
+// Create は Workload と Spec を記録する。
+func (fake *fakeWorkloadStore) Create(_ context.Context, workload model.Workload, spec model.SpecRecord) error {
+	fake.calls = append(fake.calls, "create")
+	if fake.failWith != nil {
+		return fake.failWith
+	}
+	fake.workloads = append(fake.workloads, workload)
+	fake.specs = append(fake.specs, spec)
+	return nil
+}
+
+// Get は ID で探す。
+func (fake *fakeWorkloadStore) Get(_ context.Context, id sharedmodel.WorkloadID) (model.Workload, error) {
+	fake.calls = append(fake.calls, "get")
+	if fake.failWith != nil {
+		return model.Workload{}, fake.failWith
+	}
+	for _, workload := range fake.workloads {
+		if workload.ID() == id {
+			return workload, nil
+		}
+	}
+	return model.Workload{}, model.ErrWorkloadNotFound
+}
+
+// List は、受け取った件数を記録して、cursor の次から返す。
+func (fake *fakeWorkloadStore) List(_ context.Context, _ sharedmodel.TenantID, after *model.WorkloadCursor, limit int) ([]model.Workload, error) {
+	fake.calls = append(fake.calls, "list")
+	fake.lastLimit = limit
+	if fake.failWith != nil {
+		return nil, fake.failWith
+	}
+	start := 0
+	if after != nil {
+		for index, workload := range fake.workloads {
+			if workload.ID() == after.ID {
+				start = index + 1
+			}
+		}
+	}
+	return fake.workloads[start:min(start+limit, len(fake.workloads))], nil
+}
+
+// Update は、change を適用して保存する。change が失敗したら、何も保存しない。
+func (fake *fakeWorkloadStore) Update(_ context.Context, id sharedmodel.WorkloadID, change func(*model.Workload) error) (model.Workload, error) {
+	fake.calls = append(fake.calls, "update")
+	if fake.failWith != nil {
+		return model.Workload{}, fake.failWith
+	}
+	for index := range fake.workloads {
+		if fake.workloads[index].ID() == id {
+			updated := fake.workloads[index]
+			if err := change(&updated); err != nil {
+				return model.Workload{}, err
+			}
+			fake.workloads[index] = updated
+			return updated, nil
+		}
+	}
+	return model.Workload{}, model.ErrWorkloadNotFound
+}
+
+// GetSpec は、記録した Spec の中から探す。
+func (fake *fakeWorkloadStore) GetSpec(_ context.Context, id sharedmodel.WorkloadID, version int) (model.Spec, error) {
+	fake.calls = append(fake.calls, "get_spec")
+	if fake.failWith != nil {
+		return model.Spec{}, fake.failWith
+	}
+	for _, record := range fake.specs {
+		if record.WorkloadID == id && record.Version == version {
+			return model.RestoreSpec(record), nil
+		}
+	}
+	return model.Spec{}, model.ErrSpecNotFound
+}
+
+// ListSpecs は、版の新しい順に、cursor の次から返す。
+func (fake *fakeWorkloadStore) ListSpecs(_ context.Context, id sharedmodel.WorkloadID, after *model.SpecCursor, limit int) ([]model.Spec, error) {
+	fake.calls = append(fake.calls, "list_specs")
+	if fake.failWith != nil {
+		return nil, fake.failWith
+	}
+	var specs []model.Spec
+	for _, record := range fake.specs {
+		if record.WorkloadID == id && (after == nil || record.Version < after.Version) {
+			specs = append(specs, model.RestoreSpec(record))
+		}
+	}
+	return specs[:min(limit, len(specs))], nil
+}
+
+// fakeTenantReader は、決めた Tenant を返す TenantReader の偽物。
+type fakeTenantReader struct {
+	tenant model.Tenant
+	err    error
+	calls  int
+}
+
+// Get は、決めた Tenant かエラーを返す。
+func (fake *fakeTenantReader) Get(context.Context, sharedmodel.TenantID) (model.Tenant, error) {
+	fake.calls++
+	return fake.tenant, fake.err
+}
+
+// fakeImageResolver は、受け取ったイメージを記録し、決めた digest を返す ImageResolver の偽物。
+type fakeImageResolver struct {
+	digest string
+	err    error
+	images []string
+}
+
+// Resolve は、受け取ったイメージを記録する。
+func (fake *fakeImageResolver) Resolve(_ context.Context, image string) (string, error) {
+	fake.images = append(fake.images, image)
+	return fake.digest, fake.err
+}
+
+// fakeSealer は、値を「暗号文」に置き換える SecretSealer の偽物。暗号化した値を記録する。
+type fakeSealer struct {
+	sealed []string
+	err    error
+}
+
+// Seal は、値を記録して、暗号文の形を返す。
+func (fake *fakeSealer) Seal(value secret.Value) (secret.Sealed, error) {
+	if fake.err != nil {
+		return secret.Sealed{}, fake.err
+	}
+	fake.sealed = append(fake.sealed, value.Reveal())
+	return secret.Sealed{Ciphertext: "cipher-" + fmt.Sprint(len(fake.sealed)), KeyID: "key-1"}, nil
+}
+
+// workloadFixture は、WorkloadService とその偽物の組。
+type workloadFixture struct {
+	svc     *WorkloadService
+	store   *fakeWorkloadStore
+	tenants *fakeTenantReader
+	images  *fakeImageResolver
+	sealer  *fakeSealer
+	now     time.Time
+}
+
+// newWorkloadFixture は、偽物をつないだ WorkloadService を作る。Tenant は使える状態。
+func newWorkloadFixture(test *testing.T) *workloadFixture {
+	test.Helper()
+	fixture := &workloadFixture{
+		store:   &fakeWorkloadStore{},
+		tenants: &fakeTenantReader{tenant: model.RestoreTenant(model.TenantRecord{ID: testTenantID})},
+		images:  &fakeImageResolver{digest: "docker.io/library/nginx@sha256:aaa"},
+		sealer:  &fakeSealer{},
+		now:     time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC),
+	}
+	nextID := 0
+	fixture.svc = NewWorkloadService(WorkloadDependencies{
+		Store: fixture.store, Tenants: fixture.tenants, Images: fixture.images, Sealer: fixture.sealer,
+		NewID: func() (sharedmodel.WorkloadID, error) {
+			nextID++
+			return sharedmodel.WorkloadID(fmt.Sprintf("0190a1b2-0000-7000-8000-%012d", nextID)), nil
+		},
+		Now:    func() time.Time { return fixture.now },
+		Limits: model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600},
+	})
+	return fixture
+}
+
+// testTenantID は、テストで使う Tenant の ID。
+const testTenantID = sharedmodel.TenantID("0190a1b2-0000-7000-8000-00000000aaaa")
+
+// intPtr は、整数の指す先を作る。
+func intPtr(value int) *int { return &value }
+
+// validInput は、決まりを守っている作成の入力。
+func validInput() model.WorkloadInput {
+	return model.WorkloadInput{Name: "api", Type: "long_running", Count: intPtr(2), Spec: model.SpecInput{Image: "nginx:1.27"}}
+}
+
+// TestWorkloadService_Create は、digest に固定してから保存し、秘密の値だけが暗号化されることを確かめる。
+func TestWorkloadService_Create(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	input := validInput()
+	input.Spec.Env = []model.EnvInput{{Name: "PLAIN", Value: "visible"}, {Name: "TOKEN", Value: "s3cr3t", Secret: true}}
+	input.Spec.Files = []model.FileInput{{Path: "/etc/key", Content: "file-s3cr3t", Secret: true}}
+
+	workload, err := fixture.svc.Create(test.Context(), testTenantID, input)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(fixture.images.images) != 1 || fixture.images.images[0] != "nginx:1.27" {
+		test.Errorf("送られた image で問い合わせるはずが %v でした", fixture.images.images)
+	}
+	record := fixture.store.specs[0]
+	if record.Image != "nginx:1.27" || record.ImageDigest != "docker.io/library/nginx@sha256:aaa" || record.Version != 1 {
+		test.Errorf("送られた値と digest を両方保存するはずが %+v でした", record)
+	}
+	if strings.Join(fixture.sealer.sealed, ",") != "s3cr3t,file-s3cr3t" {
+		test.Errorf("暗号化されるのは秘密の値だけのはずが %v でした", fixture.sealer.sealed)
+	}
+	if record.Env[1].Value != nil || record.Files[0].Content != nil {
+		test.Error("秘密の値が平文で保存されています")
+	}
+	if workload.Status() != model.WorkloadProgressing || workload.SpecVersion() != 1 || fixture.store.workloads[0].ID() != workload.ID() {
+		test.Errorf("progressing の Workload が保存されるはずが %v でした", workload.Status())
+	}
+}
+
+// TestWorkloadService_CreateCountZero は、count 0 で作ると stopped から始まることを確かめる。
+func TestWorkloadService_CreateCountZero(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	input := validInput()
+	input.Count = intPtr(0)
+	workload, err := fixture.svc.Create(test.Context(), testTenantID, input)
+	if err != nil || workload.Status() != model.WorkloadStopped {
+		test.Errorf("stopped のはずが %v、%v でした", workload.Status(), err)
+	}
+}
+
+// TestWorkloadService_CreateRejects は、断る場合に、レジストリにも DB にも触れないことを確かめる。
+func TestWorkloadService_CreateRejects(test *testing.T) {
+	deleted := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name         string
+		prepare      func(fixture *workloadFixture, input *model.WorkloadInput)
+		wantTenant   int
+		wantRegistry int
+		check        func(err error) bool
+	}{
+		{"入力が不正なら、Tenant にもレジストリにも触れない", func(_ *workloadFixture, input *model.WorkloadInput) { input.Name = "BAD" }, 0, 0,
+			func(err error) bool { var target *model.InputError; return errors.As(err, &target) }},
+		{"Tenant が無ければ、レジストリに問い合わせずに 404", func(fixture *workloadFixture, _ *model.WorkloadInput) { fixture.tenants.err = model.ErrTenantNotFound }, 1, 0,
+			func(err error) bool { return errors.Is(err, model.ErrTenantNotFound) }},
+		{"Tenant が削除中なら、レジストリに問い合わせずに 409", func(fixture *workloadFixture, _ *model.WorkloadInput) {
+			fixture.tenants.tenant = model.RestoreTenant(model.TenantRecord{DeleteRequestedAt: &deleted})
+		}, 1, 0, func(err error) bool { return errors.Is(err, model.ErrTenantDeleting) }},
+		{"イメージが無ければ image_not_found", func(fixture *workloadFixture, _ *model.WorkloadInput) { fixture.images.err = model.ErrImageNotFound }, 1, 1,
+			func(err error) bool { return errors.Is(err, model.ErrImageNotFound) }},
+		{"レジストリに問い合わせられなければ registry_unavailable", func(fixture *workloadFixture, _ *model.WorkloadInput) {
+			fixture.images.err = model.ErrRegistryUnavailable
+		}, 1, 1,
+			func(err error) bool { return errors.Is(err, model.ErrRegistryUnavailable) }},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			fixture := newWorkloadFixture(test)
+			input := validInput()
+			testCase.prepare(fixture, &input)
+			_, err := fixture.svc.Create(test.Context(), testTenantID, input)
+			if err == nil || !testCase.check(err) {
+				test.Fatalf("期待したエラーのはずが %v でした", err)
+			}
+			if fixture.tenants.calls != testCase.wantTenant || len(fixture.images.images) != testCase.wantRegistry {
+				test.Errorf("Tenant への問い合わせ %d、レジストリへの問い合わせ %d のはずが %d、%d でした",
+					testCase.wantTenant, testCase.wantRegistry, fixture.tenants.calls, len(fixture.images.images))
+			}
+			if len(fixture.store.calls) != 0 {
+				test.Errorf("保存はしないはずが %v でした", fixture.store.calls)
+			}
+		})
+	}
+}
+
+// TestWorkloadService_CreateStoreErrors は、保存の失敗(同じ name、上限)がそのまま伝わることを確かめる。
+func TestWorkloadService_CreateStoreErrors(test *testing.T) {
+	for _, want := range []error{model.ErrNameTaken, model.ErrQuotaExceeded, model.ErrTenantDeleting} {
+		fixture := newWorkloadFixture(test)
+		fixture.store.failWith = want
+		if _, err := fixture.svc.Create(test.Context(), testTenantID, validInput()); !errors.Is(err, want) {
+			test.Errorf("%v のはずが %v でした", want, err)
+		}
+	}
+}
+
+// TestWorkloadService_CreateSealFailure は、暗号化の失敗でエラーの文に秘密の値が入らないことを確かめる。
+func TestWorkloadService_CreateSealFailure(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	fixture.sealer.err = errors.New("暗号化に失敗")
+	input := validInput()
+	input.Spec.Env = []model.EnvInput{{Name: "TOKEN", Value: "s3cr3t", Secret: true}}
+	_, err := fixture.svc.Create(test.Context(), testTenantID, input)
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") || len(fixture.store.calls) != 0 {
+		test.Errorf("失敗し、値が文に入らず、保存しないはずが %v、%v でした", err, fixture.store.calls)
+	}
+}
+
+// TestWorkloadService_Scale は、台数の変更と、削除中の拒否、範囲外の拒否を確かめる。
+func TestWorkloadService_Scale(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	created, err := fixture.svc.Create(test.Context(), testTenantID, validInput())
+	if err != nil {
+		test.Fatal(err)
+	}
+	scaled, err := fixture.svc.Scale(test.Context(), created.ID(), intPtr(5))
+	if err != nil || *scaled.Count() != 5 {
+		test.Fatalf("5 台になるはずが %v、%v でした", scaled.Count(), err)
+	}
+	if scaled.SpecVersion() != 1 {
+		test.Error("台数を変えても Spec は作らないはずです")
+	}
+	var inputErr *model.InputError
+	for _, bad := range []*int{nil, intPtr(-1), intPtr(101)} {
+		if _, err := fixture.svc.Scale(test.Context(), created.ID(), bad); !errors.As(err, &inputErr) {
+			test.Errorf("範囲外は InputError のはずが %v でした", err)
+		}
+	}
+	if _, err := fixture.svc.Scale(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff", intPtr(1)); !errors.Is(err, model.ErrWorkloadNotFound) {
+		test.Errorf("無ければ ErrWorkloadNotFound のはずが %v でした", err)
+	}
+	if _, err := fixture.svc.Delete(test.Context(), created.ID()); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.svc.Scale(test.Context(), created.ID(), intPtr(1)); !errors.Is(err, model.ErrWorkloadDeleting) {
+		test.Errorf("削除中は ErrWorkloadDeleting のはずが %v でした", err)
+	}
+}
+
+// TestWorkloadService_Delete は、削除の受け付けが、2回目でも最初の時刻のままであることを確かめる。
+func TestWorkloadService_Delete(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	created, err := fixture.svc.Create(test.Context(), testTenantID, validInput())
+	if err != nil {
+		test.Fatal(err)
+	}
+	first, err := fixture.svc.Delete(test.Context(), created.ID())
+	if err != nil || first.Status() != model.WorkloadDeleting {
+		test.Fatalf("deleting のはずが %v、%v でした", first.Status(), err)
+	}
+	fixture.now = fixture.now.Add(time.Hour)
+	second, err := fixture.svc.Delete(test.Context(), created.ID())
+	if err != nil || !second.Record().DeleteRequestedAt.Equal(*first.Record().DeleteRequestedAt) {
+		test.Errorf("2回目も同じ時刻のはずが %v、%v でした", second.Record().DeleteRequestedAt, err)
+	}
+	if _, err := fixture.svc.Delete(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff"); !errors.Is(err, model.ErrWorkloadNotFound) {
+		test.Errorf("無ければ ErrWorkloadNotFound のはずが %v でした", err)
+	}
+}
+
+// TestWorkloadService_List は、1件多く読んで続きを知ることと、cursor の扱いを確かめる。
+func TestWorkloadService_List(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	for index := range 3 {
+		input := validInput()
+		input.Name = fmt.Sprintf("api-%d", index)
+		if _, err := fixture.svc.Create(test.Context(), testTenantID, input); err != nil {
+			test.Fatal(err)
+		}
+	}
+	page, err := fixture.svc.List(test.Context(), testTenantID, 2, "")
+	if err != nil || len(page.Items) != 2 || page.NextCursor == "" || fixture.store.lastLimit != 3 {
+		test.Fatalf("2件と続きの cursor、store には limit + 1 のはずが %d、%q、%d、%v でした", len(page.Items), page.NextCursor, fixture.store.lastLimit, err)
+	}
+	next, err := fixture.svc.List(test.Context(), testTenantID, 2, page.NextCursor)
+	if err != nil || len(next.Items) != 1 || next.NextCursor != "" {
+		test.Errorf("残り1件で続きが無いはずが %d、%q、%v でした", len(next.Items), next.NextCursor, err)
+	}
+	exact, err := fixture.svc.List(test.Context(), testTenantID, 3, "")
+	if err != nil || len(exact.Items) != 3 || exact.NextCursor != "" {
+		test.Errorf("件数がちょうど limit のとき、続きは無いはずが %d、%q、%v でした", len(exact.Items), exact.NextCursor, err)
+	}
+}
+
+// TestWorkloadService_ListRejects は、一覧の limit が 0 以下、壊れた cursor、無い Tenant を断ることを確かめる。
+func TestWorkloadService_ListRejects(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	if _, err := fixture.svc.List(test.Context(), testTenantID, 0, ""); err == nil {
+		test.Error("limit 0 は断るはずです")
+	}
+	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, "broken"); !errors.Is(err, model.ErrInvalidCursor) {
+		test.Errorf("壊れた cursor は ErrInvalidCursor のはずが %v でした", err)
+	}
+	fixture.store.failWith = model.ErrTenantNotFound
+	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, ""); !errors.Is(err, model.ErrTenantNotFound) {
+		test.Errorf("Tenant が無ければ ErrTenantNotFound のはずが %v でした", err)
+	}
+}
+
+// TestWorkloadService_Specs は、Spec の取得と一覧(版の新しい順)を確かめる。
+func TestWorkloadService_Specs(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	created, err := fixture.svc.Create(test.Context(), testTenantID, validInput())
+	if err != nil {
+		test.Fatal(err)
+	}
+	spec, err := fixture.svc.GetSpec(test.Context(), created.ID(), 1)
+	if err != nil || spec.ImageDigest() != "docker.io/library/nginx@sha256:aaa" {
+		test.Errorf("v1 が取れるはずが %v、%v でした", spec.ImageDigest(), err)
+	}
+	if _, err := fixture.svc.GetSpec(test.Context(), created.ID(), 2); !errors.Is(err, model.ErrSpecNotFound) {
+		test.Errorf("無い版は ErrSpecNotFound のはずが %v でした", err)
+	}
+	page, err := fixture.svc.ListSpecs(test.Context(), created.ID(), 10, "")
+	if err != nil || len(page.Items) != 1 || page.NextCursor != "" {
+		test.Errorf("v1 だけが返るはずが %d、%v でした", len(page.Items), err)
+	}
+	fixture.store.specs = append(fixture.store.specs, model.SpecRecord{WorkloadID: created.ID(), Version: 2}, model.SpecRecord{WorkloadID: created.ID(), Version: 3})
+	page, err = fixture.svc.ListSpecs(test.Context(), created.ID(), 2, "")
+	if err != nil || len(page.Items) != 2 || page.NextCursor == "" {
+		test.Fatalf("2件と続きのはずが %d、%q、%v でした", len(page.Items), page.NextCursor, err)
+	}
+	next, err := fixture.svc.ListSpecs(test.Context(), created.ID(), 2, page.NextCursor)
+	if err != nil || len(next.Items) != 1 || next.Items[0].Version() != 1 {
+		test.Errorf("残りは v1 のはずが %d、%v でした", len(next.Items), err)
+	}
+}
+
+// TestWorkloadService_ListSpecsRejects は、Spec の一覧の limit が 0 以下と、壊れた cursor を断ることを確かめる。
+func TestWorkloadService_ListSpecsRejects(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	if _, err := fixture.svc.ListSpecs(test.Context(), "id", 0, ""); err == nil {
+		test.Error("limit 0 は断るはずです")
+	}
+	if _, err := fixture.svc.ListSpecs(test.Context(), "id", 2, "broken"); !errors.Is(err, model.ErrInvalidCursor) {
+		test.Errorf("壊れた cursor は ErrInvalidCursor のはずが %v でした", err)
+	}
+}
+
+// TestWorkloadService_Get は、取得と、無い Workload のエラーを確かめる。
+func TestWorkloadService_Get(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	created, err := fixture.svc.Create(test.Context(), testTenantID, validInput())
+	if err != nil {
+		test.Fatal(err)
+	}
+	if got, err := fixture.svc.Get(test.Context(), created.ID()); err != nil || got.Name() != "api" {
+		test.Errorf("取得できるはずが %v、%v でした", got.Name(), err)
+	}
+	if _, err := fixture.svc.Get(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff"); !errors.Is(err, model.ErrWorkloadNotFound) {
+		test.Errorf("無ければ ErrWorkloadNotFound のはずが %v でした", err)
+	}
+}

@@ -1,0 +1,141 @@
+package controller
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/launchs-org/runner/model"
+)
+
+// envRequest は、要求の環境変数。
+type envRequest struct {
+	Name   string `json:"name"`
+	Value  string `json:"value"`
+	Secret bool   `json:"secret"`
+}
+
+// fileRequest は、要求のファイル。
+type fileRequest struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+	Secret  bool   `json:"secret"`
+}
+
+// portBody は、要求と応答で共通のポート。
+type portBody struct {
+	Name     string `json:"name"`
+	Port     int    `json:"port"`
+	Protocol string `json:"protocol"`
+}
+
+// resourcesRequest は、要求の資源。省いた項目は nil。
+type resourcesRequest struct {
+	CPUMillis           *int `json:"cpu_millis"`
+	MemoryMiB           *int `json:"memory_mib"`
+	EphemeralStorageMiB *int `json:"ephemeral_storage_mib"`
+}
+
+// specRequest は、要求の Spec。
+// まだ使えない項目(health_check など)は、中身を読まずに受け取り、model が 400 にする。
+// 知らない項目として断ると「そんな項目は無い」になり、まだ使えないことが伝わらないため。
+type specRequest struct {
+	Image                string            `json:"image"`
+	Command              []string          `json:"command"`
+	Args                 []string          `json:"args"`
+	Env                  []envRequest      `json:"env"`
+	Files                []fileRequest     `json:"files"`
+	Ports                []portBody        `json:"ports"`
+	Resources            *resourcesRequest `json:"resources"`
+	StopGraceSeconds     *int              `json:"stop_grace_seconds"`
+	DeployTimeoutSeconds *int              `json:"deploy_timeout_seconds"`
+	Retries              *int              `json:"retries"`
+	TimeoutSeconds       *int              `json:"timeout_seconds"`
+	ImagePullAuth        *json.RawMessage  `json:"image_pull_auth"`
+	HealthCheck          *json.RawMessage  `json:"health_check"`
+	Mounts               []json.RawMessage `json:"mounts"`
+	APIPermissions       []json.RawMessage `json:"api_permissions"`
+}
+
+// input は、要求の Spec を model の入力にする。
+func (body specRequest) input() model.SpecInput {
+	input := model.SpecInput{
+		Image: body.Image, Command: body.Command, Args: body.Args,
+		StopGraceSeconds: body.StopGraceSeconds, DeployTimeoutSeconds: body.DeployTimeoutSeconds,
+		Retries: body.Retries, TimeoutSeconds: body.TimeoutSeconds,
+		HealthCheckGiven: body.HealthCheck != nil, ImagePullAuthGiven: body.ImagePullAuth != nil,
+		MountsGiven: len(body.Mounts) > 0, APIPermissionsGiven: len(body.APIPermissions) > 0,
+	}
+	if body.Resources != nil {
+		input.Resources = model.ResourcesInput{
+			CPUMillis: body.Resources.CPUMillis, MemoryMiB: body.Resources.MemoryMiB, EphemeralStorageMiB: body.Resources.EphemeralStorageMiB,
+		}
+	}
+	for _, env := range body.Env {
+		input.Env = append(input.Env, model.EnvInput{Name: env.Name, Value: env.Value, Secret: env.Secret})
+	}
+	for _, file := range body.Files {
+		input.Files = append(input.Files, model.FileInput{Path: file.Path, Content: file.Content, Secret: file.Secret})
+	}
+	for _, port := range body.Ports {
+		input.Ports = append(input.Ports, model.PortInput{Name: port.Name, Port: port.Port, Protocol: port.Protocol})
+	}
+	return input
+}
+
+// createWorkloadRequest は POST /api/v1/tenants/{tenant_id}/workloads の本文。
+type createWorkloadRequest struct {
+	Name  string      `json:"name"`
+	Type  string      `json:"type"`
+	Count *int        `json:"count"`
+	Spec  specRequest `json:"spec"`
+}
+
+// scaleWorkloadRequest は PATCH /api/v1/workloads/{workload_id} の本文。
+type scaleWorkloadRequest struct {
+	Count *int `json:"count"`
+}
+
+// reasonResponse は、応答の理由。
+type reasonResponse struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// workloadResponse は Workload の応答(runner/docs/openapi.yaml の Workload)。
+type workloadResponse struct {
+	ID                  string           `json:"id"`
+	TenantID            string           `json:"tenant_id"`
+	Name                string           `json:"name"`
+	Type                string           `json:"type"`
+	Count               *int             `json:"count"`
+	SpecVersion         int              `json:"spec_version"`
+	ObservedSpecVersion *int             `json:"observed_spec_version"`
+	RestartGeneration   *int             `json:"restart_generation"`
+	Status              string           `json:"status"`
+	Reasons             []reasonResponse `json:"reasons"`
+	ReadyCount          int              `json:"ready_count"`
+	InternalAddress     *string          `json:"internal_address"`
+	ExitCode            *int             `json:"exit_code"`
+	FinishedAt          *string          `json:"finished_at"`
+	CreatedAt           string           `json:"created_at"`
+}
+
+// newWorkloadResponse は Workload を応答の形にする。
+func newWorkloadResponse(workload model.Workload) workloadResponse {
+	reasons := make([]reasonResponse, 0, len(workload.Reasons()))
+	for _, reason := range workload.Reasons() {
+		reasons = append(reasons, reasonResponse{Code: reason.Code, Message: reason.Message})
+	}
+	var finishedAt *string
+	if workload.FinishedAt() != nil {
+		text := workload.FinishedAt().UTC().Format(time.RFC3339Nano)
+		finishedAt = &text
+	}
+	return workloadResponse{
+		ID: workload.ID().String(), TenantID: workload.TenantID().String(), Name: workload.Name(), Type: string(workload.Type()),
+		Count: workload.Count(), SpecVersion: workload.SpecVersion(), ObservedSpecVersion: workload.ObservedSpecVersion(),
+		RestartGeneration: workload.RestartGeneration(), Status: string(workload.Status()), Reasons: reasons,
+		ReadyCount: workload.ReadyCount(), InternalAddress: workload.InternalAddress(),
+		ExitCode: workload.ExitCode(), FinishedAt: finishedAt, CreatedAt: workload.CreatedAt().UTC().Format(time.RFC3339Nano),
+	}
+}

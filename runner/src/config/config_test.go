@@ -12,16 +12,19 @@ func TestConfig_LoadRequiresSecrets(test *testing.T) {
 		name        string
 		databaseURL string
 		paasAPIKey  string
+		encryption  string
 		wantErr     string // エラーの文に入るはずの環境変数の名前。空なら成功
 	}{
-		{name: "両方あれば読み込める", databaseURL: "postgres://db", paasAPIKey: "key"},
-		{name: "DATABASE_URL が無ければ失敗する", databaseURL: "", paasAPIKey: "key", wantErr: "DATABASE_URL"},
-		{name: "PAAS_API_KEY が無ければ失敗する", databaseURL: "postgres://db", paasAPIKey: "", wantErr: "PAAS_API_KEY"},
+		{name: "3つあれば読み込める", databaseURL: "postgres://db", paasAPIKey: "key", encryption: "enc"},
+		{name: "DATABASE_URL が無ければ失敗する", databaseURL: "", paasAPIKey: "key", encryption: "enc", wantErr: "DATABASE_URL"},
+		{name: "PAAS_API_KEY が無ければ失敗する", databaseURL: "postgres://db", paasAPIKey: "", encryption: "enc", wantErr: "PAAS_API_KEY"},
+		{name: "SECRET_ENCRYPTION_KEY が無ければ失敗する", databaseURL: "postgres://db", paasAPIKey: "key", encryption: "", wantErr: "SECRET_ENCRYPTION_KEY"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Setenv("DATABASE_URL", testCase.databaseURL)
 			test.Setenv("PAAS_API_KEY", testCase.paasAPIKey)
+			test.Setenv("SECRET_ENCRYPTION_KEY", testCase.encryption)
 
 			cfg, err := Load()
 			if testCase.wantErr != "" {
@@ -33,7 +36,7 @@ func TestConfig_LoadRequiresSecrets(test *testing.T) {
 			if err != nil {
 				test.Fatalf("読み込めるはずが %v でした", err)
 			}
-			if cfg.DatabaseURL != testCase.databaseURL || cfg.PaaSAPIKey != testCase.paasAPIKey {
+			if cfg.DatabaseURL != testCase.databaseURL || cfg.PaaSAPIKey != testCase.paasAPIKey || cfg.SecretEncryptionKey != testCase.encryption {
 				test.Errorf("環境変数の値がそのまま入るはずが %+v でした", cfg)
 			}
 		})
@@ -44,6 +47,7 @@ func TestConfig_LoadRequiresSecrets(test *testing.T) {
 func TestConfig_DefaultQuota(test *testing.T) {
 	test.Setenv("DATABASE_URL", "postgres://db")
 	test.Setenv("PAAS_API_KEY", "key")
+	test.Setenv("SECRET_ENCRYPTION_KEY", "enc")
 	test.Run("環境変数が無ければ、小さめの既定値になる", func(test *testing.T) {
 		cfg, err := Load()
 		if err != nil {
@@ -69,5 +73,55 @@ func TestConfig_DefaultQuota(test *testing.T) {
 				test.Errorf("名前を出して失敗するはずが %v でした", err)
 			}
 		})
+	}
+}
+
+// setRequiredEnv は、上限の確認に要る必須の環境変数を設定する。
+func setRequiredEnv(test *testing.T) {
+	test.Helper()
+	test.Setenv("DATABASE_URL", "postgres://db")
+	test.Setenv("PAAS_API_KEY", "key")
+	test.Setenv("SECRET_ENCRYPTION_KEY", "enc")
+}
+
+// TestConfig_Limits は、指定できる値の上限の既定値と、環境変数での変更を確かめる。
+func TestConfig_Limits(test *testing.T) {
+	setRequiredEnv(test)
+	test.Run("環境変数が無ければ、dev-docs/concepts.md の既定値になる", func(test *testing.T) {
+		cfg, err := Load()
+		if err != nil {
+			test.Fatal(err)
+		}
+		limits := cfg.Limits
+		if limits.MaxCount != 100 || limits.MaxCPUMillis != 4000 || limits.MaxMemoryMiB != 8192 || limits.MaxEphemeralStorageMiB != 10240 || limits.MaxDeployTimeoutSeconds != 3600 {
+			test.Errorf("既定値が違います: %+v", limits)
+		}
+	})
+	test.Run("環境変数で変えられる", func(test *testing.T) {
+		test.Setenv("MAX_COUNT", "5")
+		test.Setenv("MAX_CPU_MILLIS", "8000")
+		test.Setenv("MAX_MEMORY_MIB", "1")
+		test.Setenv("MAX_EPHEMERAL_STORAGE_MIB", "2")
+		test.Setenv("MAX_DEPLOY_TIMEOUT_SECONDS", "3")
+		cfg, err := Load()
+		limits := cfg.Limits
+		if err != nil || limits.MaxCount != 5 || limits.MaxCPUMillis != 8000 || limits.MaxMemoryMiB != 1 || limits.MaxEphemeralStorageMiB != 2 || limits.MaxDeployTimeoutSeconds != 3 {
+			test.Errorf("変えた値のはずが %+v、%v でした", limits, err)
+		}
+	})
+}
+
+// TestConfig_LimitsInvalid は、上限の環境変数の不正な値(数でない、0 以下、int32 を超える)を、名前を出して断ることを確かめる。
+func TestConfig_LimitsInvalid(test *testing.T) {
+	setRequiredEnv(test)
+	for _, key := range []string{"MAX_COUNT", "MAX_CPU_MILLIS", "MAX_MEMORY_MIB", "MAX_EPHEMERAL_STORAGE_MIB", "MAX_DEPLOY_TIMEOUT_SECONDS"} {
+		for _, raw := range []string{"abc", "0", "-1", "2147483648"} {
+			test.Run(key+" の不正な値 "+raw+" は、名前を出して失敗する", func(test *testing.T) {
+				test.Setenv(key, raw)
+				if _, err := Load(); err == nil || !strings.Contains(err.Error(), key) {
+					test.Errorf("名前を出して失敗するはずが %v でした", err)
+				}
+			})
+		}
 	}
 }

@@ -1,0 +1,57 @@
+package model
+
+import sharedmodel "github.com/launchs-org/shared/model"
+
+// WorkloadInput は、API で受け取った Workload の作成の要求。
+type WorkloadInput struct {
+	Name  string
+	Type  string
+	Count *int
+	Spec  SpecInput
+}
+
+// WorkloadRequest は、確かめ終えた Workload の作成の要求。
+type WorkloadRequest struct {
+	name  Name
+	count Count
+	spec  Spec
+}
+
+// NewWorkloadRequest は、作成の要求を確かめて作る。
+// name、type、count、Spec のすべての誤りを集めて、項目の場所つきで InputError にする。
+// 台数は long_running だけの項目なので、省くと断る。job は段階 4 までは作れない。
+func NewWorkloadRequest(input WorkloadInput, limits Limits) (WorkloadRequest, error) {
+	list := &problemList{}
+	request := WorkloadRequest{spec: newSpec(list, "spec", input.Spec, limits)}
+
+	if message := nameProblem(input.Name); message != "" {
+		list.add("name", message)
+	}
+	request.name = Name(input.Name)
+
+	switch sharedmodel.WorkloadType(input.Type) {
+	case sharedmodel.WorkloadTypeLongRunning:
+		if message := countProblem(input.Count, limits); message != "" {
+			list.add("count", message)
+		} else {
+			request.count = Count(*input.Count)
+		}
+	case sharedmodel.WorkloadTypeJob:
+		list.add("type", "job はまだ使えません")
+	default:
+		list.add("type", "long_running か job にしてください")
+	}
+	if err := list.err(); err != nil {
+		return WorkloadRequest{}, err
+	}
+	return request, nil
+}
+
+// Name は Workload の name を返す。
+func (request WorkloadRequest) Name() Name { return request.name }
+
+// Count は台数を返す。
+func (request WorkloadRequest) Count() Count { return request.count }
+
+// Spec は Spec(まだ版と digest が決まっていない)を返す。
+func (request WorkloadRequest) Spec() Spec { return request.spec }
