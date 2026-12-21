@@ -56,3 +56,55 @@ func TestMigration_ClusterTableHasOneRow(test *testing.T) {
 		test.Error("同じ ID の行が入ってしまいました")
 	}
 }
+
+// workloads の制約(name の形、type の組み合わせ、一意)は、アプリを通さなくても DB が守る。
+func TestMigration_WorkloadConstraints(test *testing.T) {
+	db, err := sql.Open("pgx", testdb.Create(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `INSERT INTO tenants (id, name, namespace, quota_cpu_millis, quota_memory_mib, quota_ephemeral_storage_mib,
+		quota_volume_gib, quota_workloads, created_at, updated_at) VALUES ('00000000-0000-7000-8000-000000000001', 't', 't-1', 1, 1, 1, 1, 1, now(), now())`); err != nil {
+		test.Fatal(err)
+	}
+
+	cases := []struct {
+		name         string
+		workloadName string
+		workloadType string
+		count        any
+		generation   any
+		valid        bool
+	}{
+		{"long_running は count と restart_generation が要る", "api", "long_running", 1, 0, true},
+		{"long_running で count が NULL なら断る", "api", "long_running", nil, 0, false},
+		{"long_running で restart_generation が NULL なら断る", "api", "long_running", 1, nil, false},
+		{"job は count が NULL なら通る", "api", "job", nil, nil, true},
+		{"job に count があれば断る", "api", "job", 1, nil, false},
+		{"count が負なら断る", "api", "long_running", -1, 0, false},
+		{"知らない type は断る", "api", "cron", 1, 0, false},
+		{"大文字の name は断る", "Api", "long_running", 1, 0, false},
+		{"- で終わる name は断る", "api-", "long_running", 1, 0, false},
+		{"63 文字の name は通る", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijk", "long_running", 1, 0, true},
+		{"64 文字の name は断る", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl", "long_running", 1, 0, false},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			// specs への外部キーはコミットのときに確かめるので、文の実行では断られない。
+			// 試した行はロールバックで捨てて、ケースどうしが影響しないようにする
+			transaction, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				test.Fatal(err)
+			}
+			defer transaction.Rollback() //nolint:errcheck // 試した行を捨てるだけなので、失敗しても影響しない
+			_, err = transaction.ExecContext(ctx, `INSERT INTO workloads (id, tenant_id, name, type, count, spec_version, restart_generation, created_at, updated_at)
+				VALUES (gen_random_uuid(), '00000000-0000-7000-8000-000000000001', $1, $2, $3, 1, $4, now(), now())`,
+				testCase.workloadName, testCase.workloadType, testCase.count, testCase.generation)
+			if (err == nil) != testCase.valid {
+				test.Errorf("通るかが %v のはずが %v でした", testCase.valid, err)
+			}
+		})
+	}
+}
