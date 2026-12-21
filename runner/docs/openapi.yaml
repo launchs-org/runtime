@@ -19,6 +19,7 @@ info:
     - 数は単位を名前に入れた整数で表す(`cpu_millis`、`memory_mib`、`size_gib`、`*_seconds` など)。Kubernetes の書き方("250m"、"256Mi")は使わない。
     - 時刻は RFC 3339(UTC)。
     - 知らない項目を送ると 400。本文は JSON だけで、それ以外の Content-Type は 415。
+    - 本文は 2MiB まで。超えたら 400(`invalid_request`)。Spec の env と files が合わせて 1MiB までなので、それに余裕を持たせた値。
     - 削除中(`deleting`)のものへの変更は 409。削除中にもう一度削除すると 202(削除の指示を受け付け直す)、消え終わっていれば 404。
     - 一覧は `limit` と `cursor` で区切って返す。応答の `next_cursor` が null なら最後。
 
