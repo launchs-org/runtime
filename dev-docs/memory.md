@@ -91,6 +91,10 @@
 - 2026-12-21: 段階 0 の仕様書(dev-docs/specs/00-foundation.md)を後から書いた。作った機能でテストが無いもののうち、必須の環境変数のテストだけを足すと決めた。
 - 2026-12-21: 品質の仕組み(hooks)にもテストを書き、task check で動かす。guard_bash.py は、コマンドを shell の書き方どおりに読む形に直した(正規表現だけでは、引用符の中の kubectl を断り、bash -c の中を見逃したため)。
 
+- 2026-12-21: GitHub のブランチの保護とルールセットは、無料プランの非公開リポジトリでは使えなかった。main は手元の hooks と、マージする人が CI の結果を見ることで守る。
+- 2026-12-21: このリポジトリは SHA-256 の形式なので、CI では actions/checkout を使わず、同じ形式で git init して取り出す。
+- 2026-12-21: GitHub の main は古いコードを消した状態(ファイル無し)だったので、dev/quality に取り込み、中身は dev/quality のものを残した。
+
 ## まだ無いもの
 
 - 段階 1 以降のすべて(Tenant、Workload、Spec、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
