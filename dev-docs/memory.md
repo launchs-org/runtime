@@ -97,6 +97,7 @@
 - 2026-12-21: 実装規約の強化を決めた(dev-docs/specs/dev-conventions.md)。DI は手で組み立て(wire.go)、モックは手書きの fake、interface は使う側に置き、グローバルな状態と init を禁止。service は手順と他を見る判定、model は1つの中で決まる規則と処理(状態の判断も model のメソッド)。意味のある値は専用の型。
 - 2026-12-21: 書き方を決めた。すべての型と関数にコメント(なぜを書く)、型は役割の接尾辞、テストは Test<型>_<メソッド>、ファイル 300 行と関数 60 行などの上限、2つ以上のサービスで使うものは shared。Docker は digest 固定と build、test、実行用の3ステージ、hadolint、ヘルスチェック。
 - 2026-12-21: ハーネスを足すと決めた。サービスの一覧と足し忘れの検出、service:new、Stop と SessionStart の hook、列を書くサービスの確認、k8s の patch 禁止、openapi と文書の検査。PR #1 を先にマージし、dev/conventions で作る。
+- 2026-12-21: model の置き場所は、サービスごとに自分の関心を持つ(runner は検証、reconciler は manifest、watcher は状態の判断)。shared/model には値の型と全員が同じ意味で使うものだけ。DB の行の構造体もサービスごとに、自分の列だけを持つ。DB のテストは build タグ dbtest、healthcheck は DB 接続とクラスタの ID、コメントは生成コードと _test.go 以外の全部。
 
 ## まだ無いもの
 
