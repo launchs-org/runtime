@@ -254,4 +254,4 @@ hooks が壊れると、実クラスタへの kubectl や main への push を�
 | pre-merge-commit | main の上でのマージ(マージのコミットを作るもの) | ブランチの上でのマージ |
 | pre-push | `main`、`master`、`x:main` への push | ブランチへの push |
 
-- main の上での早送りのマージ(マージのコミットを作らないもの)は、git が hook を呼ばないので git の hooks では止まらない。Claude の操作は `guard_bash.py`、人の操作は pre-push が止める(GitHub のブランチの保護は、無料プランの非公開リポジトリでは使えない)。この前提もテストに書き、知らないうちに変わらないようにする。
+- main の上での早送りのマージ(マージのコミットを作らないもの)は、git が hook を呼ばないので git の hooks では止まらない。Claude の操作は `guard_bash.py`、人の操作は pre-push と GitHub のブランチの保護が止める。この前提もテストに書き、知らないうちに変わらないようにする。
