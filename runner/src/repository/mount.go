@@ -73,10 +73,16 @@ func lockedVolumes(tx *gorm.DB, tenantID sharedmodel.TenantID, mounts []sharedmo
 	return nil
 }
 
+// mountInUseSQL は、Workload(w)が mount(m)の Volume を使っているとみなす条件。
+//
+// 今の版への反映が終わっていれば(settled_generation が generation と同じ)、今の版の mounts だけを見る。
+// 終わっていない間は、これまでのすべての版の mounts を見る。反映が終わらないまま次の版に切り替えられると、
+// 途中の版の Instance がまだ書いていることがあり、どの版が動いているかは DB の列だけでは分からないため。
+// 使い終わった Volume まで使用中とみなすことがあるが、2つの Workload が同じディスクに書くよりよい。
+const mountInUseSQL = `m.workload_id = w.id AND (m.version = w.spec_version OR w.settled_generation IS DISTINCT FROM w.generation)`
+
 // otherUsersSQL は、Volume(v)を使っている、指定した以外の Workload があるか。終わった job は数えない。
-// 今の版だけでなく、反映し終わった版(observed_spec_version)も見る。Volume を使わない版に切り替えた直後は、
-// 古い版の Instance がまだ書いているため。
-const otherUsersSQL = `EXISTS (SELECT 1 FROM workloads w JOIN spec_mounts m ON m.workload_id = w.id AND m.version IN (w.spec_version, w.observed_spec_version)
+const otherUsersSQL = `EXISTS (SELECT 1 FROM workloads w JOIN spec_mounts m ON ` + mountInUseSQL + `
 	WHERE w.tenant_id = v.tenant_id AND m.volume_name = v.name AND w.id <> ? AND NOT (w.type = 'job' AND w.finished_at IS NOT NULL))`
 
 // checkMounts は、Workload が mounts を持ってよいかを確かめる。Volume の行をロックした後に呼ぶ。

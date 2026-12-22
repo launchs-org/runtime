@@ -140,7 +140,7 @@ Spec の mounts。Volume をどの Workload が使っているかを探すため
 | `read_only` | `boolean` | runner | |
 
 - `PRIMARY KEY (workload_id, version, path)`。インデックス `(volume_name)`。
-- 「Volume をマウントしている Workload」は、同じ Tenant の Workload のうち、今の版(`workloads.spec_version`)の `spec_mounts` にその name があり、終わった job でないもの。
+- 「Volume をマウントしている Workload」は、同じ Tenant の Workload のうち、今の版(`workloads.spec_version`)の `spec_mounts` にその name があり、終わった job でないもの。今の版への反映が終わるまで(`settled_generation` が `generation` と違う間)は、これまでのすべての版を見る。
 
 ### volumes
 

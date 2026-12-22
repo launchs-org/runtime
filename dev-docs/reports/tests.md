@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 105 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 618 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 106 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(52 本)
@@ -516,7 +516,7 @@ Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestClient_Pinned` | docker.io の省略形が補われ、レジストリの名前から書く形になることを確かめる。 |  |
 | `TestClassify_Cancel` | 呼び出し側の取り消しも「問い合わせられない」になる(イメージが無いとは言わない)ことを確かめる。 |  |
 
-## runner/src/repository(59 本)
+## runner/src/repository(60 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -528,6 +528,7 @@ Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestWorkloadRepository_Mounts` | 保存と読み出し、専有の決まり、使っている間の削除、終わった job を数えないことを確かめる。 | 使う |
 | `TestWorkloadRepository_RollbackToDeletedVolume` | 消した Volume を使う版に戻せず、同じ name で作り直すと戻せることを確かめる。 | 使う |
 | `TestWorkloadRepository_MountConcurrent` | 同時に作っても、専有の Volume は1つの Workload だけが使うことを確かめる。 | 使う |
+| `TestWorkloadRepository_UnsettledMounts` | 反映が終わらないまま切り替えられた途中の版の Volume も、 今の版への反映が終わるまで、使用中とみなすことを確かめる。 | 使う |
 | `TestTenantRepository_Create` | 保存と読み出しを確かめる。 | 使う |
 | `TestTenantRepository_Update` | 変更が runner の列だけを書き、watcher の列に触れないことを確かめる。 | 使う |
 | `TestTenantRepository_UpdateRollback` | 変更が失敗したら何も保存されないことと、無い行の扱いを確かめる。 | 使う |

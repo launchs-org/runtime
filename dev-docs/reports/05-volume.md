@@ -23,6 +23,8 @@ Volume を作り、Workload にマウントして、再起動と差し替えの�
 
 5c(medium)の 5 件も直した: Volume を使わない版に切り替えた直後に、別の Workload が同じ専有の Volume に書けた(反映し終わった版も使用中とみなし、置き換えを `Recreate` にした)、root でないイメージが書けない(`fsGroup`)、作成の送り直しが `volume_in_use` になる、`openapi.yaml` の記載漏れ、エラー文。
 
+後から見つけた不具合(段階 6a のレビューで指摘): 反映が終わらないまま版を切り替えると、途中の版が使っている専有の Volume を、別の Workload もマウントできた。反映が終わるまで、すべての版の mounts を使用中とみなすようにした(`TestWorkloadRepository_UnsettledMounts`)。代わりに、反映が終わらない間は、前の版だけが使っていた Volume も削除できない。
+
 ## 確かめていないこと
 
 - 共有の Volume(ReadWriteMany)と、容量が実際に増えること。Longhorn のある環境で手で確かめる。
