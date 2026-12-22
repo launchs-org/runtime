@@ -318,7 +318,7 @@ func TestWorkloadRepository_InternalAddress(test *testing.T) {
 	if err != nil || worker.InternalAddress() != nil {
 		test.Errorf("ポートが無ければ nil のはずが %v、%v でした", worker.InternalAddress(), err)
 	}
-	page, err := fixture.repo.List(test.Context(), tenant.ID(), nil, 10)
+	page, err := fixture.repo.List(test.Context(), tenant.ID(), nil, 10, nil)
 	if err != nil || len(page) != 2 {
 		test.Fatalf("2件のはずが %d、%v でした", len(page), err)
 	}

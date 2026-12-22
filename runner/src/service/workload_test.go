@@ -53,7 +53,7 @@ func (fake *fakeWorkloadStore) Get(_ context.Context, id sharedmodel.WorkloadID)
 }
 
 // List は、受け取った件数を記録して、cursor の次から返す。
-func (fake *fakeWorkloadStore) List(_ context.Context, _ sharedmodel.TenantID, after *model.WorkloadCursor, limit int) ([]model.Workload, error) {
+func (fake *fakeWorkloadStore) List(_ context.Context, _ sharedmodel.TenantID, after *model.WorkloadCursor, limit int, _ []string) ([]model.Workload, error) {
 	fake.calls = append(fake.calls, "list")
 	fake.lastLimit = limit
 	if fake.failWith != nil {
@@ -430,15 +430,15 @@ func TestWorkloadService_List(test *testing.T) {
 			test.Fatal(err)
 		}
 	}
-	page, err := fixture.svc.List(test.Context(), testTenantID, 2, "")
+	page, err := fixture.svc.List(test.Context(), testTenantID, 2, "", nil)
 	if err != nil || len(page.Items) != 2 || page.NextCursor == "" || fixture.store.lastLimit != 3 {
 		test.Fatalf("2件と続きの cursor、store には limit + 1 のはずが %d、%q、%d、%v でした", len(page.Items), page.NextCursor, fixture.store.lastLimit, err)
 	}
-	next, err := fixture.svc.List(test.Context(), testTenantID, 2, page.NextCursor)
+	next, err := fixture.svc.List(test.Context(), testTenantID, 2, page.NextCursor, nil)
 	if err != nil || len(next.Items) != 1 || next.NextCursor != "" {
 		test.Errorf("残り1件で続きが無いはずが %d、%q、%v でした", len(next.Items), next.NextCursor, err)
 	}
-	exact, err := fixture.svc.List(test.Context(), testTenantID, 3, "")
+	exact, err := fixture.svc.List(test.Context(), testTenantID, 3, "", nil)
 	if err != nil || len(exact.Items) != 3 || exact.NextCursor != "" {
 		test.Errorf("件数がちょうど limit のとき、続きは無いはずが %d、%q、%v でした", len(exact.Items), exact.NextCursor, err)
 	}
@@ -447,14 +447,14 @@ func TestWorkloadService_List(test *testing.T) {
 // TestWorkloadService_ListRejects は、一覧の limit が 0 以下、壊れた cursor、無い Tenant を断ることを確かめる。
 func TestWorkloadService_ListRejects(test *testing.T) {
 	fixture := newWorkloadFixture(test)
-	if _, err := fixture.svc.List(test.Context(), testTenantID, 0, ""); err == nil {
+	if _, err := fixture.svc.List(test.Context(), testTenantID, 0, "", nil); err == nil {
 		test.Error("limit 0 は断るはずです")
 	}
-	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, "broken"); !errors.Is(err, model.ErrInvalidCursor) {
+	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, "broken", nil); !errors.Is(err, model.ErrInvalidCursor) {
 		test.Errorf("壊れた cursor は ErrInvalidCursor のはずが %v でした", err)
 	}
 	fixture.store.failWith = model.ErrTenantNotFound
-	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, ""); !errors.Is(err, model.ErrTenantNotFound) {
+	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, "", nil); !errors.Is(err, model.ErrTenantNotFound) {
 		test.Errorf("Tenant が無ければ ErrTenantNotFound のはずが %v でした", err)
 	}
 }

@@ -15,26 +15,17 @@ type Authenticator interface {
 
 // principalContextKey は context に呼び出し元を入れるときの鍵。
 // 他のパッケージの値とぶつからないよう、外から作れない型にする。
-// 取り出す関数は、権限を確かめる API ができる段階 1 で足す。
 type principalContextKey struct{}
 
-// requireAuth は Authorization: Bearer <鍵> を確かめ、通れば呼び出し元を context に入れて next を呼ぶ。
-// 鍵が無いか正しくなければ 401 を返す。
-func requireAuth(authenticator Authenticator, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		token, found := httpauth.BearerToken(request.Header.Get("Authorization"))
-		if !found {
-			unauthorized(writer)
-			return
-		}
-		principal, err := authenticator.Authenticate(request.Context(), token)
-		if err != nil {
-			unauthorized(writer)
-			return
-		}
-		ctx := context.WithValue(request.Context(), principalContextKey{}, principal)
-		next.ServeHTTP(writer, request.WithContext(ctx))
-	})
+// principalFrom は、context から呼び出し元を取り出す。入っていなければ、何もできない呼び出し元になる。
+func principalFrom(ctx context.Context) model.Principal {
+	principal, _ := ctx.Value(principalContextKey{}).(model.Principal) // 無ければゼロ値で、どの権限も持たない
+	return principal
+}
+
+// bearerToken は、要求の Authorization ヘッダーから鍵を取り出す。
+func bearerToken(request *http.Request) (string, bool) {
+	return httpauth.BearerToken(request.Header.Get("Authorization"))
 }
 
 // unauthorized は 401 を返す。鍵が無いのか違うのかは、手がかりを与えないよう区別しない。

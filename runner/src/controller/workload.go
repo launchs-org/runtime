@@ -14,7 +14,7 @@ import (
 type WorkloadService interface {
 	Create(ctx context.Context, tenantID sharedmodel.TenantID, input model.WorkloadInput) (model.Workload, error)
 	Get(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
-	List(ctx context.Context, tenantID sharedmodel.TenantID, limit int, cursor string) (model.WorkloadPage, error)
+	List(ctx context.Context, tenantID sharedmodel.TenantID, limit int, cursor string, names []string) (model.WorkloadPage, error)
 	Scale(ctx context.Context, id sharedmodel.WorkloadID, count *int) (model.Workload, error)
 	Delete(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
 	Restart(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
@@ -78,7 +78,13 @@ func (ctrl *WorkloadController) list(writer http.ResponseWriter, request *http.R
 	if !ok {
 		return
 	}
-	page, err := ctrl.workloads.List(request.Context(), tenantID, limit, request.URL.Query().Get("cursor"))
+	// Workload の鍵なら、権限のあるものだけにする
+	names, err := principalFrom(request.Context()).ReadableNames(tenantID)
+	if err != nil {
+		writeWorkloadError(request.Context(), writer, err)
+		return
+	}
+	page, err := ctrl.workloads.List(request.Context(), tenantID, limit, request.URL.Query().Get("cursor"), names)
 	if err != nil {
 		writeWorkloadError(request.Context(), writer, err)
 		return
@@ -175,6 +181,8 @@ func writeSpecError(ctx context.Context, writer http.ResponseWriter, err error, 
 		return
 	}
 	switch {
+	case errors.Is(err, model.ErrForbidden):
+		writeError(writer, http.StatusForbidden, codeForbidden, "この操作の権限がありません")
 	case errors.Is(err, model.ErrWorkloadNotFound):
 		writeError(writer, http.StatusNotFound, codeNotFound, "Workload が見つかりません")
 	case errors.Is(err, model.ErrSpecNotFound):

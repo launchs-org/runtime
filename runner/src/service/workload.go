@@ -20,7 +20,7 @@ type WorkloadStore interface {
 	// Get は Workload を読む。無ければ model.ErrWorkloadNotFound。
 	Get(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
 	// List は、Tenant の中の Workload を作った順に、cursor の続きから最大 limit 件返す。Tenant が無ければ model.ErrTenantNotFound。
-	List(ctx context.Context, tenantID sharedmodel.TenantID, after *model.WorkloadCursor, limit int) ([]model.Workload, error)
+	List(ctx context.Context, tenantID sharedmodel.TenantID, after *model.WorkloadCursor, limit int, names []string) ([]model.Workload, error)
 	// Update は、1つのトランザクションの中で Tenant と Workload の行をロックして読み、change を適用して保存する。
 	// 無ければ model.ErrWorkloadNotFound。change がエラーを返したら、何も保存しない。
 	Update(ctx context.Context, id sharedmodel.WorkloadID, change func(workload *model.Workload) error) (model.Workload, error)

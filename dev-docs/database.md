@@ -1,6 +1,6 @@
 # DB の設計
 
-最終更新: 2026-12-23 02:54 JST
+最終更新: 2026-12-23 03:51 JST
 
 実行基盤の PostgreSQL のテーブル。設計は `dev-docs/concepts.md`、API は `runner/docs/openapi.yaml` にある。2026-12-19 時点の設計で、今のコード(`deployments` テーブル)はまだこの形になっていない。
 
@@ -194,7 +194,8 @@ Workload の鍵。DB にはハッシュだけを持つ。
 - 鍵を作るのは reconciler。`api_permissions` のある版を Kubernetes に反映するときに、使える鍵がその版に無ければ、鍵を作ってハッシュを DB に書き、平文は鍵ごとの Secret にだけ入れる。runner は平文に触らない。
   - 鍵の Secret は、利用者の秘密の値の Secret とは別にし、名前に鍵の ID を入れる。巻き戻しで鍵を作り直したとき、版の Secret を変えずに、新しい鍵だけを渡せるようにするため。
 - 使えなくするのは watcher。今の版でなく、その版の Instance がもう無い鍵に `revoked_at` を入れる。巻き戻すと、その版の鍵は使えなくなっているので、reconciler が新しい鍵を作る。
-- 鍵の文字列は `lk_<鍵の ID>_<ランダムな 32 バイト>`。runner は鍵の ID で行を探し、ハッシュを比べ、`revoked_at` が NULL で、Workload が削除中でないことを確かめる。値がランダムで十分に長いので、パスワードのような遅いハッシュ(bcrypt など)は使わない。
+- 使える鍵(`revoked_at` が NULL)は、`(workload_id, spec_version)` ごとに1つ(部分一意索引)。
+- 鍵の文字列は `lk_<鍵の ID>_<32 バイトの base64url>`。後ろは、鍵の ID を `SECRET_ENCRYPTION_KEY` から導いた鍵で HMAC-SHA256 にした値(reconciler が Secret を読まずに、同じ鍵を渡し直せるように)。runner は鍵の ID で行を探し、ハッシュを比べ、`revoked_at` が NULL で、Workload と Tenant が削除中でなく、終わった job でないことを確かめる。値が推測できず十分に長いので、パスワードのような遅いハッシュ(bcrypt など)は使わない。
 - Workload の行を消すと CASCADE で消え、鍵は使えなくなる。
 
 ### logs

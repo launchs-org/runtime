@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 113 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 654 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 117 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(52 本)
@@ -364,10 +364,14 @@ Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestConfig_MemoryLimitBelowMinimum` | MAX_MEMORY_MIB が 16 未満なら起動を止めることを確かめる。 16 未満の上限では、どんな値も通らず、省いた項目の既定値(上限の値)でもコンテナが起動できないため。 |  |
 | `TestConfig_DeployTimeoutLimitBelowMinimum` | MAX_DEPLOY_TIMEOUT_SECONDS が 30 未満なら起動を止めることを確かめる。 30 未満の上限では、省いた項目の既定値(上限の値)でも、必ず時間切れになるため。 |  |
 
-## runner/src/controller(41 本)
+## runner/src/controller(44 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
+| `TestAccess_WorkloadKeyRoutes` | Workload の鍵で使える API が決めたものだけで、それぞれ正しい操作の権限を確かめることを見る。 |  |
+| `TestAccess_ListFiltered` | 一覧が、読める name だけに絞られることを確かめる。 |  |
+| `TestAccess_Limits` | 回数の制限が Workload の鍵だけに効き、認証を通らない鍵は数えないこと、DB の失敗を 401 にしないことを確かめる。 |  |
+| `TestAccess_FollowLimit` | 追尾の枠を、終わったら返し、上限なら 429 にすることを確かめる。 |  |
 | `TestWorkloadController_Deploy` | デプロイの本文(Spec そのもの)が service の入力になり、202 と Workload を返すことを確かめる。 |  |
 | `TestWorkloadController_DeployRejects` | デプロイの本文とエラーが、番号と code と項目の場所(spec. なし)に対応することを確かめる。 |  |
 | `TestWorkloadController_Restart` | 再起動が 202 を返し、エラーが番号と code に対応することを確かめる。 |  |
@@ -393,7 +397,6 @@ Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestTenantController_ListRejects` | 一覧の limit と cursor が不正なときの断り方を確かめる。 |  |
 | `TestTenantController_Auth` | Tenant の API にも既存の認証が効くことを確かめる。 |  |
 | `TestVolumeController_API` | 各 API の番号と応答の形、エラーの code を確かめる。 |  |
-| `TestWorkloadController_ListGiven` | まだ使えない一覧の項目(api_permissions)が、 省略、null、空の配列なら「送られていない」、それ以外は「送られた」として model に渡ることを確かめる。 |  |
 | `TestWorkloadController_SpecVersionRange` | 版が int32 の範囲の外(DB の問い合わせが失敗する値)でも、500 でなく 404 になることを確かめる。 |  |
 | `TestWorkloadController_SpecListLimit` | Spec の一覧の limit が 1 以上 20 以下で、既定が 10 であることを確かめる。 |  |
 | `TestWorkloadController_SpecCursorRejected` | Spec の一覧の cursor の不正が 500 でなく 400 になることを確かめる。 |  |
@@ -410,7 +413,7 @@ Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestInstanceController_List` | Instance の一覧と、Kubernetes に届かないときの 503 を確かめる。 |  |
 | `TestWorkloadController_RequiresAuth` | Workload の API も、鍵が無ければ 401 になることを確かめる。 |  |
 
-## runner/src/model(88 本)
+## runner/src/model(92 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -432,6 +435,10 @@ Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestLogFollow_New` | 追尾で使えない指定と、Last-Event-ID の形を確かめる。 |  |
 | `TestSpec_Mounts` | mounts の path と name の決まり、個数、files との重なりを確かめる。 |  |
 | `TestMount_Check` | 無い Volume、専有の使用中、台数の決まりを確かめる。共有はどれも断らない。 |  |
+| `TestSpec_APIPermissions` | api_permissions の決まりと、DB の形への行き来を確かめる。 |  |
+| `TestSpec_SamePermissions` | 並び順の違いだけなら同じ中身とみなし、対象か操作が違えば違うとみなすことを確かめる。 |  |
+| `TestPrincipal_Allows` | Workload の鍵でできることが、自分の Tenant の、書いた操作と対象だけなことを確かめる。 |  |
+| `TestPrincipal_ReadableNames` | 一覧で読める name を確かめる。 |  |
 | `TestPaaSKey_New` | (コメント無し。名前のとおり) |  |
 | `TestPaaSKey_Matches` | (コメント無し。名前のとおり) |  |
 | `TestPrincipal_NewPaaSPrincipal` | (コメント無し。名前のとおり) |  |
@@ -470,7 +477,7 @@ Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestNewSpec_Command` | command と args の NUL と大きさの決まりを確かめる。 |  |
 | `TestNewSpec_Size` | env と files の合計の境界(ちょうど 1MiB は通る)と、バイト数で数えることを確かめる。 |  |
 | `TestNewSpec_MultipleProblems` | 複数の誤りを、項目の場所つきで一度に返すことを確かめる。 |  |
-| `TestNewSpec_Unsupported` | まだ使えない項目を、受け取った上で断ることを確かめる。空の配列の api_permissions などは、送られていないものとして通す。 |  |
+| `TestNewSpec_Unsupported` | まだ使えない項目を、受け取った上で断ることを確かめる。 |  |
 | `TestSpec_Publish` | 版と digest と時刻(DB の精度)が決まることを確かめる。 |  |
 | `TestNewSpec_ManyItems` | 個数の上限を確かめる(ports 50、env 1000、files 100)。 |  |
 | `TestSpecVersion_New` | 指された版の番号の確かめ方(省略、1 未満、int32 を超える値)を確かめる。 |  |
@@ -525,10 +532,14 @@ Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestClient_Pinned` | docker.io の省略形が補われ、レジストリの名前から書く形になることを確かめる。 |  |
 | `TestClassify_Cancel` | 呼び出し側の取り消しも「問い合わせられない」になる(イメージが無いとは言わない)ことを確かめる。 |  |
 
-## runner/src/repository(67 本)
+## runner/src/repository(71 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
+| `TestAPIKeyRepository_Find` | 使える鍵の権限と Tenant を返し、使えない状態では ErrUnauthorized になることを確かめる。 | 使う |
+| `TestAPIKeyRepository_Target` | 対象の Tenant と name を返し、無ければ ErrWorkloadNotFound になることを確かめる。 | 使う |
+| `TestAPIKeyRepository_ActiveUnique` | 使える鍵が版ごとに1つしか作れず、使えなくした後は作れることを確かめる。 | 使う |
+| `TestWorkloadRepository_ListNames` | 一覧を name で絞り、cursor と組み合わせても、続きが正しいことを確かめる。 | 使う |
 | `TestLogTailRepository_ReadAfterInCommitOrder` | id の順とコミットの順が逆でも、抜けも重複も無いことを確かめる。 | 使う |
 | `TestLogTailRepository_ReadAfter` | 絞り込み、行の有無、上限、Workload の有無を確かめる。 | 使う |
 | `TestLogTailRepository_ReadAfterBySize` | 大きい行を大きさの上限で区切ることを確かめる(1行は必ず返す)。 | 使う |
@@ -597,10 +608,12 @@ Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestWorkloadRepository_TenantDeletingStatus` | Tenant が削除中なら、中の Workload の状態が deleting になることを確かめる。 | 使う |
 | `TestWorkloadRepository_Specs` | Spec の取得と、版の新しい順の一覧と、無い版と無い Workload のエラーを確かめる。 | 使う |
 
-## runner/src/service(41 本)
+## runner/src/service(46 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
+| `TestAuthService_AuthenticateWorkloadKey` | Workload の鍵の、通る場合と断る場合を確かめる。 |  |
+| `TestAuthService_Authorize` | 対象の Workload が無いときと別の Tenant のときを、権限が無いのと同じに断ることを確かめる。 |  |
 | `TestAuthService_Authenticate` | (コメント無し。名前のとおり) |  |
 | `TestWorkloadService_DeployNewVersion` | 中身が違えば新しい版ができ、その版の置き場所で暗号化されることを確かめる。 |  |
 | `TestWorkloadService_DeploySameContent` | 同じ中身(並び順とタグの書き方だけが違うものを含む)では何も書かず、暗号化もしないことを確かめる。 |  |
@@ -614,6 +627,9 @@ Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestWorkloadService_Rollback` | 巻き戻しの決まりを確かめる。 |  |
 | `TestInstanceService_List` | Workload の Tenant と ID で Instance を読み、無い Workload には Kubernetes を呼ばないことを確かめる。 |  |
 | `TestInstanceService_ListTimeout` | Kubernetes が応答しないとき、決めた時間で問い合わせを打ち切ることを確かめる。 |  |
+| `TestKeyLimiter_Allow` | 一度に呼べる回数、時間での回復、鍵ごとに別に数えることを確かめる。 |  |
+| `TestKeyLimiter_Follow` | 同時の追尾が鍵ごとに 5 本までで、終われば空くことを確かめる。 |  |
+| `TestKeyLimiter_Sweep` | 使われなくなった鍵の分を捨てることを確かめる。 |  |
 | `TestLogFollowService_Follow` | 始まりの位置、位置の進め方、Workload が消えた後の閉じ方を確かめる。 |  |
 | `TestLogFollowService_FollowErrors` | 始める前の失敗、上限、途中の失敗、停止を確かめる。 |  |
 | `TestLogService_ListByWorkload` | Workload の Tenant と ID で絞り、別の Workload を指定できないことを確かめる。 |  |
@@ -707,10 +723,12 @@ Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestWorkloadID_String` | ID の文字列がそのまま返ることを確かめる。 |  |
 | `TestWorkloadID_OwnedBy` | managed-by と workload-id の両方が合うときだけ自分のものと判定することを確かめる。 |  |
 
-## shared/secret(9 本)
+## shared/secret(11 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
+| `TestCipher_APIToken` | 同じ ID なら同じ鍵、ID か暗号化の鍵が違えば違う鍵になり、出力に鍵が出ないことを確かめる。 |  |
+| `TestCipher_ParseAPIToken` | 形の違う文字列を断ることを確かめる。 |  |
 | `TestCipher_SealOpen` | 暗号化と復号の往復と、同じ値でも暗号文が毎回違うことを確かめる。 |  |
 | `TestCipher_OpenFailure` | 改ざん、短すぎる暗号文、知らない鍵、壊れた base64 で失敗し、panic しないことを確かめる。 |  |
 | `TestCipher_SlotBinding` | 暗号文を別の置き場所に写すと復号に失敗することを確かめる。 |  |

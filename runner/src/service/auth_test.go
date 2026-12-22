@@ -15,7 +15,7 @@ func TestAuthService_Authenticate(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	svc := NewAuthService(key)
+	svc := NewAuthService(key, nil)
 	ctx := context.Background()
 
 	principal, err := svc.Authenticate(ctx, secret)

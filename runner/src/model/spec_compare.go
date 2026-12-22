@@ -8,9 +8,9 @@ import (
 )
 
 // SameContent は、2つの Spec の中身が同じかを返す。版、作った時刻、送られたままのイメージの書き方(タグ)は比べない。
-// 比べるのは、digest に固定したイメージ、command、args、env、files、ports、資源、ヘルスチェック、止めるときの猶予、反映を待つ時間。
+// 比べるのは、digest に固定したイメージ、command、args、env、files、ports、資源、ヘルスチェック、mounts、api_permissions、止めるときの猶予、反映を待つ時間。
 //
-//   - env、files、ports は、並び順だけが違っても同じ(PaaS が順番を変えて送っただけで、新しい版ができて再起動しないようにするため)。
+//   - env、files、ports、mounts、api_permissions は、並び順だけが違っても同じ(PaaS が順番を変えて送っただけで、新しい版ができて再起動しないようにするため)。
 //   - command と args は順番に意味があるので、順番が違えば違う。
 //   - 秘密の値は、値と secret の印の両方を比べる。秘密の印だけが違う中身は、Kubernetes の置き場所(Secret か ConfigMap)が違うので別の中身。
 //   - 省いた項目と既定値を明示した項目は、作るときに既定値が入るので、ここでは同じになっている。
@@ -35,7 +35,7 @@ func (spec Spec) sameWith(other Spec, secrets bool) bool {
 		spec.resources == other.resources &&
 		spec.stopGraceSeconds == other.stopGraceSeconds && spec.deployTimeoutSeconds == other.deployTimeoutSeconds &&
 		samePorts(spec.ports, other.ports) && sameHealthCheck(spec, other) &&
-		sameMounts(spec.mounts, other.mounts) &&
+		sameMounts(spec.mounts, other.mounts) && samePermissions(spec.permissions, other.permissions) &&
 		sameEnv(spec.env, other.env, secrets) && sameFiles(spec.files, other.files, secrets)
 }
 

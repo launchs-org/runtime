@@ -159,9 +159,13 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	if err != nil {
 		return nil, err
 	}
+	authService := service.NewAuthService(input.paasKey, repository.NewAPIKeyRepository(db))
 	router := controller.NewRouter(
 		controller.NewHealthController(databaseHealth, clusterClient),
-		service.NewAuthService(input.paasKey),
+		controller.Access{
+			Authenticator: authService, Authorizer: authService,
+			Limiter: service.NewKeyLimiter(cfg.WorkloadKeyRate, cfg.WorkloadKeyBurst, input.now),
+		},
 		controller.Controllers{
 			Volumes:   controller.NewVolumeController(service.NewVolumeService(repository.NewVolumeRepository(db), model.NewVolumeID, input.now, cfg.Limits)),
 			Routes:    controller.NewRouteController(service.NewRouteService(repository.NewRouteRepository(db), model.NewRouteID, input.now)),

@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-23 02:54 JST
+最終更新: 2026-12-23 03:51 JST
 
 [← コードの索引](README.md)
 
@@ -191,6 +191,7 @@ Kubernetes への接続を担当する
 | `EnvRecord` | 構造体 | DB の specs.env(jsonb)の1項目 |
 | `FileRecord` | 構造体 | DB の specs.files(jsonb)の1項目 |
 | `PortRecord` | 構造体 | DB の specs.ports(jsonb)の1項目 |
+| `PermissionRecord` | 構造体 | DB の api_permissions(jsonb)の1項目 |
 
 ### [tenant.go](../../../shared/model/tenant.go)
 
@@ -218,6 +219,16 @@ Kubernetes への接続を担当する
 ## shared/secret
 
 秘密の値(env と files の secret: true の項目)を扱う
+
+### [api_token.go](../../../shared/secret/api_token.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Cipher.APIToken` | メソッド | 鍵の ID から、Workload の鍵の文字列 `lk_&lt;鍵の ID&gt;_&lt;32 バイトの base64url&gt;` を作る |
+| `deriveTokenKey` | 関数 | 暗号化の鍵から、Workload の鍵を作るための鍵を導く |
+| `ParseAPIToken` | 関数 | 送られた文字列から鍵の ID を取り出す |
+| `HashAPIToken` | 関数 | DB に持つ、鍵のハッシュを返す |
+| `MatchesAPIToken` | 関数 | 鍵が、DB にあるハッシュのものかを、一定の時間で比べる |
 
 ### [cipher.go](../../../shared/secret/cipher.go)
 

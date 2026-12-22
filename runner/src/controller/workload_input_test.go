@@ -9,41 +9,6 @@ import (
 	"github.com/launchs-org/runner/model"
 )
 
-// TestWorkloadController_ListGiven は、まだ使えない一覧の項目(api_permissions)が、
-// 省略、null、空の配列なら「送られていない」、それ以外は「送られた」として model に渡ることを確かめる。
-func TestWorkloadController_ListGiven(test *testing.T) {
-	cases := []struct {
-		name  string
-		field string
-		given bool
-	}{
-		{"省略は送られていない", ``, false},
-		{"null は送られていない", `,"api_permissions":null`, false},
-		{"空の配列は送られていない", `,"api_permissions":[]`, false},
-		{"空白入りの空の配列も送られていない", `,"api_permissions":[
-		]`, false},
-		{"中身のある配列は送られた", `,"api_permissions":[{"action":"x"}]`, true},
-		{"配列でない文字列は送られた", `,"api_permissions":"y"`, true},
-		{"オブジェクトは送られた", `,"api_permissions":{}`, true},
-		{"数は送られた", `,"api_permissions":0`, true},
-		{"false は送られた", `,"api_permissions":false`, true},
-	}
-	for _, testCase := range cases {
-		test.Run(testCase.name, func(test *testing.T) {
-			fake := &fakeWorkloadService{workload: newFakeWorkload(test)}
-			body := `{"name":"api","type":"long_running","count":1,"spec":{"image":"nginx"` + testCase.field + `}}`
-			recorder := callWorkloadAPI(test, fake, &fakeInstanceService{}, testRequest{http.MethodPost, "/api/v1/tenants/" + validTenantID + "/workloads", body})
-			if recorder.Code != http.StatusAccepted {
-				test.Fatalf("受け取るはずが %d、%s でした", recorder.Code, recorder.Body.String())
-			}
-			spec := fake.createInput.Spec
-			if spec.APIPermissionsGiven != testCase.given {
-				test.Errorf("送られたかが %v のはずが api_permissions=%v でした", testCase.given, spec.APIPermissionsGiven)
-			}
-		})
-	}
-}
-
 // TestWorkloadController_SpecVersionRange は、版が int32 の範囲の外(DB の問い合わせが失敗する値)でも、500 でなく 404 になることを確かめる。
 func TestWorkloadController_SpecVersionRange(test *testing.T) {
 	base := "/api/v1/workloads/" + validWorkloadID + "/specs/"

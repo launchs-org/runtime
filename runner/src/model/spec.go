@@ -35,7 +35,7 @@ const (
 var ErrSpecTooLarge = errors.New("env と files の合計が 1MiB を超えています")
 
 // SpecInput は、API で受け取った Spec。省かれた項目は、nil か空。
-// まだ使えない項目(mounts など)は、中身を持たず、送られたかだけを持つ。
+// まだ使えない項目(image_pull_auth)は、中身を持たず、送られたかだけを持つ。
 // 黙って捨てると、PaaS が効いていると思い込むので、受け取った上で断る。
 type SpecInput struct {
 	Image                string
@@ -51,8 +51,8 @@ type SpecInput struct {
 	TimeoutSeconds       *int              // 同上
 	HealthCheck          *HealthCheckInput // null と省略は nil。{} は、中身の無い入力(省略と同じ)
 	Mounts               []MountInput
-	APIPermissionsGiven  bool // 段階 8
-	ImagePullAuthGiven   bool // 後
+	APIPermissions       []PermissionInput
+	ImagePullAuthGiven   bool // 後で作る項目
 }
 
 // Spec は、何を動かすかの1つの版。作ったら変えない。
@@ -73,6 +73,7 @@ type Spec struct {
 	deployTimeoutSeconds int  // long_running だけ。job は 0
 	retries              *int // job だけ
 	timeoutSeconds       *int // job だけ
+	permissions          []Permission
 	createdAt            time.Time
 }
 
@@ -107,6 +108,7 @@ func newSpec(list *problemList, prefix string, input SpecInput, limits Limits, k
 		resources: newResources(list, fieldPath(prefix, "resources"), input.Resources, limits),
 	}
 	spec.mounts = newMounts(list, fieldPath(prefix, "mounts"), input.Mounts, spec.files)
+	spec.permissions = newPermissions(list, fieldPath(prefix, "api_permissions"), input.APIPermissions)
 	checkCommand(list, prefix, input)
 	spec.stopGraceSeconds = pickSeconds(list, fieldPath(prefix, "stop_grace_seconds"), input.StopGraceSeconds,
 		secondsRange{fallback: DefaultStopGraceSeconds, minimum: 0, maximum: maxStopGraceSeconds})
@@ -207,17 +209,8 @@ func pickSeconds(list *problemList, field string, given *int, allowed secondsRan
 
 // checkUnsupported は、まだ使えない項目が送られたら断る。
 func checkUnsupported(list *problemList, prefix string, input SpecInput) {
-	unavailable := []struct {
-		field string
-		given bool
-	}{
-		{"api_permissions", input.APIPermissionsGiven},
-		{"image_pull_auth", input.ImagePullAuthGiven},
-	}
-	for _, item := range unavailable {
-		if item.given {
-			list.add(fieldPath(prefix, item.field), "この項目はまだ使えません")
-		}
+	if input.ImagePullAuthGiven {
+		list.add(fieldPath(prefix, "image_pull_auth"), "この項目はまだ使えません")
 	}
 }
 

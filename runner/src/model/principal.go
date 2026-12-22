@@ -16,12 +16,16 @@ type PrincipalKind string
 const (
 	// PrincipalPaaS は PaaS の鍵。すべての操作ができる。
 	PrincipalPaaS PrincipalKind = "paas"
-	// Workload の鍵(PrincipalWorkload)は段階 8 で足す。
+	// PrincipalWorkload は Workload の鍵。Spec の api_permissions の範囲だけができる。
+	PrincipalWorkload PrincipalKind = "workload"
 )
 
 // Principal は認証を通った呼び出し元。
 type Principal struct {
-	Kind PrincipalKind
+	Kind        PrincipalKind
+	keyID       string // Workload の鍵の ID。ここから下は Workload の鍵だけ
+	tenantID    model.TenantID
+	permissions []Permission
 }
 
 // NewPaaSPrincipal は、PaaS の鍵で認証を通った呼び出し元を作る。

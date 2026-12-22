@@ -92,6 +92,8 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | `MAX_JOB_RETRIES` | 10 | job の `retries` の上限 |
 | `MAX_JOB_TIMEOUT_SECONDS` | 86400 | job の `timeout_seconds` の上限 |
 | `MAX_LOG_FOLLOWS` | 200 | runner の1台が同時にできるログの追尾の数 |
+| `WORKLOAD_KEY_RATE_LIMIT` | 5 | Workload の鍵1つが 1 秒に呼べる回数(runner の1台ごと) |
+| `WORKLOAD_KEY_RATE_BURST` | 10 | Workload の鍵1つが一度に呼べる回数 |
 | `DEFAULT_QUOTA_CPU_MILLIS` | 2000 | Tenant の上限を省いたときの CPU |
 | `DEFAULT_QUOTA_MEMORY_MIB` | 4096 | 同、メモリ |
 | `DEFAULT_QUOTA_EPHEMERAL_STORAGE_MIB` | 10240 | 同、一時的なディスク |

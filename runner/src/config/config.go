@@ -33,6 +33,10 @@ type Config struct {
 
 	// MaxLogFollows は、この runner で同時にできるログの追尾の数(MAX_LOG_FOLLOWS)。
 	MaxLogFollows int
+
+	// WorkloadKeyRate と WorkloadKeyBurst は、Workload の鍵1つが、1 秒に呼べる回数と、一度に呼べる回数。
+	WorkloadKeyRate  int
+	WorkloadKeyBurst int
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無ければエラーを返す。
@@ -78,6 +82,12 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.MaxLogFollows = follows
+	if cfg.WorkloadKeyRate, err = positiveInt("WORKLOAD_KEY_RATE_LIMIT", 5); err != nil {
+		return Config{}, err
+	}
+	if cfg.WorkloadKeyBurst, err = positiveInt("WORKLOAD_KEY_RATE_BURST", 10); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 

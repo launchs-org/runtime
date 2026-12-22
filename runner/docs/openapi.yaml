@@ -13,8 +13,7 @@ info:
     - Spec の送信(デプロイ)と巻き戻し(段階 3a)。
     - 再起動、ヘルスチェック、状態の判断(`degraded` と `reasons`)(段階 3b)。
     - `job`(段階 4)、Volume(段階 5)、Route(段階 6)、ログ(段階 7)。
-    - 上の他は、まだ実装していない(Workload の鍵と呼び出し回数の制限は段階 8)。実装前の操作を呼ぶと 404 になる。
-    - 今は PaaS の鍵だけが使える(Workload の鍵は段階 8)。
+    - `api_permissions`、Workload の鍵の確認、呼び出し回数の制限(段階 8a)。鍵を Workload に渡すのは段階 8b で、それまでは、どの Workload も鍵を持たない。
 
     ## 共通の決まり
     - 作成、更新、削除は DB に書いた時点で 202 を返す。クラスタへの反映は reconciler が後で行う。
@@ -39,7 +38,9 @@ info:
     | Workload の鍵 | 自分の Tenant の中で、Spec の `api_permissions` に書いた操作だけ |
 
     - Workload の鍵は、コンテナに環境変数 `LAUNCHS_API_TOKEN` で渡す。API の URL は `LAUNCHS_API_URL`。
-    - 鍵が無いか正しくなければ 401、権限が無ければ 403。
+    - 鍵が無いか正しくなければ 401、権限が無ければ 403(対象が無いか、別の Tenant のものでも、区別せず 403)。
+    - 削除中か終わった Workload、削除中の Tenant の鍵は 401。
+    - Workload の鍵でのログの追尾は、鍵ごとに同時に 5 本まで(超えたら 429)、1本は 5 分まで(`Last-Event-ID` でつなぎ直す)。
     - Workload の鍵は、鍵ごとに呼べる回数を制限する(既定は 1 秒に 5 回、一度に 10 回まで)。超えたら 429(`rate_limited`)で、`Retry-After` ヘッダーに待つ秒数を入れる。PaaS の鍵は制限しない。
     - 各操作の説明に、Workload の鍵で使えるかと、要る権限(`action`)を書く。書いていない操作は PaaS の鍵だけ。
 
@@ -239,13 +240,12 @@ paths:
           `retries`(既定 3)回までやり直し、`timeout_seconds`(既定 3600。やり直し全部の合計)を超えたら止める。
           終わると `status` が `succeeded` か `failed` になり、`exit_code` と `finished_at` が入る。30 秒後に Instance を消す(ログは残る)。
 
-        **まだ使えない項目**: 空でない `spec.api_permissions`、
-        `spec.image_pull_auth`。黙って捨てずに、400(`invalid_request`、`details` に項目名)で「まだ使えません」と返す。空の配列は通す。
+        **まだ使えない項目**: `spec.image_pull_auth`。黙って捨てずに、400(`invalid_request`、`details` に項目名)で「まだ使えません」と返す。空の配列は通す。
         `spec.retries` と `spec.timeout_seconds` は、`long_running` では常に 400。
 
         断る主な場合:
         - 400: 入力が不正(誤りはすべて `details` に項目の場所つきで返す)、イメージがレジストリに無い(`image_not_found`)、env と files が合わせて 1MiB を超える(`spec_too_large`)
-        - 403: `api_permissions` を含む Spec を Workload の鍵で送った(権限を与えられるのは PaaS の鍵だけ)
+        - 403: Workload の鍵で呼んだ(作れるのは PaaS の鍵だけ)
         - 404: Tenant が無い
         - 409: Tenant が削除中(`deleting`)、同じ name が Tenant の中にある(削除中も含む。`name_taken`)、Workload の数が上限を超える(`quota_exceeded`。削除中のものも、消え終わるまで数える)、
           マウントする Volume が無いか削除中、専有の Volume を他の Workload が使っている、専有の Volume を使うのに `count` が 2 以上(`volume_not_found`、`volume_in_use`、`dedicated_volume_count`)
@@ -449,7 +449,7 @@ paths:
         - 400: `version` が無いか、1 未満
         - 409: マウントする Volume が無いか削除中(`volume_not_found`。PaaS が同じ name の Volume を先に作れば巻き戻せる。データは戻らない)、専有の Volume を他の Workload が使っている(`volume_in_use`)、専有の Volume を使う版に戻すのに `count` が 2 以上(`dedicated_volume_count`)
         - Route が使っている http のポートが無い版への巻き戻しは 409(`port_used_by_route`)
-        - 今は未実装: 権限(`api_permissions`)が今の版と変わる巻き戻しを Workload の鍵で行った(403)
+        - Workload の鍵で呼んだ(403。権限の変わる版に戻せないように、巻き戻しは PaaS の鍵だけ)
       operationId: rollbackWorkload
       requestBody:
         required: true
@@ -1358,7 +1358,7 @@ components:
         `long_running` だけの項目と `job` だけの項目を、違う種類で送ると 400。
 
         **まだ使えない項目**(送ると 400、`details` に項目名。空の配列は通す): `mounts`(段階 5)、
-        `api_permissions`(段階 8)、`image_pull_auth`(後)。`retries` と `timeout_seconds` は `job`(段階 4)だけの項目で、`long_running` では常に 400。
+        `image_pull_auth`(後)。`retries` と `timeout_seconds` は `job`(段階 4)だけの項目で、`long_running` では常に 400。
 
         NUL 文字は、command、args、env、files、image のどこでも 400。command と args は合わせて 64KiB まで。
         command と args に書いた `$` は、そのままコンテナに渡る(`$(NAME)` が環境変数に置き換わることはない)。
