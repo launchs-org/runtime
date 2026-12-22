@@ -54,7 +54,11 @@ func TestWorkloadObservation_JudgeSettled(test *testing.T) {
 			WorkloadRunning, []string{}, timePointer(now.Add(-59 * time.Second))},
 		{"ちょうど 60 秒で degraded と instances_unavailable", settledWorkload(timePointer(now.Add(-60 * time.Second))), steadyObservation(now, readyPod(now), newPod(now)),
 			WorkloadDegraded, []string{sharedmodel.ReasonInstancesUnavailable}, timePointer(now.Add(-60 * time.Second))},
-		{"準備ができて 10 秒未満の Pod は、使える数に数えない", settledWorkload(timePointer(now.Add(-61 * time.Second))), steadyObservation(now, readyPod(now), justReady),
+		{"全台が Ready で、10 秒たっていないだけなら、60 秒を過ぎても running のまま(unready_since を保つ)", settledWorkload(timePointer(now.Add(-61 * time.Second))), steadyObservation(now, readyPod(now), justReady),
+			WorkloadRunning, []string{}, timePointer(now.Add(-61 * time.Second))},
+		{"同じ状況で degraded だった行は、degraded と理由を保つ", withDegraded(settledWorkload(timePointer(now.Add(-61*time.Second))), sharedmodel.ReasonOOMKilled), steadyObservation(now, readyPod(now), justReady),
+			WorkloadDegraded, []string{sharedmodel.ReasonOOMKilled}, timePointer(now.Add(-61 * time.Second))},
+		{"Ready でない Pod が 1 台あれば、10 秒の待ちとは言えず degraded", settledWorkload(timePointer(now.Add(-61 * time.Second))), steadyObservation(now, readyPod(now), newPod(now)),
 			WorkloadDegraded, []string{sharedmodel.ReasonInstancesUnavailable}, timePointer(now.Add(-61 * time.Second))},
 		{"理由は instances_unavailable より前に並ぶ(OOMKilled の後に落ち続けている)", settledWorkload(timePointer(now.Add(-61 * time.Second))), steadyObservation(now, readyPod(now), newPod(now, oom)),
 			WorkloadDegraded, []string{sharedmodel.ReasonOOMKilled, sharedmodel.ReasonInstancesUnavailable}, timePointer(now.Add(-61 * time.Second))},
@@ -67,7 +71,7 @@ func TestWorkloadObservation_JudgeSettled(test *testing.T) {
 			steadyObservation(now), WorkloadRunning, []string{}, nil},
 		{"ノードの追い出し(evicted)を、読んだ Pod から理由にする", settledWorkload(timePointer(now.Add(-61 * time.Second))),
 			steadyObservation(now, readyPod(now), failedPod(now)), WorkloadDegraded, []string{sharedmodel.ReasonEvicted, sharedmodel.ReasonInstancesUnavailable}, timePointer(now.Add(-61 * time.Second))},
-		{"入れ替えが続いている間(更新済みの数が足りない)は、60 秒でなく deploy_timeout_seconds を使う", settledWorkload(timePointer(now.Add(-100 * time.Second))),
+		{"入れ替えが続いている間(古いひな形の Pod が残っている)は、60 秒でなく deploy_timeout_seconds を使う", settledWorkload(timePointer(now.Add(-100 * time.Second))),
 			replacing(steadyObservation(now, readyPod(now), newPod(now))), WorkloadRunning, []string{}, timePointer(now.Add(-100 * time.Second))},
 		{"入れ替えが続いて deploy_timeout_seconds を過ぎたら degraded", settledWorkload(timePointer(now.Add(-300 * time.Second))),
 			replacing(steadyObservation(now, readyPod(now), newPod(now))), WorkloadDegraded, []string{sharedmodel.ReasonInstancesUnavailable}, timePointer(now.Add(-300 * time.Second))},
@@ -94,7 +98,7 @@ func failedPod(now time.Time) PodObservation {
 
 // replacing は、更新済みの数が count に足りず、入れ替えが続いている様子にする。
 func replacing(observation WorkloadObservation) WorkloadObservation {
-	observation.UpdatedReplicas = 1
+	observation.Replicas, observation.UpdatedReplicas = 2, 1
 	return observation
 }
 
@@ -204,4 +208,35 @@ func TestReason_Order(test *testing.T) {
 			test.Error("決まった日本語の文が付くはずです")
 		}
 	}
+}
+
+// TestWorkloadObservation_JudgeSettledLimit は、反映の後の足りない状態の期限が、本当に入れ替えの途中のときだけ deploy_timeout_seconds になることを確かめる。
+func TestWorkloadObservation_JudgeSettledLimit(test *testing.T) {
+	now := testNow()
+	since := timePointer(now.Add(-100 * time.Second))
+	short := func() WorkloadObservation { return steadyObservation(now, readyPod(now), newPod(now)) }
+	cases := []struct {
+		name    string
+		observe WorkloadObservation
+		want    string
+	}{
+		{"単に足りない(入れ替えではない)なら 60 秒", short(), WorkloadDegraded},
+		{"Deployment が無ければ 60 秒", WorkloadObservation{}, WorkloadDegraded},
+		{"作れない(ReplicaFailure)なら、入れ替えの数があっても 60 秒", withDeploymentProblem(replacing(short()), sharedmodel.ReasonQuotaExceeded), WorkloadDegraded},
+		{"controller が最新の世代をまだ見ていなければ、入れ替えの途中", staleGeneration(short()), WorkloadRunning},
+		{"古いひな形の Pod が残っていれば、入れ替えの途中", replacing(short()), WorkloadRunning},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			if state := testCase.observe.Judge(settledWorkload(since), now); state.Status != testCase.want {
+				test.Errorf("%s のはずが %s でした", testCase.want, state.Status)
+			}
+		})
+	}
+}
+
+// staleGeneration は、Deployment の controller が最新の世代を見ていない様子にする。
+func staleGeneration(observation WorkloadObservation) WorkloadObservation {
+	observation.ObservedGeneration = observation.Generation - 1
+	return observation
 }

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -51,15 +52,7 @@ func codesOf(reasons []Reason) []string {
 
 // sameCodes は、2つの code の並びが同じかを返す。
 func sameCodes(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index := range left {
-		if left[index] != right[index] {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(left, right)
 }
 
 // TestWorkloadObservation_JudgeRollout は、反映の途中の判断(時間切れ、待っても直らない理由、時間を測り始める時刻)を確かめる。
@@ -106,7 +99,7 @@ func TestWorkloadObservation_JudgeRollout(test *testing.T) {
 			[]string{}, timePointer(now.Add(-29 * time.Second))},
 		{"上限超過(Deployment の条件)は、reasons に入る", rolloutWorkload(&since), withDeploymentProblem(rollingObservation(now), sharedmodel.ReasonQuotaExceeded), WorkloadProgressing,
 			[]string{sharedmodel.ReasonQuotaExceeded}, &since},
-		{"degraded の間に、この回は理由が見つからなくても、前の理由を引き継ぐ", withDegraded(rolloutWorkload(&since), sharedmodel.ReasonCrashLoop), rollingObservation(now), WorkloadProgressing,
+		{"degraded の間に、この回は理由が見つからなくても、前の理由を引き継ぎ、degraded のまま", withDegraded(rolloutWorkload(&since), sharedmodel.ReasonCrashLoop), rollingObservation(now), WorkloadDegraded,
 			[]string{sharedmodel.ReasonCrashLoop}, &since},
 		{"degraded の間に、待っても直らない理由が一瞬見つからなくても、引き継いで degraded のまま(行き来しない)", withDegraded(rolloutWorkload(&since), sharedmodel.ReasonOOMKilled),
 			rollingObservation(now), WorkloadDegraded, []string{sharedmodel.ReasonOOMKilled}, &since},
@@ -186,7 +179,70 @@ func TestWorkloadObservation_JudgeTenantNotReady(test *testing.T) {
 	}
 	stale := now.Add(-time.Hour)
 	timedOut := withTenantReady(rolloutWorkload(&stale), false)
-	if got := rollingObservation(now).Judge(timedOut, now); got.Status != WorkloadProgressing || got.UnreadySince != nil {
-		test.Errorf("Tenant が ready でない間は、昔の値があっても失敗にしないはずが %+v でした", got)
+	if got := rollingObservation(now).Judge(timedOut, now); got.Status != WorkloadDegraded || got.UnreadySince == nil || !got.UnreadySince.Equal(stale) {
+		test.Errorf("同じ generation で測り始めが入っていれば、Tenant が一時的に ready でなくても測り続けるはずが %+v でした", got)
+	}
+}
+
+// TestWorkloadObservation_JudgeStopping は、止める途中(count が 0 で、まだ stopped でない)を失敗にしないことを確かめる。
+func TestWorkloadObservation_JudgeStopping(test *testing.T) {
+	now := testNow()
+	since := now.Add(-time.Hour)
+	workload := rolloutWorkload(&since)
+	workload.Count = 0
+	observation := rollingObservation(now, PodProblem{Code: sharedmodel.ReasonOOMKilled, At: now})
+	observation.SpecReplicas = 0
+	state := observation.Judge(workload, now)
+	if state.Status != WorkloadProgressing || len(state.Reasons) != 0 {
+		test.Errorf("時間切れでも、理由があっても、止める途中は progressing で理由が空のはずが %+v でした", state)
+	}
+}
+
+// TestWorkloadObservation_JudgeRolloutEnd は、入れ替えの終わりぎわ(全台が Ready で 10 秒たっていないだけ)を degraded にしないことを確かめる。
+func TestWorkloadObservation_JudgeRolloutEnd(test *testing.T) {
+	now := testNow()
+	since := now.Add(-400 * time.Second)
+	justReady := newPod(now)
+	justReady.Ready, justReady.ReadySince = true, now.Add(-5*time.Second)
+	observation := WorkloadObservation{
+		DeploymentFound: true, Generation: 5, ObservedGeneration: 5, SpecReplicas: 1, TemplateSpecVersion: 2, Replicas: 1, UpdatedReplicas: 1,
+		InstanceCount: 1, ReadyInstanceCount: 1, Pods: []PodObservation{justReady},
+	}
+	workload := rolloutWorkload(&since)
+	workload.Count = 1
+	if state := observation.Judge(workload, now); state.Status != WorkloadProgressing || !state.UnreadySince.Equal(since) || len(state.Reasons) != 0 {
+		test.Errorf("時間切れを過ぎても、progressing のまま unready_since を保つはずが %+v でした", state)
+	}
+	// 1 台でも Ready でなければ、時間切れ
+	observation.Pods = []PodObservation{newPod(now)}
+	if state := observation.Judge(workload, now); state.Status != WorkloadDegraded {
+		test.Errorf("Ready でなければ degraded のはずが %+v でした", state)
+	}
+}
+
+// TestWorkloadObservation_JudgeDegradedSticky は、一度 degraded にしたら、全台が使えるか generation が変わるまで degraded のままで、
+// 待っても直らない理由は別の理由が見つかった回でも残ることを確かめる。
+func TestWorkloadObservation_JudgeDegradedSticky(test *testing.T) {
+	now := testNow()
+	since := now.Add(-100 * time.Second)
+	workload := withDegraded(rolloutWorkload(&since), sharedmodel.ReasonOOMKilled)
+	state := rollingObservation(now, PodProblem{Code: sharedmodel.ReasonImagePullFailed}).Judge(workload, now)
+	if state.Status != WorkloadDegraded || !sameCodes(codesOf(state.Reasons), []string{sharedmodel.ReasonOOMKilled, sharedmodel.ReasonImagePullFailed}) {
+		test.Errorf("degraded のまま、oom_killed が残って image_pull_failed が足されるはずが %+v でした", state)
+	}
+	dup := rollingObservation(now, PodProblem{Code: sharedmodel.ReasonOOMKilled, At: now}).Judge(workload, now)
+	if !sameCodes(codesOf(dup.Reasons), []string{sharedmodel.ReasonOOMKilled}) {
+		test.Errorf("同じ code は 1 つのはずが %v でした", codesOf(dup.Reasons))
+	}
+	// 全台が使えるようになれば running に戻り、理由は空
+	healthy := rollingObservation(now)
+	healthy.Replicas, healthy.UpdatedReplicas, healthy.AvailableReplicas, healthy.SpecReplicas = 2, 2, 2, 2
+	healthy.Pods = []PodObservation{readyPod(now), readyPod(now)}
+	if back := healthy.Judge(workload, now); back.Status != WorkloadRunning || len(back.Reasons) != 0 {
+		test.Errorf("running に戻るはずが %+v でした", back)
+	}
+	// generation が変われば引き継がない
+	if fresh := rollingObservation(now).Judge(withObserved(workload, 4), now); fresh.Status != WorkloadProgressing || len(fresh.Reasons) != 0 {
+		test.Errorf("generation が変われば引き継がないはずが %+v でした", fresh)
 	}
 }

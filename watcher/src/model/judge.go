@@ -79,34 +79,79 @@ func (observation WorkloadObservation) judgeRollout(workload Workload, state Wor
 	if state.UnreadySince == nil {
 		return state // Tenant の用意を待っている。測り始めない
 	}
+	if workload.Count == 0 {
+		// 止める途中は、失敗にしない(時間切れも、理由による失敗も見ない)。Pod が消えるのを待つだけ
+		return state
+	}
 	state.NeedsFailedPods = true
 	found := observation.problemCodes(workload, now, state.UnreadySince.Add(-lookBack), true)
-	if len(found) == 0 && workload.wasDegraded() {
-		found = workload.carriedCodes()
-	}
+	found = workload.withCarried(found)
 	timedOut := now.Sub(*state.UnreadySince) >= workload.deployTimeout()
+	// 全台がそろって Ready で、10 秒たっていないだけなら、時間切れにしない(入れ替えの終わりぎわで失敗にしないため)
+	if timedOut && observation.allReadyButNotHeld(workload, now, true) {
+		timedOut = false
+	}
 	if timedOut {
 		found = append(found, model.ReasonDeployTimeout)
 	}
-	if timedOut || slices.ContainsFunc(found, fatal) {
+	// 一度 degraded にしたら、全台が使えるようになる(done)か generation が変わるまで、degraded のまま
+	if timedOut || workload.wasDegraded() || slices.ContainsFunc(found, fatal) {
 		state.Status = WorkloadDegraded
 	}
 	state.Reasons = orderReasons(found)
 	return state
 }
 
-// rolloutStart は、反映の途中の、時間を測り始めた時刻を返す。
-// 一度入れたら、その状態が続く間は動かさない。generation が変わったのを初めて見たとき(observed_generation が違う)と、
-// 反映の途中なのに NULL のとき(列を足す前からある行、Tenant の用意を待っていた行)は、今の時刻を入れる。
-// Tenant が ready になるまでは、測り始めない(nil)。
-func rolloutStart(workload Workload, now time.Time) *time.Time {
-	if !workload.TenantReady {
-		return nil
+// withCarried は、DB にある前の理由を、見つかった理由に足す。
+// degraded の間に、この回は理由が見つからなくても、前の理由を引き継ぐ(理由が付いたり消えたりしないため)。
+// 見つかった回でも、待っても直らない理由(oom_killed など)は、残して足す。
+func (workload Workload) withCarried(found []string) []string {
+	if !workload.wasDegraded() {
+		return found
 	}
+	if len(found) == 0 {
+		return workload.carriedCodes()
+	}
+	for _, code := range workload.carriedCodes() {
+		if fatal(code) {
+			found = append(found, code)
+		}
+	}
+	return found
+}
+
+// allReadyButNotHeld は、count 台がすべて Ready で、使える(10 秒続いた)数だけが足りない状態かを返す。
+// currentOnly なら、今の版と再起動の回数の Pod だけを数える。
+func (observation WorkloadObservation) allReadyButNotHeld(workload Workload, now time.Time, currentOnly bool) bool {
+	ready := 0
+	for _, pod := range observation.Pods {
+		if pod.Deleting || !pod.Ready || (currentOnly && !pod.isCurrent(workload)) {
+			continue
+		}
+		ready++
+	}
+	return workload.Count > 0 && ready >= workload.Count && observation.usableCount(now) < workload.Count
+}
+
+// rolloutStart は、反映の途中の、時間を測り始めた時刻を返す。
+// 一度入れたら、その状態が続く間は(同じ generation で)動かさず、Tenant が一時的に ready でなくなっても測り続ける。
+// generation が変わったのを初めて見たとき(observed_generation が違う)と、反映の途中なのに NULL のときは、今の時刻を入れる。
+// 測り始めを待つ(nil)のは、まだ入っていなくて、Tenant が ready になっていないときだけ。
+func rolloutStart(workload Workload, now time.Time) *time.Time {
 	if workload.UnreadySince != nil && workload.sameGeneration() {
 		return workload.UnreadySince
 	}
+	if !workload.TenantReady {
+		return nil
+	}
 	return &now
+}
+
+// replacing は、本当に入れ替えの途中かを返す(古いひな形の Instance が残っている、または Deployment の controller が
+// 最新の世代をまだ見ていない)。Deployment が無い、作れない(ReplicaFailure)、単に足りないときは、入れ替えとは言えない。
+func (observation WorkloadObservation) replacing() bool {
+	return observation.DeploymentFound && observation.DeploymentProblem == "" &&
+		(observation.Replicas > observation.UpdatedReplicas || observation.ObservedGeneration < observation.Generation)
 }
 
 // judgeSettled は、反映が終わった後の判断。
@@ -130,8 +175,16 @@ func (observation WorkloadObservation) judgeSettled(workload Workload, state Wor
 	found := observation.problemCodes(workload, now, start.Add(-lookBack), false)
 	// 実行基盤の更新などで、あるべき状態は同じまま入れ替えが起きている間は、入れ替えが終わるまで待つ時間を使う
 	limit := unavailableGrace
-	if observation.UpdatedReplicas < workload.Count || observation.Replicas > workload.Count {
+	if observation.replacing() {
 		limit = workload.deployTimeout()
+	}
+	if now.Sub(start) >= limit && observation.allReadyButNotHeld(workload, now, false) {
+		// 全台がそろって Ready で、10 秒たっていないだけ。今の状態を保つ
+		if workload.wasDegraded() {
+			state.Status = WorkloadDegraded
+			state.Reasons = append([]Reason{}, workload.Reasons...)
+		}
+		return state
 	}
 	if now.Sub(start) >= limit {
 		state.Status = WorkloadDegraded
