@@ -46,13 +46,13 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 | 反映の差の見つけ方 | 注釈のハッシュに加えて、こちらが決めた項目が、実際の Deployment と Service でもその値かを比べる(`equality.Semantic.DeepDerivative`。Kubernetes が足した項目は無視される)。`replicas`、イメージ、env などを手で変えられても戻す。`paused` と Service の `type`、`ownerReferences` も見る |
 | 置き換え方 | Deployment は、変えられない `selector` を除いて、`spec` を丸ごと置き換える。項目を選んで写すと、後の段階で足した項目が黙って抜けるため |
 | 置き換える直前の読み直し | してよいが、判断に使ったものと UID と `metadata.generation` が同じことを確かめ、違えば失敗にして次の回に任せる。確かめないと、二重のリーダーのとき、古い判断で新しい内容を上書きできてしまうため |
-| ConfigMap と Secret が消されたとき | 使える台数が `count` に足りない間は、差が無くても毎回作り直しを試す(`AlreadyExists` は続ける)。読む権限が無くても、参照先が無いまま止まり続けないようにするため |
+| ConfigMap と Secret が消されたとき | 使える台数が `count` に足りない間は、差が無くても毎回作り直しを試す(`AlreadyExists` は続ける)。読む権限が無くても、参照先が無いまま止まり続けないようにするため。中身が変わっていない回は、これに失敗しても(復号できないなど)、Service と Deployment の反映は続け、失敗は最後に返す。台数を減らすことや止めることが、鍵の問題でできなくならないように |
 | 復号する時 | ConfigMap と Secret を実際に作る直前だけ。差が無い回と、削除では復号しない(`concepts.md` の「秘密の値」) |
 | Tenant の用意ができていないとき | reconciler は、Tenant の `status` が `ready` の間だけ、中の Workload を反映する。通信の制限と上限が無いまま Pod を動かさないため |
 | 持ち主の違うもの | 自分のものとは、`app.kubernetes.io/managed-by` と `launchs.org/workload-id` の両方が合うもの。判定は `shared/model` の1つの関数で行う。同じ名前の違うものがあれば、reconciler も watcher も触らずに失敗を返し、行も消さない(動いているものを、DB から見えなくしないため。人が片付ける) |
 | 行を消す条件 | Deployment が無く、終わっていない Pod も残っていないこと |
 | Pod の数え方 | `phase` が `Failed` と `Succeeded` の Pod は数えない。一時的なディスクの超過で追い出された Pod の記録は、台数を減らしても残るので、数えると `stopped` にならないため |
-| 1つの Tenant の Pod の数 | ResourceQuota の `pods` で上限を付ける(reconciler の環境変数 `MAX_PODS_PER_TENANT`、既定 150)。小さな Pod を大量に作って、ノードの Pod の枠(既定 110)と IP を使い切れるため。API の `quota` には出さない |
+| 1つの Tenant の Pod の数 | ResourceQuota の `pods` で上限を付ける(reconciler の環境変数 `MAX_PODS_PER_TENANT`、既定 50。ノードの枠より十分小さくする。既定の `quota` で、既定の大きさの Pod は CPU の上限で 8 個までなので、普段は当たらない。1つの Workload を 50 台より多く動かす Tenant があるなら、ノードの数に合わせて上げる)。小さな Pod を大量に作って、ノードの Pod の枠(既定 110)と IP を使い切れるため。API の `quota` には出さない |
 | Kubernetes を呼ぶ速さ | client-go の既定(1 秒 5 回)では、Workload 50 個で1周に 10 秒かかる(実測)。`shared/kube` で 1 秒 100 回、一度に 200 回までにする。informer への移行は段階 9 |
 | Pod の安全の設定 | `automountServiceAccountToken: false`、`enableServiceLinks: false`(他の Workload の情報が env に混ざらないように)、`seccompProfile: RuntimeDefault`、`capabilities.drop: [NET_RAW]`(同じノードの他の Tenant に、偽の ARP などでなりすませないように)。RuntimeClass は環境変数 `RUNTIME_CLASS_NAME`(reconciler。空なら付けず、起動時に警告を出す) |
 | watcher の判断(段階 2) | `count` が 0 で Pod が残っていなければ `stopped`。全台が今の版で使える状態なら `running` にして `observed_spec_version` を今の版にする。それ以外は `progressing`。`reasons` は空の配列。`degraded` と理由は段階 3 |

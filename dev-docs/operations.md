@@ -12,6 +12,7 @@ NetworkPolicy だけでは、利用者のコンテナを閉じ込めきれない
 | Pod からの IPv6(リンクローカルを含む)を止める | 同じノードの別の Tenant に届く(k3s の標準構成で実測) | Pod から `fe80::` の相手に接続できないこと。使わないなら、ノードの ip6tables で Pod のブリッジからの INPUT と FORWARD を捨てる |
 | ノードから内部のアドレスとメタデータへの通信を、必要なものだけにする | digest で指定されたイメージの取得で、ノードが、利用者の決めたアドレスに要求を送る | ノードのファイアウォールの設定を見る |
 | RuntimeClass(gVisor など)で隔離する | カーネルの脆弱性で、コンテナからホストに抜けられる | `RUNTIME_CLASS_NAME` を設定し、起動時の警告が出ないこと |
+| 終わった Pod の片付けの基準(kube-controller-manager の `terminated-pod-gc-threshold`、既定 12500)を下げる(例: 500) | 追い出しを繰り返す Workload の、終わった Pod の記録が溜まり、クラスタ全体の読み書きが重くなる | kube-controller-manager の引数を見る |
 | kubelet の `podPidsLimit` を設定する | 1つのコンテナが、ノードのプロセスの数を使い切る | kubelet の設定を見る |
 
 ## Kubernetes のバージョンを上げる
