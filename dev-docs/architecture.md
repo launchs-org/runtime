@@ -50,7 +50,7 @@ logger/
   Dockerfile / docs/
   src/                main.go / wire.go / healthcheck.go / config / model(受け取った1件の検証、切り詰め、日ごとのパーティション) / controller(POST /ingest、/healthz) / service(書き込み、片付けの Step) / repository(まとめて挿入、パーティション、片付け)
 otel/collector.yaml    検証用の OTel Collector の設定(受け取ったものを標準出力に出す)
-fluent-bit/           各ノードでログを集める Fluent Bit の設定(fluent-bit.yaml、shape.lua)と、検証用の k3s に置く manifest。task k3s:up が置く
+fluent-bit/           各ノードでログを集める Fluent Bit の設定(fluent-bit.yaml)と、検証用の k3s に置く manifest。task k3s:up が置く
 e2e/                  E2E テスト(task e2e)
 tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)
 tools/service_new.py  task service:new の本体(新しいサービスの骨組みと登録)
@@ -127,7 +127,7 @@ dev-docs/             開発者向けドキュメント
 
 ## ログの収集と保存(段階 7a)
 
-- 各ノードの Fluent Bit(`fluent-bit/`)が `/var/log/containers` を読み、Pod のラベルを付けて、logger の `POST /ingest` に JSON の配列で送る。実行基盤の印(`app.kubernetes.io/managed-by=runner`)の無い Pod のログは、Fluent Bit の時点で捨てる(logger も同じ確認をする)。
+- 各ノードの Fluent Bit(`fluent-bit/`)が `/var/log/containers` を読み、Pod のラベルを付けて(組み込みのフィルタだけ。Lua は使わない)、logger の `POST /ingest` に JSON の配列で送る。実行基盤の印(`app.kubernetes.io/managed-by=runner`)の無い Pod のログは、Fluent Bit の時点で捨てる(logger も同じ確認をする)。
 - logger は全台で受け取る。鍵(`LOGGER_INGEST_KEY`、32 文字以上)を一定時間で比べ、1件ずつ検証して(ラベル、UUID、stream、時刻、行の長さ)、通ったものを1つのトランザクションでまとめて書いてから 200 を返す。1件の不正で、同じ本文の他の行は巻き込まない。鍵が違えば 401、本文が JSON の配列として読めなければ 400、16MiB を超えたら 413、DB に書けなければ 503。Fluent Bit は 5xx と 408 と 429 を送り直し、それ以外の 4xx は送り直さずに捨てる。
 - 日ごと(UTC)のパーティション `logs_YYYYMMDD` は、logger が作る。名前と範囲は `model.Day` が日付から組み立て、外からの文字列は SQL に入れない。リーダーの logger が、起動時と 1 時間ごとに、今日から 2 日先までを作る。受け取りで、行の日のパーティションが無ければ(保存期間の中の日だけ)その場で作る。同時に作っても、`pg_advisory_xact_lock` で順番にするので壊れない。
 - リーダーの logger は、保存期間(`LOG_RETENTION_DAYS`)を過ぎた日のパーティションを丸ごと捨て(`lock_timeout` で、ロックを取れなければ次の回に回す)、`tenants` に無い Tenant のログを小さく分けて消す。

@@ -305,7 +305,7 @@ tasks:
       - >-
         {{.K3S_COMPOSE}} exec -T k3s sh -c
         'kubectl create configmap fluent-bit-config -n launchs-system
-        --from-file=fluent-bit.yaml=/fluent-bit-src/fluent-bit.yaml --from-file=shape.lua=/fluent-bit-src/shape.lua
+        --from-file=fluent-bit.yaml=/fluent-bit-src/fluent-bit.yaml
         --dry-run=client -o yaml | kubectl apply -f -'
       # 鍵は標準入力で渡す(コマンドの引数に書くと、プロセスの一覧から見える)
       - >-

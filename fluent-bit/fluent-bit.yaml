@@ -58,12 +58,48 @@ pipeline:
       k8s-logging.exclude: off
       labels: on
       annotations: off
-    # logger の受け取りの形(time、stream、message、instance と、4 つのラベル)にする。実行基盤の Pod のものだけを残す
-    - name: lua
+    # ここから、logger の受け取りの形(time、stream、message、instance と、4 つのラベル)にする。
+    # Lua は使わない。検証用の k3s で、Lua のフィルタが、起動直後の数千件のレコードを受けて「stack overflow」で
+    # 全部失敗し、失敗したレコードは変わらないまま出力へ流れる(実行基盤のものでない Pod のログまで logger に届く)ことがあった。
+    # 原因は確かめていないので、Lua を避け、組み込みのフィルタだけで組み立てる。
+    # 1. kubernetes の中身を取り出し(接頭辞 k_)、さらに labels の中身を取り出す(接頭辞 l_)。
+    #    接頭辞を付けるので、Pod のラベルの名前が、ログの中身(message など)の名前とぶつからない
+    - name: nest
       match: kube.*
-      script: /fluent-bit/etc/shape.lua
-      call: shape
-      time_as_table: true
+      operation: lift
+      nested_under: kubernetes
+      add_prefix: k_
+    - name: nest
+      match: kube.*
+      operation: lift
+      nested_under: k_labels
+      add_prefix: l_
+    # 2. logger の項目の名前にする(ラベルのキーは、. と / を含んだまま来る)
+    - name: modify
+      match: kube.*
+      rename:
+        - log message
+        - k_pod_name instance
+        - l_app.kubernetes.io/managed-by managed_by
+        - l_launchs.org/tenant-id tenant_id
+        - l_launchs.org/workload-id workload_id
+        - l_launchs.org/spec-version spec_version
+    # 3. 実行基盤が作った Pod のログだけを残す(印が無いレコードは、キーが無いので外れる)。
+    #    他の Pod のログを logger に送らないため。logger も同じ確認をする
+    - name: grep
+      match: kube.*
+      regex: $managed_by ^runner$
+    # 4. logger の項目だけを残す(Pod のそのほかの情報を送らない)。時刻は、出力の time になる
+    - name: record_modifier
+      match: kube.*
+      allowlist_key:
+        - stream
+        - message
+        - instance
+        - managed_by
+        - tenant_id
+        - workload_id
+        - spec_version
 
   outputs:
     - name: http
@@ -72,8 +108,10 @@ pipeline:
       port: ${LOGGER_PORT}
       uri: /ingest
       format: json
-      # 時刻は、行の中の time に入れる。Fluent Bit の付ける date は、使わない
-      json_date_key: false
+      # 時刻は、コンテナランタイムが付けた時刻を、UTC の ISO 8601 のマイクロ秒(2026-12-22T01:02:03.123456Z)で、time に入れる
+      # (出力の実装で、マイクロ秒までと確かめた: src/flb_pack.c の FLB_PACK_JSON_DATE_ISO8601)
+      json_date_key: time
+      json_date_format: iso8601
       header: Authorization Bearer ${LOGGER_INGEST_KEY}
       # logger に届くまで、再送をやめない(溜める上限は下の storage.total_limit_size)
       retry_limit: no_limits
