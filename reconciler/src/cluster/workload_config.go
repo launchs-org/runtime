@@ -13,13 +13,14 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// configName は、版ごとの ConfigMap と Secret の名前(<name>-v<version>-<持ち主の UID の先頭 8 文字>)。
+// configName は、版ごとの ConfigMap と Secret の名前(<name>-v<version>-<持ち主の UID の先頭 8 文字>-<Spec の行のハッシュ 8 文字>)。
 // UID を入れるのは、Deployment を作り直したときに、古い Deployment の ConfigMap と Secret(まだ消えていない)と
-// 名前がぶつかって、中身の違うものを「作ってある」と誤って使わないため。読む権限を持たなくても、
-// 名前だけで持ち主が決まる(dev-docs/rbac.md)。
+// 名前がぶつかって、中身の違うものを「作ってある」と誤って使わないため。Spec の行のハッシュ(暗号文のまま、作った時刻を含む)を入れるのは、
+// DB を戻すなどで同じ版の番号に違う中身が入ったときに、同じ理由で取り違えないため。読む権限を持たなくても、
+// 名前だけで中身が決まる(dev-docs/rbac.md)。
 func configName(workload model.Workload, owner *appsv1.Deployment) string {
 	uid := string(owner.UID)
-	return fmt.Sprintf("%s-v%d-%s", workload.Name, workload.Spec.Version, uid[:min(len(uid), 8)])
+	return fmt.Sprintf("%s-v%d-%s-%s", workload.Name, workload.Spec.Version, uid[:min(len(uid), 8)], workload.Spec.Fingerprint)
 }
 
 // versionLabels は、版ごとの ConfigMap と Secret に付けるラベル。
@@ -94,18 +95,29 @@ func secretManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.S
 }
 
 // serviceManifest は、ポートのある Workload の Service を組み立てる。ポートが無ければ nil(作らない)。
-// Service のポートには名前を付け、targetPort は番号にする(コンテナ側のポートには名前が無いため)。
 func serviceManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.Service {
 	if len(workload.Spec.Ports) == 0 {
 		return nil
 	}
+	return serviceWithPorts(workload, owner, servicePorts(workload))
+}
+
+// servicePorts は、新しい版のポートを、Service のポートにする。
+// ポートには protocol と番号の名前(portName)を付け、targetPort も同じ名前にする。
+// 番号にすると、番号を変えるデプロイの間に、旧い Instance へ届かなくなるため。
+func servicePorts(workload model.Workload) []corev1.ServicePort {
 	ports := make([]corev1.ServicePort, 0, len(workload.Spec.Ports))
 	for _, port := range workload.Spec.Ports {
+		name := portName(port.Protocol, port.Number)
 		ports = append(ports, corev1.ServicePort{
-			Name: port.Name, Port: int32(port.Number), Protocol: transport(port.Protocol),
-			TargetPort: intstr.FromInt32(int32(port.Number)),
+			Name: name, Port: int32(port.Number), Protocol: transport(port.Protocol), TargetPort: intstr.FromString(name),
 		})
 	}
+	return ports
+}
+
+// serviceWithPorts は、Workload の Service を、与えられたポートで組み立てる。
+func serviceWithPorts(workload model.Workload, owner *appsv1.Deployment, ports []corev1.ServicePort) *corev1.Service {
 	return &corev1.Service{
 		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Service"},
 		ObjectMeta: metav1.ObjectMeta{

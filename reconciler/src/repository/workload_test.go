@@ -4,6 +4,7 @@ package repository
 
 import (
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -90,7 +91,7 @@ func TestWorkloadRepository_List(test *testing.T) {
 		len(ok.Spec.Env) != 2 || !ok.Spec.Env[1].Secret || ok.Spec.Env[1].Ciphertext != "x" || ok.Spec.Env[1].KeyID != "k" ||
 		ok.Spec.Env[0].Value == nil || *ok.Spec.Env[0].Value != "1" || *ok.Spec.Files[0].Content != "body" ||
 		ok.Spec.Ports[0].Port != 80 || ok.Spec.CPUMillis != 250 || ok.Spec.MemoryMiB != 256 || ok.Spec.EphemeralStorageMiB != 1024 ||
-		ok.Spec.StopGraceSeconds != 30 || ok.Spec.DeployTimeoutSeconds != 300 {
+		ok.Spec.StopGraceSeconds != 30 || ok.Spec.DeployTimeoutSeconds != 300 || !ok.Spec.CreatedAt.Equal(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)) || ok.Generation != 1 {
 		test.Errorf("Spec を読むはずが %+v でした", ok.Spec)
 	}
 	if records[byName["waiting"]].TenantReady || !records[byName["going"]].DeleteRequested || !records[byName["tenantgone"]].TenantDeleting {
@@ -102,7 +103,7 @@ func TestWorkloadRepository_List(test *testing.T) {
 	}
 }
 
-// TestWorkloadRepository_Wanted は、作る直前の確認が、行の消去と、Workload と Tenant の削除の受け付けで false になることを確かめる。
+// TestWorkloadRepository_Wanted は、作る前と置き換える前の確認が、行の消去、Workload と Tenant の削除の受け付け、generation の違いで false になることを確かめる。
 func TestWorkloadRepository_Wanted(test *testing.T) {
 	db, err := database.Open(testdb.Create(test))
 	if err != nil {
@@ -116,18 +117,20 @@ func TestWorkloadRepository_Wanted(test *testing.T) {
 
 	repo := NewWorkloadRepository(db)
 	cases := []struct {
-		name string
-		id   string
-		want bool
+		name       string
+		id         string
+		generation int64
+		want       bool
 	}{
-		{"行があり、削除中でなければ true", "0190a1b2-0000-7000-8000-0000000000a1", true},
-		{"Workload が削除中なら false", "0190a1b2-0000-7000-8000-0000000000a2", false},
-		{"Tenant が削除中なら false", "0190a1b2-0000-7000-8000-0000000000a3", false},
-		{"行が消えていれば false", "0190a1b2-0000-7000-8000-0000000000ff", false},
+		{"行があり、削除中でなく、generation が同じなら true", "0190a1b2-0000-7000-8000-0000000000a1", 1, true},
+		{"generation が進んでいれば false(巻き戻しなどで、判断に使った行ではなくなった)", "0190a1b2-0000-7000-8000-0000000000a1", 0, false},
+		{"Workload が削除中なら false", "0190a1b2-0000-7000-8000-0000000000a2", 1, false},
+		{"Tenant が削除中なら false", "0190a1b2-0000-7000-8000-0000000000a3", 1, false},
+		{"行が消えていれば false", "0190a1b2-0000-7000-8000-0000000000ff", 1, false},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			got, err := repo.Wanted(test.Context(), sharedmodel.WorkloadID(testCase.id))
+			got, err := repo.Wanted(test.Context(), sharedmodel.WorkloadID(testCase.id), testCase.generation)
 			if err != nil || got != testCase.want {
 				test.Errorf("%v のはずが %v、%v でした", testCase.want, got, err)
 			}

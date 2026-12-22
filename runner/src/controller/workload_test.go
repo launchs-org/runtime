@@ -33,6 +33,7 @@ type fakeWorkloadService struct {
 	limit       int
 	cursor      string
 	version     int
+	specInput   model.SpecInput // Deploy が受け取った入力
 }
 
 // Create は、受け取った入力を記録する。

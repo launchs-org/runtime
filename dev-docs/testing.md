@@ -103,7 +103,7 @@ Tenant:
 ### service
 
 - Workload の作成: レジストリでタグを digest にしてから保存する。レジストリに無ければ `image_not_found`、問い合わせに失敗したら `registry_unavailable`。
-- Spec の送信: 中身が違えば版を 1 増やし、同じなら版を作らずに今の版を返す。
+- Spec の送信: 中身が違えば、一番大きい版 + 1 の版を作り、同じなら版を作らずに今の版を返す。秘密でない項目が違えば、秘密の値を復号しない。
 - 巻き戻し: 版が無ければ 404。Route が使っているポートが無い、Volume が無い、専有の Volume を他が使っている、のそれぞれで 409。
 - Workload の鍵で、`api_permissions` を含む Spec の送信と、権限の変わる巻き戻しは 403。
 - 再起動: `restart_generation` が 1 増える。版は変わらない。

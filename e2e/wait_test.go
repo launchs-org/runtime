@@ -31,3 +31,24 @@ func eventually(test *testing.T, timeout time.Duration, description string, cond
 		time.Sleep(pollInterval)
 	}
 }
+
+// consistently は、duration の間、check が true を返し続けることを確かめる。
+// 「何も起きない」ことを確かめるときに使う。決まった時間だけ止まる(time.Sleep)のではなく、その間も確かめ続けるので、
+// 途中で起きたら、すぐに失敗にできる。
+func consistently(test *testing.T, duration time.Duration, description string, check func() (ok bool, detail string)) {
+	test.Helper()
+	deadline := time.NewTimer(duration)
+	defer deadline.Stop()
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+	for {
+		if ok, detail := check(); !ok {
+			test.Fatalf("%s が %s の間続くはずが、途中で崩れました(%s)", description, duration, detail)
+		}
+		select {
+		case <-deadline.C:
+			return
+		case <-ticker.C:
+		}
+	}
+}

@@ -218,8 +218,10 @@ func (workload Workload) Cursor() WorkloadCursor {
 	return WorkloadCursor{CreatedAt: workload.record.CreatedAt, ID: workload.record.ID}
 }
 
-// checkChangeable は、変えてよい状態かを確かめる。削除中の Workload と、削除中の Tenant の中の Workload は変えられない。
-func (workload Workload) checkChangeable() error {
+// CheckAcceptsChange は、変えてよい状態かを確かめる。削除中の Workload(ErrWorkloadDeleting)と、
+// 削除中の Tenant の中の Workload(ErrTenantDeleting)は変えられない。
+// 台数、デプロイ、巻き戻しが、保存の中で使う。レジストリに問い合わせる前に断るために、service も使う。
+func (workload Workload) CheckAcceptsChange() error {
 	if workload.record.DeleteRequestedAt != nil {
 		return ErrWorkloadDeleting
 	}
@@ -234,7 +236,7 @@ func (workload Workload) checkChangeable() error {
 // 同じ台数への変更は何も変わらないので、generation も updated_at も変えない
 // (PaaS が送り直すたびに progressing に戻って、成功の判断が遅れないようにするため)。
 func (workload *Workload) Scale(count Count, now time.Time) error {
-	if err := workload.checkChangeable(); err != nil {
+	if err := workload.CheckAcceptsChange(); err != nil {
 		return err
 	}
 	value := count.Int()

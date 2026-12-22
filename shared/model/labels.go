@@ -16,6 +16,9 @@ const (
 	// AnnotationManifestHash は、Kubernetes に送った manifest のハッシュ。
 	// Kubernetes が書き足す既定値に影響されずに、作り方が変わったかを比べるために付ける。
 	AnnotationManifestHash = "launchs.org/manifest-hash"
+	// AnnotationServingPorts は、Deployment に付ける、最後に入れ替えが終わった版が受けていたポート(`t80,u53` の形)。
+	// 入れ替えの途中や失敗が続く間も、Service が古い版のポートを忘れないために、今の Service からは読まずに、ここに持つ。
+	AnnotationServingPorts = "launchs.org/serving-ports"
 	// LabelPodSecurityEnforce は、Pod Security の強制の水準を指定する namespace のラベル。
 	LabelPodSecurityEnforce = "pod-security.kubernetes.io/enforce"
 	// TenantObjectName は、Tenant の namespace の中に作る NetworkPolicy と ResourceQuota の名前。

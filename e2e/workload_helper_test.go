@@ -200,11 +200,16 @@ func podLogs(ctx context.Context, tenantID, podName string) (string, error) {
 }
 
 // waitLogs は、Workload の Pod のログに marker が出るのを待ち、そのログを返す。
+// 消えている途中の Pod(古い版の Pod が、止める指示の後も猶予の間は残る)のログは見ない。
+// 見ると、入れ替わる前の古い Pod のログで、新しい版に切り替わったと誤って判断するため。
 func waitLogs(test *testing.T, tenantID, workloadID, marker string, timeout time.Duration) string {
 	test.Helper()
 	var logs string
 	eventually(test, timeout, "Pod のログに "+marker+" が出ること", func() (bool, string, error) {
 		for _, pod := range podsOf(test, tenantID, workloadID) {
+			if pod.DeletionTimestamp != nil {
+				continue
+			}
 			text, err := podLogs(test.Context(), tenantID, pod.Name)
 			if err != nil {
 				continue // 起動の前は読めない。待つ

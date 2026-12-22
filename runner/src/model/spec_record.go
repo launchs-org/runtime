@@ -86,9 +86,42 @@ func (spec Spec) Record(workloadID sharedmodel.WorkloadID, seal Sealer) (SpecRec
 	return record, nil
 }
 
+// Opener は、秘密の値を復号する関数。復号の鍵を持つのは service なので、model は関数として受け取る。
+// Sealer と同じく、置き場所(Slot)を渡す。
+type Opener func(sealed secret.Sealed, slot secret.Slot) (secret.Value, error)
+
+// RestoreSpecWithSecrets は、DB から読んだ行を、秘密の値を復号して Spec に戻す。新しい版と今の版の比較に使う。
+// 復号に失敗したら、どの項目かだけを付けて返す(値、鍵、暗号文は、エラーの文に入れない)。
+func RestoreSpecWithSecrets(record SpecRecord, open Opener) (Spec, error) {
+	spec := RestoreSpec(record)
+	for index, item := range record.Env {
+		if !item.Secret {
+			continue
+		}
+		value, err := open(secret.Sealed{Ciphertext: item.Ciphertext, KeyID: item.KeyID},
+			secret.Slot{WorkloadID: record.WorkloadID.String(), Version: record.Version, Kind: secret.SlotEnv, Name: item.Name})
+		if err != nil {
+			return Spec{}, fmt.Errorf("環境変数 %s の復号: %w", item.Name, err)
+		}
+		spec.env[index].value = value
+	}
+	for index, item := range record.Files {
+		if !item.Secret {
+			continue
+		}
+		value, err := open(secret.Sealed{Ciphertext: item.Ciphertext, KeyID: item.KeyID},
+			secret.Slot{WorkloadID: record.WorkloadID.String(), Version: record.Version, Kind: secret.SlotFile, Name: item.Path})
+		if err != nil {
+			return Spec{}, fmt.Errorf("ファイル %s の復号: %w", item.Path, err)
+		}
+		spec.files[index].content = value
+	}
+	return spec, nil
+}
+
 // RestoreSpec は、DB から読んだ行を Spec に戻す。
 // 秘密の値は復号せず、値を持たない形(名前と secret の印だけ)で戻す。API は値を返さないので、復号は要らない。
-// 新しい版と今の版の比較(段階 3)で復号が要るときは、そのときに足す。
+// 比べるために復号が要るときは RestoreSpecWithSecrets を使う。
 func RestoreSpec(record SpecRecord) Spec {
 	spec := Spec{
 		version: record.Version, image: ImageRef(record.Image), digest: ImageDigest(record.ImageDigest),

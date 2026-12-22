@@ -70,6 +70,14 @@ func withHash(meta metav1.ObjectMeta, hash string) metav1.ObjectMeta {
 	return annotated
 }
 
+// withServing は、古い版のポートを、注釈に書いたメタ情報を返す。set が false なら、注釈を付けない。
+func withServing(meta metav1.ObjectMeta, plan servingPlan) metav1.ObjectMeta {
+	if plan.carriedSet {
+		meta.Annotations[sharedmodel.AnnotationServingPorts] = plan.carriedValue
+	}
+	return meta
+}
+
 // mergeMeta は、あるべき姿のラベルと注釈を、今あるものに重ねる。
 // Kubernetes が付けたラベル(kubernetes.io/metadata.name など)を消さないよう、置き換えずに重ねる。
 func mergeMeta(existing *metav1.ObjectMeta, desired metav1.ObjectMeta) {

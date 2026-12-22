@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +72,35 @@ func TestWorkload_EnvAndFiles(test *testing.T) {
 	assertSecretOnlyMarked(test, created.ID)
 	assertStoredSafely(test, created.ID)
 	assertKubernetesStorage(test, "t-"+tenantRow.ID, "content")
+}
+
+// TestWorkload_ScaleUpFromZeroContent は、env と files を持つ Workload を 0 台で作り、台数を増やすと、
+// 設定の無い Pod が起動に失敗せず(増やす前に ConfigMap と Secret を作る)、中身が、秘密の値も含めて届くことを確かめる。
+func TestWorkload_ScaleUpFromZeroContent(test *testing.T) {
+	test.Parallel()
+	tenantRow := createReadyTenant(test, "e2e-wl-zero-content", nil)
+	body := workloadBody("zero", 0, map[string]any{
+		"command": []string{"sh"},
+		"args":    []string{"-c", contentScript, "sh", "arg-" + literalArg},
+		"env": []map[string]any{
+			{"name": "PLAIN_VAR", "value": plainEnvValue},
+			{"name": "SECRET_VAR", "value": secretEnvValue, "secret": true},
+		},
+		"files": []map[string]any{
+			{"path": "/etc/e2e/plain.txt", "content": plainFileBody},
+			{"path": "/etc/e2e/secret.txt", "content": secretFileBody, "secret": true},
+		},
+	})
+	created := createWorkload(test, tenantRow.ID, body)
+	waitWorkload(test, created.ID, "stopped", 60*time.Second, func(current workload) bool { return current.Status == "stopped" })
+	scaleWorkload(test, created.ID, 1)
+	waitRunning(test, created.ID, 1)
+	logs := waitLogs(test, tenantRow.ID, created.ID, "MARK", 60*time.Second)
+	for _, want := range []string{"PLAIN_VAR=" + plainEnvValue, "SECRET_VAR=" + secretEnvValue, "PLAIN_FILE=" + plainFileBody, "SECRET_FILE=" + secretFileBody} {
+		if !strings.Contains(logs, want) {
+			test.Errorf("0 台から増やしても %q が届くはずが、ログは次のとおりでした:\n%s", want, logs)
+		}
+	}
 }
 
 // assertSpecListHasOne は、Spec の一覧に、版 1 の1件だけが入っていることを確かめる。
@@ -168,18 +198,19 @@ func assertKubernetesStorage(test *testing.T, namespace, name string) {
 	assertDeploymentHoldsNoValues(test, namespace, name, configMap)
 }
 
-// assertConfigName は、Secret の名前が <name>-v<版>-<持ち主の Deployment の UID の先頭 8 文字> であることを確かめ、その名前を返す。
+// assertConfigName は、Secret の名前が <name>-v<版>-<持ち主の Deployment の UID の先頭 8 文字>-<Spec の行の指紋の 8 桁の 16 進数> であることを確かめ、その名前を返す。
+// 指紋の値は、暗号文と作った時刻から決まるので、形だけを確かめる(値の決まり方は reconciler の単体テストで確かめている)。
 func assertConfigName(test *testing.T, namespace, name, secretName string) string {
 	test.Helper()
 	owner, err := env.kube.AppsV1().Deployments(namespace).Get(test.Context(), name, metav1.GetOptions{})
 	if err != nil {
 		test.Fatal(err)
 	}
-	wantName := name + "-v1-" + string(owner.UID)[:8]
-	if secretName != wantName {
-		test.Errorf("Secret の名前が %s のはずが %s でした", wantName, secretName)
+	prefix := name + "-v1-" + string(owner.UID)[:8] + "-"
+	if !regexp.MustCompile("^" + regexp.QuoteMeta(prefix) + "[0-9a-f]{8}$").MatchString(secretName) {
+		test.Errorf("Secret の名前が %s と 8 桁の 16 進数のはずが %s でした", prefix, secretName)
 	}
-	return wantName
+	return secretName
 }
 
 // assertDeploymentHoldsNoValues は、Deployment に値が直接書かれておらず、ConfigMap の持ち主が Deployment であることを確かめる。
