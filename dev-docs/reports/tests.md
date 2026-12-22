@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 113 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 637 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 113 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(52 本)
@@ -80,14 +80,15 @@ Go のテストの関数は 636 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestConfig_LoadDefaults` | 任意の値の既定が仕様(行 64KiB、保存 7 日、片付け 10 分)どおりであることを確かめる。 |  |
 | `TestConfig_LoadInvalid` | 数や時間として読めない値を断ることを確かめる。 |  |
 
-## logger/src/controller(12 本)
+## logger/src/controller(13 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
 | `TestIngestController_Auth` | 鍵が無いか違えば 401 で、本文を読まず、書きもしないことを確かめる。 |  |
 | `TestIngestController_Status` | 本文の読み方ごとの応答の番号を確かめる(送り直して直るものは 5xx、直らないものは 4xx)。 |  |
 | `TestIngestController_BodyReadFailure` | 本文の受信が切れた、時間切れになったときは 503 で、書かないことを確かめる (Fluent Bit は 4xx を送り直さずに捨てるので、直るものを 4xx にしてはいけない)。 |  |
-| `TestIngestController_Busy` | 同時に処理する本文が上限に達していたら、本文を読まずに 503 を返し、終われば受け付けることを確かめる。 |  |
+| `TestIngestController_Busy` | 同時に処理する本文が上限に達していて、待っても空かなければ、本文を読まずに 503 を返し、終われば受け付けることを確かめる。 |  |
+| `TestIngestController_Waits` | 枠が空くまで待った呼び出しを断らずに受け取り、待つ数が上限なら待たせずに断ることを確かめる。 すぐに断ると、一斉の送り直しで、いつまでも入らない行が出るため。 |  |
 | `TestDecodeEntries_NoUpfrontAllocation` | 要素の多い本文を読んでも、要素の数だけ先に確保しないことを確かめる (16MiB の [1,1,...] で、ヒープが 2.7GB になったことがあるため)。読み込みの途中の山は、ここでは測れない。 |  |
 | `TestIngestController_MalformedElement` | 読めない1件が、同じ本文のほかの行を巻き込まず、数えて捨てられることを確かめる。 |  |
 | `TestIngestController_TooLarge` | 本文が 16MiB を超えたら 413 で、書かないことを確かめる。 |  |
