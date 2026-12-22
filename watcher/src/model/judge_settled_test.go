@@ -240,3 +240,18 @@ func staleGeneration(observation WorkloadObservation) WorkloadObservation {
 	observation.ObservedGeneration = observation.Generation - 1
 	return observation
 }
+
+// TestWorkloadObservation_JudgeSettledSticky は、反映の後に一度 degraded にしたら、入れ替えが始まって期限が伸びても、
+// 使える数が count に戻るまで degraded のままで、理由(instances_unavailable を含む)を引き継ぐことを確かめる。
+func TestWorkloadObservation_JudgeSettledSticky(test *testing.T) {
+	now := testNow()
+	workload := withDegraded(settledWorkload(timePointer(now.Add(-70*time.Second))), sharedmodel.ReasonOOMKilled)
+	workload.Reasons = append(workload.Reasons, Reason{Code: sharedmodel.ReasonInstancesUnavailable, Message: "m"})
+	state := replacing(steadyObservation(now, readyPod(now), newPod(now))).Judge(workload, now)
+	if state.Status != WorkloadDegraded || !sameCodes(codesOf(state.Reasons), []string{sharedmodel.ReasonOOMKilled, sharedmodel.ReasonInstancesUnavailable}) {
+		test.Errorf("degraded のまま、理由を引き継ぐはずが %s、%v でした", state.Status, codesOf(state.Reasons))
+	}
+	if back := steadyObservation(now).Judge(workload, now); back.Status != WorkloadRunning || len(back.Reasons) != 0 {
+		test.Errorf("使える数が戻れば running のはずが %+v でした", back)
+	}
+}

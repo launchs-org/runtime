@@ -32,7 +32,7 @@ func podObservation(pod *corev1.Pod) model.PodObservation {
 		if running := status.State.Running; running != nil && running.StartedAt.After(observed.StartedAt) {
 			observed.StartedAt = running.StartedAt.Time
 		}
-		observed.Problems = append(observed.Problems, containerProblems(status)...)
+		observed.Problems = append(observed.Problems, containerProblems(status, killedMeansOOM(pod, status.Name))...)
 	}
 	return observed
 }
@@ -50,7 +50,7 @@ func lastTransition(pod *corev1.Pod) time.Time {
 
 // containerProblems は、コンテナの今の待ち(waiting)と、今と前回の終了(terminated)から、問題を取り出す。
 // 前回の終了も見るのは、再起動を待っている間は、今の状態が待ちになり、終了の理由(OOMKilled など)が前回の方にしか残らないため。
-func containerProblems(status *corev1.ContainerStatus) []model.PodProblem {
+func containerProblems(status *corev1.ContainerStatus, killedIsOOM bool) []model.PodProblem {
 	var problems []model.PodProblem
 	if waiting := status.State.Waiting; waiting != nil {
 		if code := waitingCode(waiting.Reason); code != "" {
@@ -62,12 +62,27 @@ func containerProblems(status *corev1.ContainerStatus) []model.PodProblem {
 			continue
 		}
 		code := sharedmodel.ReasonCrashLoop
-		if terminated.Reason == "OOMKilled" {
+		if terminated.Reason == "OOMKilled" || (killedIsOOM && terminated.ExitCode == 137 && terminated.Reason == "Error") {
 			code = sharedmodel.ReasonOOMKilled
 		}
 		problems = append(problems, model.PodProblem{Code: code, At: terminated.FinishedAt.Time})
 	}
 	return problems
+}
+
+// killedMeansOOM は、終了コード 137(強制終了)で理由が Error のコンテナを、メモリ不足とみなしてよいかを返す。
+// ランタイムによっては(検証用の環境、gVisor)、メモリ不足の kill を OOMKilled と報告しないため。
+// liveness が付いていると、確認の失敗で止められたのと区別できず、消えている途中の Pod は、消すために止められたので、みなさない。
+func killedMeansOOM(pod *corev1.Pod, containerName string) bool {
+	if pod.DeletionTimestamp != nil {
+		return false
+	}
+	for index := range pod.Spec.Containers {
+		if pod.Spec.Containers[index].Name == containerName && pod.Spec.Containers[index].LivenessProbe != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // waitingCode は、コンテナが待っている理由(Kubernetes の言葉)を、実行基盤の理由の code にする。どれでもなければ空(入れない)。

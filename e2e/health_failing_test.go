@@ -55,15 +55,12 @@ func TestHealth_OutOfMemory(test *testing.T) {
 		"resources": map[string]any{"memory_mib": 16},
 	})
 	// コンテナの最初のプロセスそのもの(tail)がメモリを使い切る。sh を通すと、kill されるのが子になる。
-	// 検証用の k3s の runtime が Error(137)と報告する環境では、このテストは失敗になる(飛ばさない)
+	// 検証用の k3s の runtime は OOMKilled でなく Error(137)と報告するので、137 を oom_killed とみなす判断で確かめる
 	var degraded workload
 	eventually(test, 150*time.Second, "degraded で reasons に oom_killed が入ること", func() (bool, string, error) {
 		degraded = getWorkload(test, created.ID)
 		if degraded.Status == "degraded" && hasReason(degraded, "oom_killed") {
 			return true, "", nil
-		}
-		if killedWithoutOOMReport(test, tenantRow.ID, created.ID) {
-			test.Fatalf("メモリ不足で kill されたのに、runtime が OOMKilled と報告しません(Error / 137)。飛ばさずに失敗にします: %s", describePods(test, tenantRow.ID, created.ID))
 		}
 		return false, summarize(degraded) + " | " + describePods(test, tenantRow.ID, created.ID), nil
 	})
@@ -73,20 +70,6 @@ func TestHealth_OutOfMemory(test *testing.T) {
 	if current := getWorkload(test, created.ID); hasReason(current, "deploy_timeout") {
 		test.Errorf("時間切れの理由は付かないはずが %v でした", reasonCodes(current))
 	}
-}
-
-// killedWithoutOOMReport は、新しい版のコンテナが 137 で kill され、3 回以上再起動しても、理由が OOMKilled と報告されないかを返す。
-func killedWithoutOOMReport(test *testing.T, tenantID, workloadID string) bool {
-	test.Helper()
-	for _, pod := range podsOf(test, tenantID, workloadID) {
-		for _, status := range pod.Status.ContainerStatuses {
-			last := status.LastTerminationState.Terminated
-			if last != nil && last.ExitCode == 137 && last.Reason != "OOMKilled" && status.RestartCount >= 3 {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // TestHealth_ImagePullFailure は、取れないイメージに image_pull_failed が付き、時間切れで degraded になることを確かめる。

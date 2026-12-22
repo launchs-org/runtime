@@ -186,11 +186,10 @@ func (observation WorkloadObservation) judgeSettled(workload Workload, state Wor
 		}
 		return state
 	}
-	if now.Sub(start) >= limit {
+	// 一度 degraded にしたら、使える数が count に戻るまで degraded のまま(入れ替えが始まって期限が伸びても取り下げない)
+	if now.Sub(start) >= limit || workload.wasDegraded() {
 		state.Status = WorkloadDegraded
-		if len(found) == 0 && workload.wasDegraded() {
-			found = workload.carriedCodes()
-		}
+		found = workload.withCarried(found)
 		found = append(found, model.ReasonInstancesUnavailable)
 	}
 	state.Reasons = orderReasons(found)

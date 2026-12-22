@@ -318,6 +318,7 @@ paths:
       description: |
         反映の完了は `spec_version` と `observed_spec_version` が同じで `status` が `running` のとき。
         失敗は `status` が `degraded`(job は `failed`)で、理由は `reasons` にある。
+        `oom_killed` は、`OOMKilled` の終了に加えて、liveness の無いコンテナの終了コード 137(強制終了。ランタイムによっては、メモリ不足でも `OOMKilled` と報告されない)でも付く。
         `degraded` は、新しい版の反映が `deploy_timeout_seconds` の間に終わらないとき、待っても直らない理由が出たとき、
         反映が終わった後に使える台数が `count` に足りない状態が 60 秒続いたときに付く。直れば `running` に戻る。
         反映が終わるまで(`spec_version` と `observed_spec_version` が違う間)に付く `reasons` は、新しい版の Instance のものだけ。

@@ -73,6 +73,52 @@ func TestPodObservation_Codes(test *testing.T) {
 	})
 }
 
+// killedPod は、前回、終了コード 137 と reason で終了したコンテナの Pod。
+func killedPod(reason string, liveness, deleting bool) *corev1.Pod {
+	result := terminatedPod(reason, time.Date(2026, 12, 22, 11, 0, 0, 0, time.UTC))
+	result.Status.ContainerStatuses[0].Name = "c"
+	result.Status.ContainerStatuses[0].LastTerminationState.Terminated.ExitCode = 137
+	result.Spec.Containers = []corev1.Container{{Name: "c"}}
+	if liveness {
+		result.Spec.Containers[0].LivenessProbe = &corev1.Probe{}
+	}
+	if deleting {
+		now := metav1.NewTime(time.Now())
+		result.DeletionTimestamp = &now
+	}
+	return result
+}
+
+// TestPodObservation_Killed は、終了コード 137 を、liveness が無く消えている途中でもないときだけ oom_killed とみなすことを確かめる。
+func TestPodObservation_Killed(test *testing.T) {
+	cases := []struct {
+		name string
+		pod  *corev1.Pod
+		want string
+	}{
+		{"OOMKilled はそのまま", killedPod("OOMKilled", true, true), sharedmodel.ReasonOOMKilled},
+		{"137 で Error、liveness 無しは oom_killed", killedPod("Error", false, false), sharedmodel.ReasonOOMKilled},
+		{"137 で Error、liveness 有りは crash_loop", killedPod("Error", true, false), sharedmodel.ReasonCrashLoop},
+		{"137 で Error、消えている途中は crash_loop", killedPod("Error", false, true), sharedmodel.ReasonCrashLoop},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			problems := podObservation(testCase.pod).Problems
+			if got := problems[len(problems)-1].Code; got != testCase.want {
+				test.Errorf("%s のはずが %s でした", testCase.want, got)
+			}
+		})
+	}
+	test.Run("終了コード 1 は crash_loop", func(test *testing.T) {
+		result := killedPod("Error", false, false)
+		result.Status.ContainerStatuses[0].LastTerminationState.Terminated.ExitCode = 1
+		problems := podObservation(result).Problems
+		if got := problems[len(problems)-1].Code; got != sharedmodel.ReasonCrashLoop {
+			test.Errorf("crash_loop のはずが %s でした", got)
+		}
+	})
+}
+
 // TestPodObservation_Fields は、版、再起動の回数の注釈、準備の時刻、動き始めた時刻を読むことを確かめる。
 func TestPodObservation_Fields(test *testing.T) {
 	ready := time.Date(2026, 12, 22, 11, 59, 0, 0, time.UTC)

@@ -32,7 +32,7 @@ func reasonMessage(code string) string {
 	case model.ReasonCreateContainerConfigError:
 		return "コンテナの設定を作れません(設定の ConfigMap や Secret が使えない可能性があります)"
 	case model.ReasonOOMKilled:
-		return "メモリの上限を超えて終了しました"
+		return "メモリの上限を超えて止められました(終了コード 137 の強制終了を含む)"
 	case model.ReasonQuotaExceeded:
 		return "Tenant の上限を超えるため、Instance を作れません"
 	case model.ReasonUnschedulable:
