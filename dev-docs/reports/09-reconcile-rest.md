@@ -34,6 +34,8 @@
 |---|---|---|---|
 | /code-review(medium、9a) | 必須 | 片付けられないものが 20 件たまると、後ろの片付けが止まる | 続きの位置を回をまたいで持ち、失敗しても後ろへ進む(`TestCleanupStep_Pages`、`TestCleanupRepository_Pages`) |
 | 同上 | 必須 | リーダーが重なると、巻き戻した直後の版の ConfigMap と Secret を消すことがある | 消す直前に DB で確かめ直し、間を短くした。完全には防げないが、起きても次の回に作り直される(`TestCleanupStep_Reused`) |
+| /code-review(low、9b) | 必須 | 途中で止めた移行をやり直すと、入れ替え中のものを待たずに次を置き換え、同時の数を超える | 入れ替えが一度も終わっていないものも対象にして、終わるまで待つ(`TestClient_Outdated`) |
+| 同上 | 必須 | 期限に下限(30 秒)を当てていないので、短い期限の古い版が、正常でも失敗になる | watcher と同じ下限を使う(`TestManifestMigration_ShortTimeout`) |
 
 ## 確かめていないこと
 
