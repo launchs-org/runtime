@@ -220,3 +220,25 @@ Authorization: Bearer {{paasApiKey}}
 ### Workload のログの追尾(SSE)。切れたら Last-Event-ID に最後の id を付けて繋ぎ直す
 GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/logs?follow=true
 Authorization: Bearer {{paasApiKey}}
+
+### Volume を作る
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/volumes
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "name": "data", "size_gib": 1, "shared": false }
+
+### Volume の一覧
+GET {{baseUrl}}/api/v1/tenants/{{tenantId}}/volumes
+Authorization: Bearer {{paasApiKey}}
+
+### 容量を増やす(減らせない)
+PATCH {{baseUrl}}/api/v1/volumes/{{volumeId}}
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "size_gib": 2 }
+
+### Volume を削除する
+DELETE {{baseUrl}}/api/v1/volumes/{{volumeId}}
+Authorization: Bearer {{paasApiKey}}

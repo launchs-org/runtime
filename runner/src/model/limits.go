@@ -12,6 +12,7 @@ type Limits struct {
 	MaxDeployTimeoutSeconds int
 	MaxJobRetries           int // job の retries
 	MaxJobTimeoutSeconds    int // job の timeout_seconds
+	MaxVolumeGiB            int // Volume の size_gib
 }
 
 // maxStopGraceSeconds は、止めるときの猶予の上限。変えられない(concepts.md)。

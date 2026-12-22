@@ -1,6 +1,6 @@
 # 段階 5: Volume
 
-- 状態: 下書き
+- 状態: 承認済み(2026-12-23)
 - ブランチ: `runner/volume`(5a: API と DB)、`reconciler/volume`(5b: PVC の反映と状態)、`runner/mounts`(5c: Spec の mounts)
 - 元の計画: `dev-docs/plan.md` の段階 5
 
@@ -14,7 +14,7 @@ Workload を消しても、中身を差し替えても残るデータの入れ�
 
 | 問い | 決めたこと |
 |---|---|
-| 共有の Volume(`shared: true`) | (利用者に聞く) |
+| 共有の Volume(`shared: true`)(2026-12-23、利用者) | 受け付ける。本番は Longhorn の予定。検証用の環境では確かめられないので、Longhorn のある環境で手で確かめる |
 | ストレージクラス | reconciler の環境変数 `STORAGE_CLASS_NAME`(専有)と `SHARED_STORAGE_CLASS_NAME`(共有)。空なら、クラスタの既定のストレージクラス。検証用の環境は `local-path` |
 | 容量を増やせないストレージ | runner は受け付ける(StorageClass を読む権限が無いため)。reconciler の更新が断られたら、`status` は `resizing` のままで、`reason` に「このストレージは容量を増やせません」を出す |
 | `ready` の判断 | PVC ができていて、`Bound` か、まだ使う Workload が無いので `Pending`(`local-path` は、最初にマウントする Pod ができるまで作られないため) |

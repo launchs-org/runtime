@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-22 22:18 JST
+最終更新: 2026-12-22 23:10 JST
 
 [← コードの索引](README.md)
 
@@ -238,6 +238,26 @@ HTTP の入出力を担当する
 | `tenantIDFrom` | 関数 | パスの tenant_id を読む |
 | `listLimit` | 関数 | クエリの limit を読む |
 | `writeTenantError` | 関数 | service のエラーを HTTP の番号とエラーの形にする |
+
+### [volume.go](../../../runner/src/controller/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `VolumeService` | interface | controller が必要とする Volume の手順(service.VolumeService が満たす) |
+| `VolumeController` | 構造体 | Volume の API を担当する |
+| `NewVolumeController` | 関数 | VolumeController を作る |
+| `createVolumeRequest` | 構造体 | Volume の作成の本文 |
+| `resizeVolumeRequest` | 構造体 | 容量の変更の本文 |
+| `volumeResponse` | 構造体 | Volume の応答(runner/docs/openapi.yaml の Volume) |
+| `newVolumeResponse` | 関数 | Volume を応答の形にする |
+| `VolumeController.create` | メソッド | POST /api/v1/tenants/{tenant_id}/volumes |
+| `VolumeController.get` | メソッド | GET /api/v1/volumes/{volume_id} |
+| `VolumeController.list` | メソッド | GET /api/v1/tenants/{tenant_id}/volumes |
+| `VolumeController.resize` | メソッド | PATCH /api/v1/volumes/{volume_id} |
+| `VolumeController.remove` | メソッド | DELETE /api/v1/volumes/{volume_id} |
+| `respondVolume` | 関数 | 手順の結果を、Volume かエラーの応答にする |
+| `volumeIDFrom` | 関数 | パスの volume_id を読む |
+| `writeVolumeError` | 関数 | Volume に関わるエラーを HTTP の番号とエラーの形にする |
 
 ### [workload.go](../../../runner/src/controller/workload.go)
 
@@ -617,6 +637,37 @@ runner だけが使うモデルを持つ
 |---|---|---|
 | `TenantPage` | 構造体 | Tenant の一覧の1ページ分 |
 
+### [volume.go](../../../runner/src/model/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `VolumeStatus` | 型 | API で返す Volume の状態 |
+| `NewVolumeID` | 関数 | 新しい Volume の ID(UUID v7)を発行する |
+| `ParseVolumeID` | 関数 | 文字列を Volume の ID として読む |
+| `VolumeInput` | 構造体 | API で受け取った Volume の作成の要求 |
+| `VolumeRecord` | 構造体 | DB の1行と Volume を行き来するための値 |
+| `Volume` | 構造体 | Workload を消しても残る、データの入れ物 |
+| `NewVolume` | 関数 | 作成の要求を確かめて、Volume を作る |
+| `volumeSize` | 関数 | 容量を確かめる |
+| `RestoreVolume` | 関数 | DB から読んだ行を Volume に戻す |
+| `Volume.Record` | メソッド | DB に書くための値を返す |
+| `Volume.Status` | メソッド | API で返す状態を決める |
+| `Volume.Reason` | メソッド | 状態の理由を返す |
+| `Volume.Cursor` | メソッド | この Volume を最後に返した一覧の続きの位置を返す |
+| `VolumeBudget` | 構造体 | Tenant の Volume の容量の上限と、他の Volume が使っている分 |
+| `VolumeBudget.Admit` | メソッド | 容量 sizeGiB の Volume を持てるかを確かめる |
+| `Volume.Resize` | メソッド | 容量を増やす |
+| `Volume.RequestDelete` | メソッド | 削除を受け付けた印を付ける |
+
+### [volume_cursor.go](../../../runner/src/model/volume_cursor.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `VolumeCursor` | 構造体 | Volume の一覧の続きの位置 |
+| `VolumeCursor.Encode` | メソッド | 中身を見せない文字列にする |
+| `DecodeVolumeCursor` | 関数 | Encode した文字列を元に戻す |
+| `VolumePage` | 構造体 | Volume の一覧の1ページ分 |
+
 ### [workload.go](../../../runner/src/model/workload.go)
 
 | 名前 | 種類 | 何をするか |
@@ -773,6 +824,25 @@ runner が使う DB の操作を持つ
 | `TenantRepository.List` | メソッド | 作った順(created_at、id)に、cursor の続きから最大 limit 件を読む |
 | `TenantRepository.Update` | メソッド | 1つのトランザクションの中で、行を FOR UPDATE でロックして読み、change を適用して保存する |
 
+### [volume.go](../../../runner/src/repository/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `volumeRow` | 構造体 | volumes の行のうち、runner が書く列(dev-docs/database.md) |
+| `volumeRow.TableName` | メソッド | GORM に、この構造体が volumes テーブルの行であることを伝える |
+| `volumeView` | 構造体 | API で返すために読む行 |
+| `VolumeRepository` | 構造体 | runner が使う volumes テーブルの操作 |
+| `NewVolumeRepository` | 関数 | VolumeRepository を作る |
+| `volumeQuery` | 関数 | Volume を Tenant の状態つきで読む問い合わせ |
+| `volumeView.volume` | メソッド | 読んだ行を model の値に戻す |
+| `newVolumeRow` | 関数 | model の Volume から、書く行を作る |
+| `volumeBudget` | 関数 | Tenant の容量の上限と、except 以外の Volume の合計を読む |
+| `VolumeRepository.Create` | メソッド | Tenant を FOR UPDATE でロックし、容量の合計の上限を確かめて、Volume を保存する |
+| `VolumeRepository.Get` | メソッド | Volume を読む |
+| `VolumeRepository.List` | メソッド | Tenant の中の Volume を、作った順に cursor の続きから最大 limit 件読む |
+| `VolumeRepository.Update` | メソッド | Tenant → Volume の順にロックして読み、change を適用して保存する |
+| `VolumeRepository.lockedRead` | メソッド | Volume を読む |
+
 ### [workload.go](../../../runner/src/repository/workload.go)
 
 | 名前 | 種類 | 何をするか |
@@ -928,6 +998,19 @@ runner の手順を組み立てる
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `TenantService.List` | メソッド | Tenant を作った順に、1ページ分返す |
+
+### [volume.go](../../../runner/src/service/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `VolumeStore` | interface | service が必要とする Volume の保存の操作(repository が満たす) |
+| `VolumeService` | 構造体 | Volume の作成、取得、一覧、容量の変更、削除の手順を組み立てる |
+| `NewVolumeService` | 関数 | VolumeService を作る |
+| `VolumeService.Create` | メソッド | Tenant の中に Volume を作る |
+| `VolumeService.Get` | メソッド | Volume を返す |
+| `VolumeService.List` | メソッド | Tenant の中の Volume を1ページ分返す |
+| `VolumeService.Resize` | メソッド | 容量を増やす |
+| `VolumeService.Delete` | メソッド | Volume の削除を受け付ける |
 
 ### [workload.go](../../../runner/src/service/workload.go)
 

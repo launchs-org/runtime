@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-22 21:13 JST
+最終更新: 2026-12-22 23:10 JST
 
 [← コードの索引](README.md)
 
@@ -201,6 +201,8 @@ Kubernetes への接続を担当する
 | `WorkloadType` | 型 | Workload の種類 |
 | `WorkloadID.OwnedBy` | メソッド | Kubernetes のものの印(ラベル)が、実行基盤が作った、この Workload のものを示すかを返す |
 | `ReasonOrder` | 関数 | reasons の並び順(大事な順) |
+| `VolumeID` | 型 | Volume の ID(UUID v7) |
+| `VolumeID.String` | メソッド | ID の文字列を返す |
 
 ## shared/secret
 

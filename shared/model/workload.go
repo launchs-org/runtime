@@ -78,3 +78,11 @@ func ReasonOrder() []string {
 		ReasonDeployTimeout, ReasonInstancesUnavailable,
 	}
 }
+
+// VolumeID は Volume の ID(UUID v7)。
+type VolumeID string
+
+// String は ID の文字列を返す。
+func (id VolumeID) String() string {
+	return string(id)
+}

@@ -134,6 +134,8 @@
 - 2026-12-22: 段階 7b の追尾を runner/logs-follow で実装した。同時の追尾は runner の1台ごとに `MAX_LOG_FOLLOWS`(既定 200)。読み込みは専用の接続 10 本(本体は 30 本にした)。
 - 2026-12-22: 段階 4(job)の仕様書(dev-docs/specs/04-job.md)を承認。結果を記録して 30 秒後に Pod を消す、時間の上限はやり直し全部の合計、job の ports と health_check は 400、実行を始めた後に Job が無くなっていたら作り直さず failed(列 job_started_at)。
 - 2026-12-22: 段階 4a(job の API と DB)を runner/job で実装した。実行と結果の記録は 4b。
+- 2026-12-23: 段階 5(Volume)の仕様書を承認。共有の Volume は受け付ける(本番は Longhorn の予定)。
+- 2026-12-23: 段階 5a(Volume の API と DB)を runner/volume で実装した。watcher が実際の容量を `observed_size_gib` に書き、要求より小さい間は API で `resizing`(増やした直後に `ready` と返さないため)。
 
 ## まだ無いもの
 

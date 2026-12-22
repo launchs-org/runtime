@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 572 本。うち E2E(検証用の k3s)が 46 本、本物の PostgreSQL を使うものが 96 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 581 本。うち E2E(検証用の k3s)が 46 本、本物の PostgreSQL を使うものが 98 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(46 本)
@@ -344,7 +344,7 @@ Go のテストの関数は 572 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestConfig_MemoryLimitBelowMinimum` | MAX_MEMORY_MIB が 16 未満なら起動を止めることを確かめる。 16 未満の上限では、どんな値も通らず、省いた項目の既定値(上限の値)でもコンテナが起動できないため。 |  |
 | `TestConfig_DeployTimeoutLimitBelowMinimum` | MAX_DEPLOY_TIMEOUT_SECONDS が 30 未満なら起動を止めることを確かめる。 30 未満の上限では、省いた項目の既定値(上限の値)でも、必ず時間切れになるため。 |  |
 
-## runner/src/controller(38 本)
+## runner/src/controller(39 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -370,6 +370,7 @@ Go のテストの関数は 572 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestTenantController_List` | 一覧の limit と cursor を確かめる。 |  |
 | `TestTenantController_ListRejects` | 一覧の limit と cursor が不正なときの断り方を確かめる。 |  |
 | `TestTenantController_Auth` | Tenant の API にも既存の認証が効くことを確かめる。 |  |
+| `TestVolumeController_API` | 各 API の番号と応答の形、エラーの code を確かめる。 |  |
 | `TestWorkloadController_ListGiven` | まだ使えない一覧の項目(mounts、api_permissions)が、 省略、null、空の配列なら「送られていない」、それ以外は「送られた」として model に渡ることを確かめる。 |  |
 | `TestWorkloadController_SpecVersionRange` | 版が int32 の範囲の外(DB の問い合わせが失敗する値)でも、500 でなく 404 になることを確かめる。 |  |
 | `TestWorkloadController_SpecListLimit` | Spec の一覧の limit が 1 以上 20 以下で、既定が 10 であることを確かめる。 |  |
@@ -387,7 +388,7 @@ Go のテストの関数は 572 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestInstanceController_List` | Instance の一覧と、Kubernetes に届かないときの 503 を確かめる。 |  |
 | `TestWorkloadController_RequiresAuth` | Workload の API も、鍵が無ければ 401 になることを確かめる。 |  |
 
-## runner/src/model(75 本)
+## runner/src/model(79 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -452,6 +453,10 @@ Go のテストの関数は 572 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestTenantCursor_Decode` | cursor が元に戻ることと、壊れた文字列を断ることを確かめる。 |  |
 | `TestTenantCursor_Range` | 時刻が範囲の外(負、西暦 10000 年以降)の cursor を断ることを確かめる。 範囲の外の時刻を DB に渡すと問い合わせが失敗して 500 になるので、400 にする。 |  |
 | `TestTenant_CheckAcceptsWorkloads` | 削除中の Tenant だけが Workload の作成を受け付けないことを確かめる。 |  |
+| `TestVolume_New` | name と容量の端を確かめる。 |  |
+| `TestVolume_Status` | watcher の列と削除の受け付けから状態を決めることを確かめる。 |  |
+| `TestVolume_Resize` | 増やすだけであること、上限、途中の変更、削除中を確かめる。 |  |
+| `TestVolumeCursor_Decode` | cursor が元に戻ることと、壊れた cursor を断ることを確かめる。 |  |
 | `TestSpec_Job` | job の項目の既定値、範囲の端、使えない項目を確かめる。 |  |
 | `TestWorkload_Job` | job の最初の状態と、long_running だけの操作を断ることを確かめる。 |  |
 | `TestWorkloadRequest_New` | name、type、count の決まりと、複数の誤りを一度に返すことを確かめる。 |  |
@@ -489,7 +494,7 @@ Go のテストの関数は 572 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestClient_Pinned` | docker.io の省略形が補われ、レジストリの名前から書く形になることを確かめる。 |  |
 | `TestClassify_Cancel` | 呼び出し側の取り消しも「問い合わせられない」になる(イメージが無いとは言わない)ことを確かめる。 |  |
 
-## runner/src/repository(54 本)
+## runner/src/repository(56 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -504,6 +509,8 @@ Go のテストの関数は 572 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestTenantRepository_Delete` | 削除の受け付けが最初の時刻のまま残ることを確かめる。 | 使う |
 | `TestTenantRepository_List` | 作った順に並び、cursor で重複も抜けもなく最後まで読めることを確かめる。 | 使う |
 | `TestTenantRepository_ConcurrentUpdate` | 同時の変更が行ロックで順番に処理され、片方の更新が消えないことを確かめる。 1 つ目がロックを持ったまま止まり、2 つ目がロックを待つのを確かめてから、1 つ目を進める。 | 使う |
+| `TestVolumeRepository_Operations` | 保存、一覧、容量の変更、削除の受け付け、name の一意を確かめる。 | 使う |
+| `TestVolumeRepository_QuotaConcurrent` | 同時に作っても、合計の上限を超えないことを確かめる。 | 使う |
 | `TestWorkloadRepository_WriteColumns` | 保存で書く列が、workloadRow の列のうち、作るときに決まって変わらないもの(id など)を除いたすべてであることを確かめる。 列を足したのに、書く列に足し忘れる(restart_generation のように、変えても保存されない)ことを防ぐ。 |  |
 | `TestWorkloadRepository_ChooseSpecVersions` | Spec の一覧の切り方(件数、中身の大きさ、最低 1 件)を確かめる。 |  |
 | `TestWorkloadRepository_NoWatcherWrites` | 実際の Create と Update が発行した SQL が、watcher の列を書かないことを確かめる。 SQL の部品を組み立てて調べるのではなく、本物の repository を動かして、発行された SQL を見る。 | 使う |
@@ -548,7 +555,7 @@ Go のテストの関数は 572 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestWorkloadRepository_TenantDeletingStatus` | Tenant が削除中なら、中の Workload の状態が deleting になることを確かめる。 | 使う |
 | `TestWorkloadRepository_Specs` | Spec の取得と、版の新しい順の一覧と、無い版と無い Workload のエラーを確かめる。 | 使う |
 
-## runner/src/service(37 本)
+## runner/src/service(39 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -578,6 +585,8 @@ Go のテストの関数は 572 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestTenantService_Delete` | 削除の受け付けを確かめる。 |  |
 | `TestTenantService_List` | ページ分けを確かめる。 |  |
 | `TestTenantService_ListEdges` | 件数がちょうど limit のときと、不正な cursor、保存の失敗を確かめる。 |  |
+| `TestVolumeService_Operations` | 作成、取得、一覧の区切り、容量の変更、削除を確かめる。 |  |
+| `TestVolumeService_Errors` | 入力の誤りと、保存の失敗がそのまま返ることを確かめる。 |  |
 | `TestWorkloadService_Create` | digest に固定してから保存し、秘密の値だけが暗号化されることを確かめる。 |  |
 | `TestWorkloadService_CreateCountZero` | count 0 で作ると stopped から始まることを確かめる。 |  |
 | `TestWorkloadService_CreateRejects` | 断る場合に、レジストリにも DB にも触れないことを確かめる。 |  |

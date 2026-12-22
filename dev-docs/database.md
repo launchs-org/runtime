@@ -153,6 +153,7 @@ Spec の mounts。Volume をどの Workload が使っているかを探すため
 | `delete_requested_at` | `timestamptz` | runner | |
 | `status` | `text` | watcher | `creating` / `ready` / `resizing`(PVC の容量が `size_gib` より小さい間) |
 | `reason` | `text` | watcher | |
+| `observed_size_gib` | `integer` | watcher | 実際に使える容量。`size_gib` より小さい間は、API で `resizing` と返す(増やした直後に `ready` と返さないため) |
 | `created_at` / `updated_at` | `timestamptz` | runner | |
 
 ### routes
