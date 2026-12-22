@@ -96,9 +96,13 @@ spec:
             - name: config
               mountPath: /fluent-bit/etc
               readOnly: true
-            # /var/log/containers のファイルは、/var/log/pods へのシンボリックリンクなので、/var/log ごと読み取り専用で渡す
-            - name: varlog
-              mountPath: /var/log
+            # /var/log/containers のファイルは、/var/log/pods へのシンボリックリンクなので、2つだけを、同じパスで読み取り専用で渡す
+            # (/var/log ごと渡さない。ノードのほかのログを読ませないため)
+            - name: varlogcontainers
+              mountPath: /var/log/containers
+              readOnly: true
+            - name: varlogpods
+              mountPath: /var/log/pods
               readOnly: true
             # 読んだ位置(tail.db)と、送れない間に溜めるファイル(storage)。ノードのディスクに持つ
             - name: state
@@ -107,9 +111,12 @@ spec:
         - name: config
           configMap:
             name: fluent-bit-config
-        - name: varlog
+        - name: varlogcontainers
           hostPath:
-            path: /var/log
+            path: /var/log/containers
+        - name: varlogpods
+          hostPath:
+            path: /var/log/pods
         - name: state
           hostPath:
             path: /var/lib/fluent-bit

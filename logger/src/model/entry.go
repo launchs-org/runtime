@@ -55,6 +55,8 @@ type RawEntry struct {
 	TenantID    string `json:"tenant_id"`
 	WorkloadID  string `json:"workload_id"`
 	SpecVersion string `json:"spec_version"`
+	// Partial は、続きがある行(CRI の P)なら "true"。Fluent Bit は行をつながずに、この印だけを付けて送る
+	Partial string `json:"partial"`
 }
 
 // Entry は、検証を通った1行のログ。保存できる値だけを持つ。
@@ -66,7 +68,9 @@ type Entry struct {
 	SpecVersion int
 	Stream      string
 	Message     string
-	truncated   bool
+	// Partial は、ランタイムが 16KiB ごとに分けた行の、続きがある方(最後の行ではない)かを表す
+	Partial   bool
+	truncated bool
 }
 
 // Truncated は、長すぎて切った行かを返す(メトリクスに数える)。
@@ -116,7 +120,7 @@ func (policy EntryPolicy) Build(raw RawEntry, now time.Time) (Entry, error) {
 	message, truncated := policy.fitMessage(sanitize(raw.Message))
 	return Entry{
 		Time: moment, TenantID: tenantID, WorkloadID: workloadID, Instance: instance,
-		SpecVersion: specVersion, Stream: raw.Stream, Message: message, truncated: truncated,
+		SpecVersion: specVersion, Stream: raw.Stream, Message: message, Partial: raw.Partial == "true", truncated: truncated,
 	}, nil
 }
 

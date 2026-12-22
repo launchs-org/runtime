@@ -15,8 +15,9 @@ const aheadDays = 2
 // orphanBatchSize は、消した Tenant のログを、1回の DELETE で消す行の数。大きなロックと長いトランザクションを避けるため、小さくする。
 const orphanBatchSize = 1000
 
-// orphanMaxBatches は、1回の仕事で消す回数の上限。溜まっていても、1回の仕事が長く続かないようにし、続きは次の回に回す。
-const orphanMaxBatches = 100
+// maxClockSkew は、logger の時計と DB の時計の違いの上限。これを超えたら、古いパーティションを捨てない。
+// logger の時計が進んでいると、まだ要るログを捨ててしまうため(捨てたものは戻せない)。
+const maxClockSkew = 5 * time.Minute
 
 // PartitionManager は、パーティションの作成と一覧と削除、消した Tenant のログの削除を持つ(repository.LogRepository)。
 type PartitionManager interface {
@@ -26,8 +27,12 @@ type PartitionManager interface {
 	ListPartitions(ctx context.Context) ([]model.Day, error)
 	// DropPartition は、日の子の表を捨てる。ロックを取れなければ、捨てずに false を返す。
 	DropPartition(ctx context.Context, day model.Day) (bool, error)
-	// DeleteOrphanedTenantLogs は、無い Tenant のログを limit 行まで消し、消した数を返す。
-	DeleteOrphanedTenantLogs(ctx context.Context, limit int) (int64, error)
+	// OrphanedTenants は、logs にあって tenants に無い Tenant の ID を返す(索引の飛ばし読みで集め、ログの全体は読まない)。
+	OrphanedTenants(ctx context.Context) ([]string, error)
+	// DeleteTenantLogs は、Tenant のログを limit 行まで消し、消した数を返す。
+	DeleteTenantLogs(ctx context.Context, tenantID string, limit int) (int64, error)
+	// DatabaseTime は、DB の今の時刻を返す。
+	DatabaseTime(ctx context.Context) (time.Time, error)
 }
 
 // PartitionStep は、先の日のパーティションを作る(リーダーだけが行う)。
@@ -77,6 +82,15 @@ func (step *ExpireStep) Run(ctx context.Context) error {
 		return err
 	}
 	now := step.now()
+	// 捨てる前に、DB の時計と比べる。logger の時計だけが進んでいると、まだ要るログを捨ててしまうため
+	databaseNow, err := step.store.DatabaseTime(ctx)
+	if err != nil {
+		return err
+	}
+	if skew := now.Sub(databaseNow).Abs(); skew > maxClockSkew {
+		slog.WarnContext(ctx, "logger の時計と DB の時計が大きく違うので、古いパーティションを捨てません", "skew_seconds", int(skew.Seconds()))
+		return nil
+	}
 	for _, day := range days {
 		if !step.retention.Expired(day, now) {
 			continue
@@ -94,34 +108,50 @@ func (step *ExpireStep) Run(ctx context.Context) error {
 	return nil
 }
 
-// OrphanStep は、消えた Tenant のログを、小さく分けて消す(リーダーだけが行う)。
+// OrphanStep は、消えた Tenant のログを、Tenant ごとに小さく分けて消す(リーダーだけが行う)。
 type OrphanStep struct {
-	store PartitionManager
+	store  PartitionManager
+	budget time.Duration // 1回の仕事の時間の上限(次の回までの間隔より短くする)
 }
 
-// NewOrphanStep は OrphanStep を作る。
-func NewOrphanStep(store PartitionManager) *OrphanStep {
-	return &OrphanStep{store: store}
+// NewOrphanStep は OrphanStep を作る。budget は、1回の仕事で消し続ける時間の上限。
+func NewOrphanStep(store PartitionManager, budget time.Duration) *OrphanStep {
+	return &OrphanStep{store: store, budget: budget}
 }
 
 // Name は仕事の名前を返す。
 func (step *OrphanStep) Name() string { return "orphans" }
 
-// Run は、tenants に無い Tenant のログを消す。1回の仕事で消す量には上限があり、残りは次の回に消す。
+// Run は、tenants に無い Tenant のログを、消し終わるか、時間の上限になるまで消す。
+// 消す Tenant は索引の飛ばし読みで集め、1 時間以内に消し終える決まりを守るため、残っている間は次の回を待たずに続ける。
+// 時間の上限に達したら、残りは次の回に回す。
 func (step *OrphanStep) Run(ctx context.Context) error {
-	var total int64
-	for batch := 0; batch < orphanMaxBatches; batch++ {
-		deleted, err := step.store.DeleteOrphanedTenantLogs(ctx, orphanBatchSize)
-		if err != nil {
-			return err
-		}
-		total += deleted
-		if deleted < orphanBatchSize {
-			break
-		}
+	ctx, cancel := context.WithTimeout(ctx, step.budget)
+	defer cancel()
+	tenants, err := step.store.OrphanedTenants(ctx)
+	if err != nil {
+		return err
 	}
-	if total > 0 {
-		slog.InfoContext(ctx, "消した Tenant のログを消しました", "rows", total)
+	var total int64
+	defer func() {
+		if total > 0 {
+			slog.InfoContext(context.WithoutCancel(ctx), "消した Tenant のログを消しました", "rows", total)
+		}
+	}()
+	for _, tenantID := range tenants {
+		for {
+			deleted, err := step.store.DeleteTenantLogs(ctx, tenantID, orphanBatchSize)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil // 時間の上限か停止。残りは次の回に回す
+				}
+				return err
+			}
+			total += deleted
+			if deleted < orphanBatchSize {
+				break
+			}
+		}
 	}
 	return nil
 }

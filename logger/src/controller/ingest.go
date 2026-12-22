@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -26,22 +27,30 @@ type Ingester interface {
 	Ingest(ctx context.Context, raws []model.RawEntry, malformed int) (model.IngestResult, error)
 }
 
+// maxConcurrentIngests は、同時に処理する本文の数。超えたら 503 で、送り直してもらう。
+// logger が止まった後は、全ノードの Fluent Bit が一斉に送り直すので、DB の接続(10)を使い切らず、
+// 本文を読んで溜めるメモリも増やしすぎないようにするため。
+const maxConcurrentIngests = 8
+
 // IngestController は POST /ingest を担当する。Fluent Bit が JSON の配列で送ってくる。
 type IngestController struct {
 	authenticator Authenticator
 	ingester      Ingester
+	slots         chan struct{} // 同時に処理する本文の数を数える
+	refusals      *RefusalWarner
 }
 
 // NewIngestController は IngestController を作る。
-func NewIngestController(authenticator Authenticator, ingester Ingester) *IngestController {
-	return &IngestController{authenticator: authenticator, ingester: ingester}
+func NewIngestController(authenticator Authenticator, ingester Ingester, refusals *RefusalWarner) *IngestController {
+	return &IngestController{authenticator: authenticator, ingester: ingester, refusals: refusals, slots: make(chan struct{}, maxConcurrentIngests)}
 }
 
 // handle は本文を読んで書く。
 //
 //   - 鍵が無いか違えば 401(本文は読まない)
-//   - 本文が上限を超えたら 413、JSON の配列として読めなければ 400(送り直しても直らないので、Fluent Bit が捨てる)
-//   - DB に書けなければ 503(Fluent Bit が送り直す)
+//   - 同時に処理する数を超えていたら 503(本文は読まない)
+//   - 本文が上限を超えたら 413、JSON の書き方が正しくなければ 400(送り直しても直らないので、Fluent Bit が捨てる)
+//   - 本文の受信が途中で切れた、時間切れになった、DB に書けなければ 503(Fluent Bit が送り直す。直る可能性があるため)
 //
 // 受け取った中身(利用者のログ)は、logger 自身のログにもエラーにも出さない。
 func (ctrl *IngestController) handle(writer http.ResponseWriter, request *http.Request) {
@@ -50,50 +59,90 @@ func (ctrl *IngestController) handle(writer http.ResponseWriter, request *http.R
 		// どの方式で認証すればよいかを伝える(RFC 9110)
 		writer.Header().Set("WWW-Authenticate", `Bearer realm="launchs-logger"`)
 		writeError(writer, http.StatusUnauthorized, codeUnauthorized, "Authorization: Bearer <鍵> を正しく付けてください")
+		ctrl.refusals.Refused(request.Context(), http.StatusUnauthorized)
+		return
+	}
+	select {
+	case ctrl.slots <- struct{}{}:
+		defer func() { <-ctrl.slots }()
+	default:
+		writer.Header().Set("Retry-After", "1")
+		writeError(writer, http.StatusServiceUnavailable, codeBusy, "同時に処理できる数を超えています。送り直してください")
+		ctrl.refusals.Refused(request.Context(), http.StatusServiceUnavailable)
 		return
 	}
 	raws, malformed, err := decodeEntries(http.MaxBytesReader(writer, request.Body, maxIngestBytes))
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(writer, http.StatusRequestEntityTooLarge, codeRequestTooLarge, "本文が大きすぎます")
-			return
-		}
-		writeError(writer, http.StatusBadRequest, codeInvalidRequest, "本文が JSON の配列として読めません")
+		status, code, message := classifyBodyError(err)
+		writeError(writer, status, code, message)
+		ctrl.refusals.Refused(request.Context(), status)
 		return
 	}
 	result, err := ctrl.ingester.Ingest(request.Context(), raws, malformed)
 	if err != nil {
 		slog.WarnContext(request.Context(), "ログを書けませんでした。送り直してもらいます", "error", err)
 		writeError(writer, http.StatusServiceUnavailable, codeWriteFailed, "ログを書けませんでした。送り直してください")
+		ctrl.refusals.Refused(request.Context(), http.StatusServiceUnavailable)
 		return
 	}
 	writeJSON(writer, http.StatusOK, result)
 }
 
-// decodeEntries は、本文の JSON の配列を1件ずつ読む。読めない1件は、本文の全体を失敗にせず、数えて捨てる。
-// 1件の不正が、同じ本文のほかの行を巻き込まないようにするため。配列として読めなければエラー。
+// classifyBodyError は、本文を読めなかった理由を、応答の番号と code に分ける。
+// 送り直しても直らないもの(大きすぎる、JSON の書き方の誤り)だけ 4xx にする。Fluent Bit は 4xx を捨てるので、
+// 途中で切れた、時間切れになったなど、送り直せば直るものを 4xx にすると、ログが失われるため。
+func classifyBodyError(err error) (status int, code, message string) {
+	var tooLarge *http.MaxBytesError
+	var syntaxError *json.SyntaxError
+	switch {
+	case errors.As(err, &tooLarge):
+		return http.StatusRequestEntityTooLarge, codeRequestTooLarge, "本文が大きすぎます"
+	case errors.As(err, &syntaxError), errors.Is(err, errNotArray), errors.Is(err, errTrailingData):
+		return http.StatusBadRequest, codeInvalidRequest, "本文が JSON の配列として読めません"
+	default:
+		return http.StatusServiceUnavailable, codeBodyInterrupted, "本文を最後まで受け取れませんでした。送り直してください"
+	}
+}
+
+// errNotArray は、本文の最初が配列でないことを表す。
+var errNotArray = errors.New("本文が配列ではありません")
+
+// errTrailingData は、配列の後ろに続くものがあることを表す。
+var errTrailingData = errors.New("本文に、配列の後ろに続くものがあります")
+
+// decodeEntries は、本文の JSON の配列を1件ずつ読む。読めない1件(型が違う)は、本文の全体を失敗にせず、数えて捨てる。
+// 1件の不正が、同じ本文のほかの行を巻き込まないようにするため。
+// 配列は1件ずつ読み、要素の数だけ先に確保しない(16MiB の `[1,1,...]` が、要素の数のぶんの大きな領域になるのを避ける)。
 func decodeEntries(body io.Reader) (raws []model.RawEntry, malformed int, err error) {
-	var elements []json.RawMessage
 	decoder := json.NewDecoder(body)
-	if err := decoder.Decode(&elements); err != nil {
-		return nil, 0, err
+	first, err := decoder.Token()
+	if err != nil {
+		return nil, 0, fmt.Errorf("本文の読み込み: %w", err)
 	}
-	// 配列の後ろに、さらに何かが続いていたら断る
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		if err == nil {
-			err = errors.New("本文に、配列の後ろに続くものがあります")
-		}
-		return nil, 0, err
+	if delim, isDelim := first.(json.Delim); !isDelim || delim != '[' {
+		return nil, 0, errNotArray
 	}
-	raws = make([]model.RawEntry, 0, len(elements))
-	for _, element := range elements {
+	for decoder.More() {
 		var raw model.RawEntry
-		if err := json.Unmarshal(element, &raw); err != nil {
-			malformed++
-			continue
+		if err := decoder.Decode(&raw); err != nil {
+			var typeError *json.UnmarshalTypeError
+			if errors.As(err, &typeError) {
+				malformed++
+				continue
+			}
+			return nil, 0, fmt.Errorf("本文の読み込み: %w", err)
 		}
 		raws = append(raws, raw)
+	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, 0, fmt.Errorf("本文の読み込み: %w", err)
+	}
+	// 配列の後ろに、さらに何かが続いていたら断る
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return nil, 0, errTrailingData
+		}
+		return nil, 0, fmt.Errorf("本文の読み込み: %w", err)
 	}
 	return raws, malformed, nil
 }

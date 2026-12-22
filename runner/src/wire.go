@@ -19,6 +19,7 @@ import (
 	"github.com/launchs-org/runner/repository"
 	"github.com/launchs-org/runner/service"
 	"github.com/launchs-org/shared/database"
+	"github.com/launchs-org/shared/httpobserve"
 	"github.com/launchs-org/shared/secret"
 	"github.com/launchs-org/shared/telemetry"
 )
@@ -78,7 +79,7 @@ func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*applic
 // 認証の間違いと、DB とクラスタの取り違えに、起動時に気づけるよう、組み立ての途中で確かめる。
 func wireWithTelemetry(ctx context.Context, input settings) (*application, error) {
 	// PostgreSQL に接続する(テーブルは事前に migrate が作成する)
-	db, err := database.Open(input.cfg.DatabaseURL)
+	db, err := database.Open(input.cfg.DatabaseURL, database.WithMaxOpenConns(40))
 	if err != nil {
 		return nil, fmt.Errorf("データベース接続: %w", err)
 	}
@@ -95,7 +96,7 @@ func wireWithTelemetry(ctx context.Context, input settings) (*application, error
 	app.sqlDB = sqlDB
 
 	// 全部の API を計測で包む(/healthz は Wrap の中で外す)
-	observer, err := controller.NewObserver(input.monitoring.TracerProvider(), input.monitoring.MeterProvider(), input.now)
+	observer, err := httpobserve.NewObserver("launchs.runner.api", input.monitoring.TracerProvider(), input.monitoring.MeterProvider(), input.now)
 	if err != nil {
 		_ = sqlDB.Close() // 同上
 		return nil, err

@@ -18,6 +18,9 @@ CREATE TABLE logs (
     spec_version integer NOT NULL,
     stream text NOT NULL CHECK (stream IN ('stdout', 'stderr')),
     message text NOT NULL,
+    -- 続きがある行(CRI の P)か。ランタイムは 16KiB ごとに行を分けるので、つなぐのは使う側にする
+    -- (Fluent Bit でつなぐと溜める量に上限が無く、改行なしで出し続けるコンテナ 1 つで Fluent Bit が落ちるため)
+    partial boolean NOT NULL DEFAULT false,
     PRIMARY KEY (time, id)
 ) PARTITION BY RANGE (time);
 

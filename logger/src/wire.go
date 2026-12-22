@@ -17,6 +17,7 @@ import (
 	"github.com/launchs-org/logger/repository"
 	loggerservice "github.com/launchs-org/logger/service"
 	"github.com/launchs-org/shared/database"
+	"github.com/launchs-org/shared/httpobserve"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/service"
 	"github.com/launchs-org/shared/telemetry"
@@ -77,7 +78,7 @@ type settings struct {
 
 // wireWithTelemetry は、監視ができた後の部品を組み立てる。DB に接続し、できた接続を application が持つ。
 func wireWithTelemetry(cfg config.Config, input settings) (*application, error) {
-	db, err := database.Open(cfg.DatabaseURL)
+	db, err := database.Open(cfg.DatabaseURL, database.WithMaxOpenConns(10))
 	if err != nil {
 		return nil, fmt.Errorf("データベース接続: %w", err)
 	}
@@ -112,7 +113,7 @@ func wireWithDatabase(cfg config.Config, input settings, db *gorm.DB) (*applicat
 	}
 	router := controller.NewRouter(
 		controller.NewHealthController(databaseHealth),
-		controller.NewIngestController(loggerservice.NewAuthService(input.ingestKey), ingestService),
+		controller.NewIngestController(loggerservice.NewAuthService(input.ingestKey), ingestService, controller.NewRefusalWarner(input.now)),
 	)
 
 	leader, err := database.NewLeader(db, serviceName, database.LeaderOptions{})
@@ -125,11 +126,17 @@ func wireWithDatabase(cfg config.Config, input settings, db *gorm.DB) (*applicat
 	steps := []service.Step{
 		loggerservice.NewPartitionStep(logRepository, input.now),
 		loggerservice.NewExpireStep(logRepository, input.retention, input.now),
-		loggerservice.NewOrphanStep(logRepository),
+		loggerservice.NewOrphanStep(logRepository, cfg.MaintenanceInterval*4/5),
 	}
 	// Kubernetes を使わないので、クラスタの確認は無い(nil)
 	loop := service.NewLoop(serviceName, nil, nil, steps, cfg.MaintenanceInterval).Instrument(monitoring.TracerProvider())
-	return &application{telemetry: monitoring, server: newServer(cfg.Addr, router), leader: leader, loop: loop}, nil
+	observer, err := httpobserve.NewObserver("launchs.logger.api", monitoring.TracerProvider(), monitoring.MeterProvider(), input.now)
+	if err != nil {
+		return nil, err
+	}
+	server := newServer(cfg.Addr, router)
+	server.Handler = observer.Wrap(server.Handler)
+	return &application{telemetry: monitoring, server: server, leader: leader, loop: loop}, nil
 }
 
 // newServer は、タイムアウトを設定した HTTP サーバーを作る。遅いクライアントに接続を占有されないようにするため。

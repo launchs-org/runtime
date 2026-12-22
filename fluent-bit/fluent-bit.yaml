@@ -17,6 +17,8 @@ service:
   storage.path: /var/lib/fluent-bit/storage
   storage.sync: normal
   storage.backlog.mem_limit: 16M
+  # メモリに読み込む塊の数。既定の 128 個だと、溜まった後に、メモリの上限(Pod の limits)を超えて落ちる
+  storage.max_chunks_up: 32
   # 再送の間隔は、既定(最大 2000 秒)だと、logger が戻っても長く待つので、最大 10 秒にする
   scheduler.base: 1
   scheduler.cap: 10
@@ -26,23 +28,33 @@ service:
   http_port: 2020
   health_check: on
 
+# containerd(CRI)の行の形: <時刻> <stdout か stderr> <P か F> <本文>。P は、ランタイムが 16KiB ごとに分けた行の、続きがある方。
+# 行をつなぎ直さず、1行ずつ読む。つなぐ(multiline)と、溜める量に上限が無く、改行なしで出し続けるコンテナ 1 つで
+# Fluent Bit のメモリが尽きて落ち、同じノードの全 Tenant のログが止まるため(2026-12-22 に再現)。続きの印は partial に付け、つなぐのは使う側にする
+parsers:
+  - name: cri_line
+    format: regex
+    regex: '^(?<time>[^ ]+) (?<stream>stdout|stderr) (?<logtag>[^ ]*) (?<log>.*)$'
+    time_key: time
+    time_format: '%Y-%m-%dT%H:%M:%S.%L%z'
+
 pipeline:
   inputs:
     - name: tail
-      path: /var/log/containers/*.log
+      # 読むのは Tenant の namespace(t- で始まる)のファイルだけ。ファイル名は <Pod>_<namespace>_<コンテナ>-<ID>.log。
+      # 実行基盤自身と kube-system のログは、集めない
+      path: /var/log/containers/*_t-*_*.log
       tag: kube.*
-      # containerd(CRI)の形。ランタイムが 16KiB ごとに分けた行(P)を、最後の行(F)まで1行に戻す
-      multiline.parser: cri
+      parser: cri_line
       # 読んだ位置を、ノードのファイルに持つ(Fluent Bit が再起動しても、続きから読む)
       db: /var/lib/fluent-bit/tail.db
       db.sync: normal
       # 新しく見つけたファイルは、頭から読む(既定は末尾から。起動直後に出た行を落とさないため)
       read_from_head: true
-      # CRI は、ランタイムが 16KiB ごとに行を分けるので、1行の物理の長さは 17KiB ほど。既定の 32KiB の上限より余裕を持たせる
-      # (上限を超えたファイルは、読むのをやめてしまうため)
+      # 1行の物理の長さは 17KiB ほど。既定の 32KiB の上限(超えると、そのファイルを読むのをやめる)より余裕を持たせる
       buffer_max_size: 256k
-      # 新しいコンテナのファイルを見つける間隔(秒)
-      refresh_interval: 5
+      # 新しいコンテナのファイルを見つける間隔(秒)。長いと、すぐ終わる job のログを取りこぼす
+      refresh_interval: 1
       # 溜める先はノードのディスク。メモリが一杯になっても、読むのを止めずにディスクに溜める
       storage.type: filesystem
       mem_buf_limit: 32MB
@@ -53,6 +65,9 @@ pipeline:
     - name: kubernetes
       match: kube.*
       kube_tag_prefix: kube.var.log.containers.
+      # Pod の情報を読む上限。既定の 32KB だと、env や args の大きい Workload(40KiB など)の情報が読めず、
+      # そのログが、記録も残さず全部捨てられる
+      buffer_size: 2M
       merge_log: off
       k8s-logging.parser: off
       k8s-logging.exclude: off
@@ -84,12 +99,17 @@ pipeline:
         - l_launchs.org/tenant-id tenant_id
         - l_launchs.org/workload-id workload_id
         - l_launchs.org/spec-version spec_version
-    # 3. 実行基盤が作った Pod のログだけを残す(印が無いレコードは、キーが無いので外れる)。
-    #    他の Pod のログを logger に送らないため。logger も同じ確認をする
-    - name: grep
+    # 3. ラベルを取れなかったもの(Pod の情報を読めなかった、実行基盤の Pod でない)も、Fluent Bit では捨てずに logger へ送る。
+    #    logger が、ラベルのそろっていないものを捨てて、数える(ここで黙って捨てると、数えられない)
+    # 4. 続きの印。P(続きがある)なら partial を "true"、F(最後)なら "false" にする
+    - name: modify
       match: kube.*
-      regex: $managed_by ^runner$
-    # 4. logger の項目だけを残す(Pod のそのほかの情報を送らない)。時刻は、出力の time になる
+      set: partial false
+    - name: modify
+      match: kube.*
+      condition: Key_value_equals logtag P
+      set: partial true
+    # 5. logger の項目だけを残す(Pod のそのほかの情報を送らない)。時刻は、出力の time になる
     - name: record_modifier
       match: kube.*
       allowlist_key:
@@ -100,6 +120,7 @@ pipeline:
         - tenant_id
         - workload_id
         - spec_version
+        - partial
 
   outputs:
     - name: http

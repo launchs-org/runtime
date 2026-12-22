@@ -113,18 +113,14 @@ func TestLogRepository_Insert(test *testing.T) {
 	}
 }
 
-// TestLogRepository_InsertIsOneTransaction は、まとめて書く途中(別の INSERT 文)で失敗したら、先に書いた分も入らないことと、
-// 失敗が「パーティションが無い」ことと取り違えられないことを確かめる。
+// TestLogRepository_InsertIsOneTransaction は、まとめて書く行の1つが CHECK に反したら、他の行も入らないことと、
+// 失敗が「パーティションが無い」ことと取り違えられないことを確かめる(stream の CHECK も同じ SQLSTATE 23514 で返る)。
 func TestLogRepository_InsertIsOneTransaction(test *testing.T) {
 	repo, db := openRepository(test)
 	if err := repo.EnsurePartitions(test.Context(), []model.Day{day(0)}); err != nil {
 		test.Fatal(err)
 	}
-	entries := make([]model.Entry, 0, insertBatchSize+10)
-	for index := 0; index < insertBatchSize+9; index++ {
-		entries = append(entries, entry(tenantA, workloadA, 0, fmt.Sprintf("line %d", index)))
-	}
-	// 2 つ目の INSERT 文に入る最後の行だけ、stream の CHECK に反する
+	entries := []model.Entry{entry(tenantA, workloadA, 0, "good")}
 	bad := entry(tenantA, workloadA, 0, "bad")
 	bad.Stream = "bogus"
 	entries = append(entries, bad)
@@ -134,15 +130,7 @@ func TestLogRepository_InsertIsOneTransaction(test *testing.T) {
 		test.Fatalf("CHECK の違反が、パーティションの不足とは別のエラーで返るはずが %v でした", err)
 	}
 	if count := countRows(test, db, "true"); count != 0 {
-		test.Errorf("1 つのトランザクションなので、1 行も入らないはずが %d 行入りました", count)
-	}
-
-	// 不正な行を除けば、同じ数の行が 2 つの INSERT 文に分かれて、全部入る
-	if err := repo.Insert(test.Context(), entries[:len(entries)-1]); err != nil {
-		test.Fatal(err)
-	}
-	if count := countRows(test, db, "true"); count != insertBatchSize+9 {
-		test.Errorf("%d 行入るはずが %d 行でした", insertBatchSize+9, count)
+		test.Errorf("1 つの文なので、1 行も入らないはずが %d 行入りました", count)
 	}
 }
 
@@ -253,8 +241,8 @@ func insertTenant(test *testing.T, db *gorm.DB, id string) {
 	}
 }
 
-// TestLogRepository_DeleteOrphanedTenantLogs は、tenants に無い Tenant のログだけが、小さく分けて消えることを確かめる。
-func TestLogRepository_DeleteOrphanedTenantLogs(test *testing.T) {
+// TestLogRepository_OrphanedTenants は、tenants に無い Tenant の ID だけが、重複なく集まり、Tenant ごとに小さく分けて消えることを確かめる。
+func TestLogRepository_OrphanedTenants(test *testing.T) {
 	repo, db := openRepository(test)
 	insertTenant(test, db, tenantA)
 	if err := repo.EnsurePartitions(test.Context(), []model.Day{day(0), day(-1)}); err != nil {
@@ -267,19 +255,92 @@ func TestLogRepository_DeleteOrphanedTenantLogs(test *testing.T) {
 	if err := repo.Insert(test.Context(), entries); err != nil {
 		test.Fatal(err)
 	}
-
-	deleted, err := repo.DeleteOrphanedTenantLogs(test.Context(), 2)
+	tenants, err := repo.OrphanedTenants(test.Context())
+	if err != nil || len(tenants) != 1 || tenants[0] != tenantB {
+		test.Fatalf("消えた Tenant だけが 1 つ返るはずが %v、%v でした", tenants, err)
+	}
+	deleted, err := repo.DeleteTenantLogs(test.Context(), tenantB, 2)
 	if err != nil || deleted != 2 {
 		test.Fatalf("上限の 2 行が消えるはずが %d、%v でした", deleted, err)
 	}
-	deleted, err = repo.DeleteOrphanedTenantLogs(test.Context(), 2)
+	deleted, err = repo.DeleteTenantLogs(test.Context(), tenantB, 2)
 	if err != nil || deleted != 1 {
 		test.Fatalf("残りの 1 行が消えるはずが %d、%v でした", deleted, err)
 	}
 	if countRows(test, db, "tenant_id = ?", tenantB) != 0 || countRows(test, db, "tenant_id = ?", tenantA) != 2 {
 		test.Error("消えた Tenant のログだけが消え、残っている Tenant のログは残るはずです")
 	}
-	if deleted, err := repo.DeleteOrphanedTenantLogs(test.Context(), 2); err != nil || deleted != 0 {
-		test.Errorf("もう消すものが無いはずが %d、%v でした", deleted, err)
+	if tenants, err := repo.OrphanedTenants(test.Context()); err != nil || len(tenants) != 0 {
+		test.Errorf("もう消す Tenant が無いはずが %v、%v でした", tenants, err)
+	}
+}
+
+// TestLogRepository_DatabaseTime は、DB の時刻が、いまに近いことを確かめる。
+func TestLogRepository_DatabaseTime(test *testing.T) {
+	repo, _ := openRepository(test)
+	now, err := repo.DatabaseTime(test.Context())
+	if err != nil || time.Since(now).Abs() > time.Minute {
+		test.Errorf("DB の時刻がいまに近いはずが %v、%v でした", now, err)
+	}
+}
+
+// TestLogRepository_InsertAwkwardText は、引用符、バックスラッシュ、カンマ、波括弧、改行、絵文字を含む本文と、続きの印が、そのまま入ることを確かめる。
+// 配列の文字列表現にして渡すので、引用の誤りで本文が壊れたり、SQL に混ざったりしないことを見る。
+func TestLogRepository_InsertAwkwardText(test *testing.T) {
+	repo, db := openRepository(test)
+	if err := repo.EnsurePartitions(test.Context(), []model.Day{day(0)}); err != nil {
+		test.Fatal(err)
+	}
+	messages := []string{`a"b`, `back\slash\`, `x,y`, `{"k":"v"}`, "line\nbreak", "😀", `'; DROP TABLE logs; --`, "NULL", ""}
+	var entries []model.Entry
+	for index, message := range messages {
+		logged := entry(tenantA, workloadA, 0, message)
+		logged.Partial = index%2 == 0
+		entries = append(entries, logged)
+	}
+	if err := repo.Insert(test.Context(), entries); err != nil {
+		test.Fatal(err)
+	}
+	for index, message := range messages {
+		var partial []bool
+		if err := db.Raw("SELECT partial FROM logs WHERE message = ?", message).Scan(&partial).Error; err != nil {
+			test.Fatal(err)
+		}
+		if len(partial) != 1 || partial[0] != (index%2 == 0) {
+			test.Errorf("本文 %q の行と続きの印が違います: %v", message, partial)
+		}
+	}
+}
+
+// TestLogRepository_InsertIsOneStatement は、行の数によらず、1回の書き込みが INSERT 1回で、同じ文になることを確かめる。
+func TestLogRepository_InsertIsOneStatement(test *testing.T) {
+	repo, db := openRepository(test)
+	if err := repo.EnsurePartitions(test.Context(), []model.Day{day(0)}); err != nil {
+		test.Fatal(err)
+	}
+	var statements []string
+	var mutex sync.Mutex
+	err := db.Callback().Raw().After("gorm:raw").Register("test:record", func(tx *gorm.DB) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		statements = append(statements, tx.Statement.SQL.String())
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, count := range []int{1, 7000} {
+		var entries []model.Entry
+		for index := range count {
+			entries = append(entries, entry(tenantA, workloadA, 0, fmt.Sprint("行", index)))
+		}
+		if err := repo.Insert(test.Context(), entries); err != nil {
+			test.Fatal(err)
+		}
+	}
+	if len(statements) != 2 || statements[0] != statements[1] {
+		test.Fatalf("2 回の書き込みは、同じ INSERT が 1 回ずつのはずが %d 文でした", len(statements))
+	}
+	if got := countRows(test, db, "true"); got != 7001 {
+		test.Errorf("7001 行のはずが %d 行でした", got)
 	}
 }

@@ -14,6 +14,8 @@ const (
 	codeNotFound            = "not_found"
 	codeRequestTooLarge     = "request_too_large"
 	codeWriteFailed         = "write_failed"
+	codeBusy                = "busy"
+	codeBodyInterrupted     = "body_interrupted"
 	codeDatabaseUnavailable = "database_unavailable"
 )
 

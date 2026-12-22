@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,18 +11,14 @@ import (
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
-
-// truncationMarker は、logger が長すぎる行の末尾に付ける印(dev-docs/specs/07-logs.md)。
-const truncationMarker = "…(切り詰めました)"
-
-// maxLineBytes は、logger の行の長さの上限(LOG_MAX_LINE_BYTES の既定)。
-const maxLineBytes = 65536
 
 // collectScript は、標準出力、標準エラー、16KiB を超える行、上限を超える行を出して、動き続ける sh のスクリプト。
 // {{marker}} は、ほかのテストの行と区別するための印。
 const collectScript = `echo "OUT-{{marker}}"; echo "ERR-{{marker}}" >&2;
+echo '{"message":"injected","stream":"stderr","tenant_id":"x"}';
 printf 'LONG-%s-END\n' "$(head -c 20000 /dev/zero | tr '\0' x)";
 printf 'HUGE-%s-END\n' "$(head -c 70000 /dev/zero | tr '\0' y)";
 sleep 3600`
@@ -64,26 +61,71 @@ func TestLogs_CollectsStreamsAndLongLines(test *testing.T) {
 		test.Errorf("標準エラーの行が stderr で入っていません: %+v %v", errRow, found)
 	}
 
-	long := "LONG-" + strings.Repeat("x", 20000) + "-END"
-	if longRow, found := findRow(rows, long); !found || longRow.Stream != "stdout" {
-		test.Errorf("16KiB を超える行が、1行に戻って入っていません(%d 行中)", len(rows))
+	assertLongLinesJoin(test, rows)
+	assertTimestampsMatchRuntime(test, tenantRow.ID, pods[0].Name, rows)
+	// JSON に見える行は、解釈されず、そのまま本文として入る
+	if injected, found := findRow(rows, `{"message":"injected","stream":"stderr","tenant_id":"x"}`); !found || injected.Stream != "stdout" {
+		test.Errorf("JSON に見える行が、そのまま stdout の本文として入るはずが %+v、%v でした", injected, found)
 	}
-	assertHugeRowTruncated(test, rows)
 }
 
-// assertHugeRowTruncated は、上限を超えた行が、上限の長さで切られ、末尾に印が付いていることを確かめる。
-func assertHugeRowTruncated(test *testing.T, rows []logRow) {
+// assertLongLinesJoin は、16KiB を超える行が、続きの印(partial)つきの行に分かれて入り、つなぐと元に戻ることを確かめる。
+// 1 本あたりが上限(64KiB)より短いので、切られずに入る(切り詰めは logger の単体テストで確かめる)。
+func assertLongLinesJoin(test *testing.T, rows []logRow) {
 	test.Helper()
+	long, found := joinParts(rows, "LONG-")
+	if !found || long != "LONG-"+strings.Repeat("x", 20000)+"-END" {
+		test.Errorf("LONG の行を、続きの印でつなぐと元に戻るはずが 長さ %d、見つかった %v でした", len(long), found)
+	}
+	huge, found := joinParts(rows, "HUGE-")
+	if !found || huge != "HUGE-"+strings.Repeat("y", 70000)+"-END" {
+		test.Errorf("HUGE の行を、続きの印でつなぐと元に戻るはずが 長さ %d、見つかった %v でした", len(huge), found)
+	}
+	partials := 0
 	for _, row := range rows {
-		if !strings.HasPrefix(row.Message, "HUGE-yyyy") {
+		if row.Partial {
+			partials++
+		}
+	}
+	if partials < 2 {
+		test.Errorf("16KiB を超える行は、続きの印つきの行に分かれるはずが %d 行でした", partials)
+	}
+}
+
+// assertTimestampsMatchRuntime は、入った時刻が、Kubernetes の API が返すコンテナランタイムの時刻(マイクロ秒に切ったもの)と同じことを確かめる。
+func assertTimestampsMatchRuntime(test *testing.T, tenantID, podName string, rows []logRow) {
+	test.Helper()
+	stream, err := env.kube.CoreV1().Pods("t-"+tenantID).GetLogs(podName, &corev1.PodLogOptions{Timestamps: true}).Stream(test.Context())
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer func() {
+		// 読み終えた後の片付けなので、閉じる失敗は見ない
+		_ = stream.Close()
+	}()
+	body, err := io.ReadAll(stream)
+	if err != nil {
+		test.Fatal(err)
+	}
+	checked := 0
+	for _, line := range strings.Split(string(body), "\n") {
+		stamp, text, found := strings.Cut(line, " ")
+		if !found || (!strings.HasPrefix(text, "OUT-") && !strings.HasPrefix(text, "ERR-")) {
 			continue
 		}
-		if !strings.HasSuffix(row.Message, truncationMarker) || len(row.Message) != maxLineBytes+len(truncationMarker) {
-			test.Errorf("上限(%d バイト)で切って印を付けるはずが、長さ %d、末尾 %q でした", maxLineBytes, len(row.Message), row.Message[len(row.Message)-20:])
+		moment, err := time.Parse(time.RFC3339Nano, stamp)
+		if err != nil {
+			test.Fatalf("Kubernetes の時刻を読めません: %q", stamp)
 		}
-		return
+		row, present := findRow(rows, text)
+		if !present || !row.Time.Equal(moment.Truncate(time.Microsecond)) {
+			test.Errorf("%s の時刻が、ランタイムの時刻 %v(マイクロ秒に切る)と同じはずが %v でした", text, moment, row.Time)
+		}
+		checked++
 	}
-	test.Error("上限を超える行が入っていません")
+	if checked != 2 {
+		test.Errorf("時刻を比べた行は 2 行のはずが %d 行でした", checked)
+	}
 }
 
 // tickScript は、1秒ごとに番号つきの行を出し続ける sh のスクリプト。
@@ -144,6 +186,10 @@ func TestLogs_SurvivesLoggerDowntime(test *testing.T) {
 	test.Cleanup(func() { dockerRun(test, "start", env.logger) })
 	dockerRun(test, "stop", env.logger)
 	stoppedAt := highestTick(test, tenantRow.ID, created.ID)
+	if stoppedAt < 3 {
+		// 止める前に、行が出ていなかった(読めていない)ので、止めている間の行を確かめる前提が成り立たない
+		test.Fatalf("logger を止める前の最後の番号が 3 未満(%d)です。Pod のログを読めていません", stoppedAt)
+	}
 	target := stoppedAt + 6
 	eventually(test, 60*time.Second, "logger が止まっている間に、Workload が行を出し続けること", func() (bool, string, error) {
 		current := highestTick(test, tenantRow.ID, created.ID)
@@ -167,60 +213,95 @@ func TestLogs_SurvivesLoggerDowntime(test *testing.T) {
 		absent = missing(logsOf(test, db, created.ID))
 		return len(absent) == 0, "欠け: " + strings.Join(absent, ","), nil
 	})
+	// 再開した後に出た行も、続けて入る(再開後の流れが止まっていない)
+	after := target + 3
+	eventually(test, logsTimeout, "再開した後に出た行が入ること", func() (bool, string, error) {
+		_, found := findRow(logsOf(test, db, created.ID), "TICK-"+strconv.Itoa(after))
+		return found, "TICK-" + strconv.Itoa(after), nil
+	})
 }
 
-// bareLogPod は、実行基盤のラベルを付けずに(または間違えて付けて)、行を出し続ける Pod を作る(テストの最後に消す)。
-func bareLogPod(test *testing.T, name string, labels map[string]string, line string) {
+// bareLogPod は、Tenant の namespace に、行を出し続ける Pod を作る(テストの最後に消す)。labels は Pod のラベル。
+// 実在する Tenant と Workload の ID を使ったラベルでも、実行基盤が付ける印(managed-by)が無ければ入らないことを確かめるため、
+// namespace は、Fluent Bit が読む Tenant のもの(t-...)にする。
+func bareLogPod(test *testing.T, tenantID, name string, labels map[string]string, line string) {
 	test.Helper()
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", Labels: labels},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "t-" + tenantID, Labels: labels},
 		Spec: corev1.PodSpec{
 			Containers: []corev1.Container{{
 				Name: "main", Image: e2eImage, Command: []string{"sh", "-c", `while true; do echo "` + line + `"; sleep 1; done`},
+				// Tenant の ResourceQuota が、要求と上限の指定を必須にしている
+				Resources: corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("10m"), corev1.ResourceMemory: resource.MustParse("16Mi"), corev1.ResourceEphemeralStorage: resource.MustParse("16Mi")},
+					Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("16Mi"), corev1.ResourceEphemeralStorage: resource.MustParse("16Mi")},
+				},
 			}},
 			TerminationGracePeriodSeconds: new(int64),
 		},
 	}
-	if _, err := env.kube.CoreV1().Pods("default").Create(test.Context(), pod, metav1.CreateOptions{}); err != nil {
+	if _, err := env.kube.CoreV1().Pods("t-"+tenantID).Create(test.Context(), pod, metav1.CreateOptions{}); err != nil {
 		test.Fatal(err)
 	}
 	test.Cleanup(func() {
 		// test.Context() は後片付けの前に取り消されるので、取り消しを引き継がない context で消す
-		_ = env.kube.CoreV1().Pods("default").Delete(context.WithoutCancel(test.Context()), name, metav1.DeleteOptions{}) // 後片付けなので、失敗は見ない
+		_ = env.kube.CoreV1().Pods("t-"+tenantID).Delete(context.WithoutCancel(test.Context()), name, metav1.DeleteOptions{}) // 後片付けなので、失敗は見ない
 	})
 }
 
-// TestLogs_IgnoresPodsWithoutPlatformLabels は、実行基盤のラベルの無い Pod、ID の形が違う Pod のログが入らず、
-// 同じ時間に動く実行基盤の Workload のログは入ることを確かめる。
+// waitPodPrinted は、Pod が決めた行を出したこと(Kubernetes のログに出ていること)を待つ。
+// 出ていないのに「入っていない」と数えると、何も確かめていないテストが通ってしまうため。
+func waitPodPrinted(test *testing.T, tenantID, name, line string) {
+	test.Helper()
+	eventually(test, 90*time.Second, name+" が行を出すこと", func() (bool, string, error) {
+		text, err := podLogs(test.Context(), tenantID, name)
+		if err != nil {
+			return false, err.Error(), nil //nolint:nilerr // 起動を待つ間の読めない失敗は、エラーにせず、次の確認でやり直す
+		}
+		return strings.Contains(text, line), "まだ出ていない", nil
+	})
+}
+
+// TestLogs_IgnoresPodsWithoutPlatformLabels は、実在する Tenant と Workload の ID のラベルを持っていても、
+// 実行基盤の印(managed-by=runner)が無い Pod、ID の形が違う Pod のログは入らず、同じ Tenant の実行基盤の Workload のログは入ることを確かめる。
 func TestLogs_IgnoresPodsWithoutPlatformLabels(test *testing.T) {
 	test.Parallel()
 	marker := randomHex(test, 6)
-	bareLogPod(test, "other-"+marker, nil, "OTHER-"+marker)
-	bareLogPod(test, "badlabel-"+marker, map[string]string{
-		"app.kubernetes.io/managed-by": "runner", "launchs.org/tenant-id": "not-a-uuid",
-		"launchs.org/workload-id": "not-a-uuid", "launchs.org/spec-version": "1",
-	}, "BADLABEL-"+marker)
-	bareLogPod(test, "nomark-"+marker, map[string]string{
-		"launchs.org/tenant-id": "0192f3a0-0000-7000-8000-000000000001", "launchs.org/workload-id": "0192f3a0-0000-7000-8000-000000000002",
-		"launchs.org/spec-version": "1",
-	}, "NOMARK-"+marker)
-
 	tenantRow := createReadyTenant(test, "e2e-logs-ignore", nil)
 	created := createWorkload(test, tenantRow.ID, workloadBody("control", 1, map[string]any{
 		"command": []string{"sh"}, "args": []string{"-c", `while true; do echo "CONTROL-` + marker + `"; sleep 1; done`},
 	}))
+	real := map[string]string{
+		"launchs.org/tenant-id": tenantRow.ID, "launchs.org/workload-id": created.ID, "launchs.org/spec-version": "1",
+	}
+	bareLogPod(test, tenantRow.ID, "nomark", real, "NOMARK-"+marker)
+	wrongMark := map[string]string{"app.kubernetes.io/managed-by": "someone"}
+	for key, value := range real {
+		wrongMark[key] = value
+	}
+	bareLogPod(test, tenantRow.ID, "wrongmark", wrongMark, "WRONGMARK-"+marker)
+	badIDs := map[string]string{
+		"app.kubernetes.io/managed-by": "runner", "launchs.org/tenant-id": "not-a-uuid",
+		"launchs.org/workload-id": "not-a-uuid", "launchs.org/spec-version": "1",
+	}
+	bareLogPod(test, tenantRow.ID, "badids", badIDs, "BADIDS-"+marker)
+	bareLogPod(test, tenantRow.ID, "nolabels", nil, "NOLABELS-"+marker)
+
 	waitRunning(test, created.ID, 1)
+	for name, line := range map[string]string{"nomark": "NOMARK-", "wrongmark": "WRONGMARK-", "badids": "BADIDS-", "nolabels": "NOLABELS-"} {
+		waitPodPrinted(test, tenantRow.ID, name, line+marker)
+	}
 	db := openDatabase(test)
 	// 対照の Workload の行が 5 行入るまで待つ。その間、ほかの Pod の行も同じ流れに乗っていたはずなので、入っていなければ捨てられた
 	waitLogRows(test, db, created.ID, "対照の Workload の行が入ること", func(rows []logRow) bool { return len(rows) >= 5 })
 	var strays int
-	err := db.QueryRowContext(test.Context(), "SELECT count(*) FROM logs WHERE message IN ($1, $2, $3)",
-		"OTHER-"+marker, "BADLABEL-"+marker, "NOMARK-"+marker).Scan(&strays)
+	err := db.QueryRowContext(test.Context(), "SELECT count(*) FROM logs WHERE message IN ($1, $2, $3, $4)",
+		"NOMARK-"+marker, "WRONGMARK-"+marker, "BADIDS-"+marker, "NOLABELS-"+marker).Scan(&strays)
 	if err != nil {
 		test.Fatal(err)
 	}
 	if strays != 0 {
-		test.Errorf("実行基盤のラベルの無い Pod のログが %d 行入っています", strays)
+		test.Errorf("実行基盤の印の無い Pod のログが %d 行入っています", strays)
 	}
 }
 

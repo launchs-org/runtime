@@ -60,7 +60,7 @@ tasks:
       # コードの変更が反映されるように毎回ビルドする
       - docker compose up -d --build
       # 接続先クラスタを確認できるように起動ログを表示する
-      - docker compose logs migrate runner reconciler watcher
+      - docker compose logs migrate runner reconciler watcher logger
 
   down:
     desc: すべてのサービスを停止(データは残る)
@@ -175,6 +175,12 @@ tasks:
         cmd: >-
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock {{.TRIVY_IMAGE}}
           image --quiet --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL {{.K3S_PROJECT}}-{{.ITEM}}
+      # Fluent Bit も同じ確かめにかける。manifest と同じタグと digest のイメージを使う
+      # (修正版のある重大な脆弱性が出たら、同じ系列の新しい版に、manifest のタグと digest を上げる)
+      - >-
+        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock {{.TRIVY_IMAGE}}
+        image --quiet --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL
+        "$(grep -o 'fluent/fluent-bit:[^ "]*' fluent-bit/manifest.yaml | head -n 1)"
 
   check:
     desc: PR の前に確かめること全部(lint、テストとカバレッジ、hooks のテスト、脆弱性、秘密の値)。E2E は task e2e
@@ -278,8 +284,10 @@ tasks:
       - chmod 600 .k3s/kubeconfig .k3s/kubeconfig.host
       # logger の受け取りの鍵を、起動のたびに作り直す。logger には環境変数で、Fluent Bit には Secret で渡し、
       # どちらのファイルにも書かない(.k3s は git に入らない)
+      # 先に、利用者だけが読める(600)空のファイルを作ってから書く。書いた後に chmod すると、その間は他の人にも読める
+      - rm -f .k3s/logger-ingest-key
+      - install -m 600 /dev/null .k3s/logger-ingest-key
       - printf '%s' "$(openssl rand -hex 24)" > .k3s/logger-ingest-key
-      - chmod 600 .k3s/logger-ingest-key
       # Fluent Bit(各ノードでログを集める)を置く。イメージの取得に時間がかかるので、実行基盤のビルドと並べて進め、
       # 準備ができるまでの待ちは、ビルドの後(下の rollout status)にする
       - task: k3s:fluent-bit
@@ -312,6 +320,8 @@ tasks:
         {{.K3S_COMPOSE}} exec -T k3s sh -c
         'kubectl create secret generic fluent-bit-ingest -n launchs-system --from-file=key=/dev/stdin
         --dry-run=client -o yaml | kubectl apply -f -' < .k3s/logger-ingest-key
+      # 鍵と設定は、起動済みの Fluent Bit には反映されない(環境変数は起動時に決まり、設定も起動時に読む)ので、作り直す
+      - "{{.K3S_COMPOSE}} exec -T k3s kubectl rollout restart daemonset/fluent-bit -n launchs-system"
 
   k3s:ip6tables:
     desc: 検証用の k3s のノードで、Pod のブリッジ(cni0)からの IPv6 を塞ぐ(何度実行しても、規則は1つずつ)

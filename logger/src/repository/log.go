@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -13,10 +12,6 @@ import (
 
 	"github.com/launchs-org/logger/model"
 )
-
-// insertBatchSize は、1回の INSERT 文に入れる行の数。
-// PostgreSQL は1つの文に付けられる値が 65535 個までで、1行に 7 個使うので、余裕を持って 5000 行にする。
-const insertBatchSize = 5000
 
 // partitionLockKey は、子の表を作る間に取る advisory lock の鍵。
 // 2台の logger が同じ日の子の表を同時に作って、互いに失敗しないよう、順番に作らせる。
@@ -39,19 +34,21 @@ func NewLogRepository(db *gorm.DB, lockTimeout time.Duration) *LogRepository {
 	return &LogRepository{db: db, lockTimeout: lockTimeout}
 }
 
-// Insert は、まとめて書く。1回の呼び出しは1つのトランザクションで、全部入るか、全部入らないか。
+// insertStatement は、列ごとの配列を行にして書く文。行の数によらず同じ文になるので、
+// DB に準備済みの文が溜まり続けず、トレースにも巨大な文が載らない。
+const insertStatement = `INSERT INTO logs (time, tenant_id, workload_id, instance, spec_version, stream, message, partial)
+	SELECT * FROM unnest(?::timestamptz[], ?::uuid[], ?::uuid[], ?::text[], ?::int[], ?::text[], ?::text[], ?::boolean[])`
+
+// Insert は、まとめて書く。1回の呼び出しは1つの文(1つのトランザクション)で、全部入るか、全部入らないか。
 // 日のパーティションが無ければ model.ErrPartitionMissing を返す(何も入らない)。
 func (repo *LogRepository) Insert(ctx context.Context, entries []model.Entry) error {
-	rows := make([]logRow, 0, len(entries))
+	columns := newLogColumns(len(entries))
 	for _, entry := range entries {
-		rows = append(rows, logRow{
-			Time: entry.Time, TenantID: entry.TenantID, WorkloadID: entry.WorkloadID, Instance: entry.Instance,
-			SpecVersion: entry.SpecVersion, Stream: entry.Stream, Message: entry.Message,
-		})
+		columns.add(entry)
 	}
-	err := repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return tx.CreateInBatches(rows, insertBatchSize).Error
-	})
+	err := repo.db.WithContext(ctx).Exec(insertStatement,
+		literal(columns.Time), literal(columns.TenantID), literal(columns.WorkloadID), literal(columns.Instance),
+		literal(columns.SpecVersion), literal(columns.Stream), literal(columns.Message), literal(columns.Partial)).Error
 	if err != nil {
 		if isMissingPartition(err) {
 			return model.ErrPartitionMissing
@@ -62,21 +59,24 @@ func (repo *LogRepository) Insert(ctx context.Context, entries []model.Entry) er
 }
 
 // isMissingPartition は、エラーが「行の日のパーティションが無い」ことかを返す。
-// stream の CHECK も同じ番号で返るので、PostgreSQL の文言(no partition of relation)でも見分ける。
+// stream の CHECK も同じ番号(23514)で返るので、番号だけでは見分けられない。
+// 文言は言語の設定で変わるので使わず、言語で変わらない項目で見分ける。パーティションの無い行の挿入は、
+// 制約の名前(ConstraintName)が空で、表の名前(TableName)が親の表(logs)になる。stream の CHECK は制約の名前が付く。
 func isMissingPartition(err error) bool {
 	var pgError *pgconn.PgError
-	return errors.As(err, &pgError) && pgError.Code == sqlstateCheckViolation && strings.HasPrefix(pgError.Message, "no partition of relation")
+	return errors.As(err, &pgError) && pgError.Code == sqlstateCheckViolation && pgError.ConstraintName == "" && pgError.TableName == logsTable
 }
 
 // EnsurePartitions は、日ごとの子の表を、無いものだけ作る。何度呼んでも、2台が同時に呼んでも壊れない。
 func (repo *LogRepository) EnsurePartitions(ctx context.Context, days []model.Day) error {
 	return repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 待つ上限を先に決める。advisory lock の待ちにも効かせ、他の台が長く持っていても受け取りを止めないため
+		if err := repo.limitLockWait(tx); err != nil {
+			return err
+		}
 		// 同時に作る相手を、このトランザクションが終わるまで待たせる(IF NOT EXISTS だけでは、同時だと片方が失敗する)
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", partitionLockKey).Error; err != nil {
 			return fmt.Errorf("パーティションを作る順番のロック: %w", err)
-		}
-		if err := repo.limitLockWait(tx); err != nil {
-			return err
 		}
 		for _, day := range days {
 			from, to := day.RangeSQL()
@@ -139,14 +139,41 @@ func (repo *LogRepository) DropPartition(ctx context.Context, day model.Day) (dr
 	return true, nil
 }
 
-// DeleteOrphanedTenantLogs は、tenants に無い Tenant のログを、limit 行まで消し、消した行の数を返す。
+// OrphanedTenants は、logs にあって tenants に無い Tenant の ID を返す。
+// logs の全体を読まないよう、索引(tenant_id が先頭)を飛ばし読みして、Tenant の ID を1つずつ集める(再帰の CTE)。
+func (repo *LogRepository) OrphanedTenants(ctx context.Context) ([]string, error) {
+	var tenants []string
+	err := repo.db.WithContext(ctx).Raw(`WITH RECURSIVE tenant_ids AS (
+			(SELECT tenant_id FROM logs ORDER BY tenant_id LIMIT 1)
+			UNION ALL
+			SELECT (SELECT tenant_id FROM logs WHERE tenant_id > tenant_ids.tenant_id ORDER BY tenant_id LIMIT 1)
+			FROM tenant_ids WHERE tenant_ids.tenant_id IS NOT NULL
+		)
+		SELECT tenant_id::text FROM tenant_ids
+		WHERE tenant_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tenants WHERE tenants.id = tenant_ids.tenant_id)`).Scan(&tenants).Error
+	if err != nil {
+		return nil, fmt.Errorf("消した Tenant の一覧の読み込み: %w", err)
+	}
+	return tenants, nil
+}
+
+// DeleteTenantLogs は、Tenant のログを limit 行まで消し、消した行の数を返す。
 // 一度に大きく消すと、長いトランザクションと大きなロックで他を止めるので、小さく分けて呼ぶ。
 // 行は主キー(time, id)で指す。パーティションをまたぐ表では ctid が行を一意に指さないため。
-func (repo *LogRepository) DeleteOrphanedTenantLogs(ctx context.Context, limit int) (int64, error) {
+func (repo *LogRepository) DeleteTenantLogs(ctx context.Context, tenantID string, limit int) (int64, error) {
 	result := repo.db.WithContext(ctx).Exec(`DELETE FROM logs WHERE (time, id) IN (
-		SELECT time, id FROM logs WHERE NOT EXISTS (SELECT 1 FROM tenants WHERE tenants.id = logs.tenant_id) LIMIT ?)`, limit)
+		SELECT time, id FROM logs WHERE tenant_id = ?::uuid LIMIT ?)`, tenantID, limit)
 	if result.Error != nil {
-		return 0, fmt.Errorf("消した Tenant のログの削除: %w", result.Error)
+		return 0, fmt.Errorf("Tenant のログの削除: %w", result.Error)
 	}
 	return result.RowsAffected, nil
+}
+
+// DatabaseTime は、DB の今の時刻を返す。
+func (repo *LogRepository) DatabaseTime(ctx context.Context) (time.Time, error) {
+	var now time.Time
+	if err := repo.db.WithContext(ctx).Raw("SELECT now()").Scan(&now).Error; err != nil {
+		return time.Time{}, fmt.Errorf("DB の時刻の読み込み: %w", err)
+	}
+	return now, nil
 }

@@ -34,11 +34,18 @@ func testNow() time.Time { return time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 // startApp は、同じ DB につながる logger を1台組み立て、受け取りの HTTP サーバーを立てる。
 func startApp(test *testing.T, databaseURL string) (*application, *httptest.Server) {
 	test.Helper()
+	return startAppAt(test, databaseURL, testNow)
+}
+
+// startAppAt は、時計を決めて startApp と同じことをする。
+// 片付けは、DB の時計と 5 分より違うと捨てないので、片付けを確かめるテストは、本物の時計を渡す。
+func startAppAt(test *testing.T, databaseURL string, now func() time.Time) (*application, *httptest.Server) {
+	test.Helper()
 	cfg := config.Config{
 		Telemetry: telemetry.Config{}, DatabaseURL: databaseURL, IngestKey: testKey,
 		MaxLineBytes: 100, RetentionDays: 7, MaintenanceInterval: time.Hour,
 	}
-	app, err := wire(test.Context(), cfg, testNow)
+	app, err := wire(test.Context(), cfg, now)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -187,19 +194,22 @@ func TestIngest_TwoLoggersCreateSamePartition(test *testing.T) {
 // 保存期間を過ぎた日だけが消え、先の日が作られ、消した Tenant のログだけが消えることを、本物の DB と配線で確かめる。
 func TestMaintenance_OnlyLeaderRunsAndKeepsRecentData(test *testing.T) {
 	databaseURL := testdb.Create(test)
-	first, firstServer := startApp(test, databaseURL)
-	second, _ := startApp(test, databaseURL)
+	realNow := func() time.Time { return time.Now().UTC() }
+	first, firstServer := startAppAt(test, databaseURL, realNow)
+	second, _ := startAppAt(test, databaseURL, realNow)
 	db := openDB(test, databaseURL)
+	today := realNow()
+	dayText := func(offset int) string { return today.AddDate(0, 0, offset).Format("2006-01-02") }
 
 	// 残っている Tenant(A)と、消えた Tenant(B)のログを、古い日と今日に入れる
 	err := db.Exec(`INSERT INTO tenants (id, name, namespace, quota_cpu_millis, quota_memory_mib, quota_ephemeral_storage_mib,
 		quota_volume_gib, quota_workloads, created_at, updated_at)
-		VALUES (?, 'org', 't-a', 1, 2, 3, 4, 5, '2026-12-22 00:00:00+00', '2026-12-22 00:00:00+00')`, testTenant).Error
+		VALUES (?, 'org', 't-a', 1, 2, 3, 4, 5, now(), now())`, testTenant).Error
 	if err != nil {
 		test.Fatal(err)
 	}
 	const deletedTenant = "0192f3a0-0000-7000-8000-00000000000b"
-	for _, day := range []string{"2026-12-10", "2026-12-21", "2026-12-22"} {
+	for _, day := range []string{dayText(-12), dayText(-1), dayText(0)} {
 		if err := db.Exec(fmt.Sprintf("CREATE TABLE logs_%s PARTITION OF logs FOR VALUES FROM ('%s 00:00:00+00') TO ('%s 00:00:00+00')",
 			strings.ReplaceAll(day, "-", ""), day, nextDay(day))).Error; err != nil {
 			test.Fatal(err)
@@ -232,12 +242,16 @@ func TestMaintenance_OnlyLeaderRunsAndKeepsRecentData(test *testing.T) {
 	eventually(test, func() bool {
 		var names []string
 		_ = db.Raw("SELECT child.relname FROM pg_inherits JOIN pg_class child ON child.oid = inhrelid WHERE inhparent = 'logs'::regclass ORDER BY 1").Scan(&names).Error
-		return strings.Join(names, ",") == "logs_20261221,logs_20261222,logs_20261223,logs_20261224"
+		var want []string
+		for offset := -1; offset <= 2; offset++ {
+			want = append(want, "logs_"+strings.ReplaceAll(dayText(offset), "-", ""))
+		}
+		return strings.Join(names, ",") == strings.Join(want, ",")
 	}, "古い日が捨てられ、今日から 2 日先までが作られるはずです")
 	eventually(test, func() bool { return rowCount(test, db, "tenant_id = ?", deletedTenant) == 0 }, "消した Tenant のログが消えるはずです")
 
 	if count := rowCount(test, db, "tenant_id = ?", testTenant); count != 2 {
-		test.Errorf("残っている Tenant の 12/21 と 12/22 のログ 2 行が残るはずが %d 行でした", count)
+		test.Errorf("残っている Tenant の昨日と今日のログ 2 行が残るはずが %d 行でした", count)
 	}
 	if entered.Load() != 1 {
 		test.Errorf("仕事に入れるリーダーは 1 台のはずが %d 台でした", entered.Load())

@@ -50,7 +50,7 @@ func wire(ctx context.Context, cfg config.Config) (*application, error) {
 // wireWithTelemetry は、監視ができた後の部品を組み立てる。
 // 認証の間違いと、DB とクラスタの取り違えに、リーダーになる前(起動時)に気づけるよう、組み立ての途中で確かめる。
 func wireWithTelemetry(ctx context.Context, cfg config.Config, monitoring *telemetry.Telemetry) (*application, error) {
-	db, err := database.Open(cfg.DatabaseURL)
+	db, err := database.Open(cfg.DatabaseURL, database.WithMaxOpenConns(10))
 	if err != nil {
 		return nil, fmt.Errorf("データベース接続: %w", err)
 	}

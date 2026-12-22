@@ -204,6 +204,7 @@ Workload の鍵。DB にはハッシュだけを持つ。
 | `spec_version` | `integer` | logger | |
 | `stream` | `text` | logger | `stdout` / `stderr` |
 | `message` | `text` | logger | 長すぎる行は logger が切る(上限は環境変数)。末尾に `…(切り詰めました)` が付く |
+| `partial` | `boolean` | logger | 続きがある行(CRI の P)か。ランタイムは 16KiB ごとに行を分けるので、つなぐのは使う側にする(Fluent Bit でつなぐと、改行なしで出し続けるコンテナ 1 つで Fluent Bit が落ちる) |
 
 - `time` で日ごとに分けたパーティションテーブル(`PARTITION BY RANGE (time)`)。`PRIMARY KEY (time, id)`。
 - インデックス `(workload_id, time, id)`、`(tenant_id, time, id)`、`(workload_id, xid, id)`。

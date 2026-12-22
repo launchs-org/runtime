@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/launchs-org/logger/model"
 )
@@ -58,7 +61,7 @@ func send(handler http.Handler, method, path, token, body string) *httptest.Resp
 
 // newTestRouter は、偽物をつないだルーターを作る。
 func newTestRouter(ingester *fakeIngester, pinger fakePinger) http.Handler {
-	return NewRouter(NewHealthController(pinger), NewIngestController(fakeAuthenticator{}, ingester))
+	return NewRouter(NewHealthController(pinger), NewIngestController(fakeAuthenticator{}, ingester, NewRefusalWarner(time.Now)))
 }
 
 // TestIngestController_Auth は、鍵が無いか違えば 401 で、本文を読まず、書きもしないことを確かめる。
@@ -96,8 +99,9 @@ func TestIngestController_Status(test *testing.T) {
 		{name: "配列を書けたら 200", body: `[{"message":"a"},{"message":"b"}]`, want: http.StatusOK, wantCalls: 1},
 		{name: "空の配列も 200", body: `[]`, want: http.StatusOK, wantCalls: 1},
 		{name: "配列でなければ 400", body: `{"message":"a"}`, want: http.StatusBadRequest},
-		{name: "壊れた JSON は 400", body: `[{"message":`, want: http.StatusBadRequest},
-		{name: "空の本文は 400", body: ``, want: http.StatusBadRequest},
+		{name: "JSON の書き方の誤りは 400", body: `[{"message" 1}]`, want: http.StatusBadRequest},
+		{name: "途中で終わった本文は、送り直せば直るので 503", body: `[{"message":`, want: http.StatusServiceUnavailable},
+		{name: "空の本文も 503", body: ``, want: http.StatusServiceUnavailable},
 		{name: "配列の後ろに続くものがあれば 400", body: `[] []`, want: http.StatusBadRequest},
 		{name: "DB に書けなければ 503", body: `[{"message":"a"}]`, err: errors.New("DB が落ちています"), want: http.StatusServiceUnavailable, wantCalls: 1},
 	}
@@ -109,6 +113,74 @@ func TestIngestController_Status(test *testing.T) {
 				test.Fatalf("番号は %d、書く回数は %d のはずが %d、%d でした", testCase.want, testCase.wantCalls, recorder.Code, ingester.calls)
 			}
 		})
+	}
+}
+
+// failingReader は、途中まで読ませてから、決めたエラーを返す io.Reader の偽物(受信が途中で切れた本文)。
+type failingReader struct {
+	head string
+	err  error
+	read bool
+}
+
+// Read は、最初に head を返し、その次からエラーを返す。
+func (fake *failingReader) Read(buffer []byte) (int, error) {
+	if fake.read {
+		return 0, fake.err
+	}
+	fake.read = true
+	return copy(buffer, fake.head), nil
+}
+
+// TestIngestController_BodyReadFailure は、本文の受信が切れた、時間切れになったときは 503 で、書かないことを確かめる
+// (Fluent Bit は 4xx を送り直さずに捨てるので、直るものを 4xx にしてはいけない)。
+func TestIngestController_BodyReadFailure(test *testing.T) {
+	for _, readErr := range []error{io.ErrUnexpectedEOF, context.DeadlineExceeded, errors.New("connection reset by peer")} {
+		ingester := &fakeIngester{}
+		request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/ingest", &failingReader{head: `[{"message":"a"},`, err: readErr})
+		request.Header.Set("Authorization", "Bearer "+testKey)
+		recorder := httptest.NewRecorder()
+		newTestRouter(ingester, fakePinger{}).ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusServiceUnavailable || ingester.calls != 0 {
+			test.Errorf("%v: 503 で書かないはずが %d、%d 回でした", readErr, recorder.Code, ingester.calls)
+		}
+	}
+}
+
+// TestIngestController_Busy は、同時に処理する本文が上限に達していたら、本文を読まずに 503 を返し、終われば受け付けることを確かめる。
+func TestIngestController_Busy(test *testing.T) {
+	ingester := &fakeIngester{}
+	ctrl := NewIngestController(fakeAuthenticator{}, ingester, NewRefusalWarner(time.Now))
+	for range maxConcurrentIngests {
+		ctrl.slots <- struct{}{}
+	}
+	handler := NewRouter(NewHealthController(fakePinger{}), ctrl)
+	recorder := send(handler, http.MethodPost, "/ingest", testKey, `[{"message":"a"}]`)
+	if recorder.Code != http.StatusServiceUnavailable || ingester.calls != 0 || recorder.Header().Get("Retry-After") == "" {
+		test.Fatalf("503 と Retry-After で、書かないはずが %d、%d 回でした", recorder.Code, ingester.calls)
+	}
+	<-ctrl.slots
+	if recorder := send(handler, http.MethodPost, "/ingest", testKey, `[{"message":"a"}]`); recorder.Code != http.StatusOK {
+		test.Errorf("空きができたら 200 のはずが %d でした", recorder.Code)
+	}
+}
+
+// TestDecodeEntries_NoUpfrontAllocation は、要素の多い本文を読んでも、要素の数だけ先に確保しないことを確かめる
+// (16MiB の [1,1,...] で、ヒープが 2.7GB になったことがあるため)。読み込みの途中の山は、ここでは測れない。
+func TestDecodeEntries_NoUpfrontAllocation(test *testing.T) {
+	body := "[" + strings.Repeat("1,", 2_000_000) + "1]"
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	raws, malformed, err := decodeEntries(strings.NewReader(body))
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	if err != nil || malformed != 2_000_001 || len(raws) != 0 {
+		test.Fatalf("全部が読めない要素として数えられるはずが %v、%d、%d でした", err, malformed, len(raws))
+	}
+	// 読み終えた後に、要素の数に比例した領域が残らないこと(読み込みの途中で溜め込む作りにしないため)
+	if after.HeapAlloc > before.HeapAlloc && after.HeapAlloc-before.HeapAlloc > 50<<20 {
+		test.Errorf("読み終えた後に %d MiB 残っています", (after.HeapAlloc-before.HeapAlloc)>>20)
 	}
 }
 

@@ -26,6 +26,7 @@ type logRow struct {
 	SpecVersion int
 	Stream      string
 	Message     string
+	Partial     bool
 }
 
 // openDatabase は、検証用の DB に接続する(テストの最後に閉じる)。
@@ -46,7 +47,7 @@ func openDatabase(test *testing.T) *sql.DB {
 func logsOf(test *testing.T, db *sql.DB, workloadID string) []logRow {
 	test.Helper()
 	rows, err := db.QueryContext(test.Context(),
-		"SELECT id, time, tenant_id::text, workload_id::text, instance, spec_version, stream, message FROM logs WHERE workload_id = $1 ORDER BY time, id", workloadID)
+		"SELECT id, time, tenant_id::text, workload_id::text, instance, spec_version, stream, message, partial FROM logs WHERE workload_id = $1 ORDER BY time, id", workloadID)
 	if err != nil {
 		test.Fatalf("logs を読めません: %v", err)
 	}
@@ -57,7 +58,7 @@ func logsOf(test *testing.T, db *sql.DB, workloadID string) []logRow {
 	var result []logRow
 	for rows.Next() {
 		var row logRow
-		if err := rows.Scan(&row.ID, &row.Time, &row.TenantID, &row.WorkloadID, &row.Instance, &row.SpecVersion, &row.Stream, &row.Message); err != nil {
+		if err := rows.Scan(&row.ID, &row.Time, &row.TenantID, &row.WorkloadID, &row.Instance, &row.SpecVersion, &row.Stream, &row.Message, &row.Partial); err != nil {
 			test.Fatal(err)
 		}
 		result = append(result, row)
@@ -98,4 +99,22 @@ func dockerRun(test *testing.T, arguments ...string) {
 	if err != nil {
 		test.Fatalf("docker %s に失敗しました: %v(%s)", strings.Join(arguments, " "), err, output)
 	}
+}
+
+// joinParts は、rows(時刻と id の順)の中で、本文が prefix で始まる行から、続きがある行(partial)が終わるまでをつなぐ。
+// ランタイムが 16KiB ごとに分けた行を、使う側が元に戻す手順。見つからなければ found が false。
+func joinParts(rows []logRow, prefix string) (joined string, found bool) {
+	started := false
+	var builder strings.Builder
+	for _, row := range rows {
+		if !started && !strings.HasPrefix(row.Message, prefix) {
+			continue
+		}
+		started = true
+		builder.WriteString(row.Message)
+		if !row.Partial {
+			return builder.String(), true
+		}
+	}
+	return "", false
 }

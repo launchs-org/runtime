@@ -184,3 +184,15 @@ func TestNewEntryPolicy_Invalid(test *testing.T) {
 		test.Fatal("行の上限が 0 の決まりが作れてしまいました")
 	}
 }
+
+// TestEntryPolicy_BuildPartial は、続きの印(partial)が "true" のときだけ、続きがある行として扱うことを確かめる。
+func TestEntryPolicy_BuildPartial(test *testing.T) {
+	for value, want := range map[string]bool{"true": true, "false": false, "": false, "TRUE": false} {
+		raw := validRaw()
+		raw.Partial = value
+		entry, err := newTestPolicy(test, 100).Build(raw, time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))
+		if err != nil || entry.Partial != want {
+			test.Errorf("partial=%q は %v のはずが %v、%v でした", value, want, entry.Partial, err)
+		}
+	}
+}
