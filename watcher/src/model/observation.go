@@ -16,7 +16,7 @@ type PodObservation struct {
 	Deleting          bool // 消えている途中
 	Ready             bool // 条件 Ready が True
 	ReadySince        time.Time
-	CreatedAt         time.Time
+	PlacedAt          time.Time // ノードに置かれた時刻。まだなら、作られた時刻
 	StartedAt         time.Time // コンテナが動き始めた時刻。動いていなければゼロ値
 	Problems          []PodProblem
 }

@@ -10,12 +10,14 @@ import (
 const (
 	// readyHold は、準備ができてから、使えるとみなすまでの時間。minReadySeconds と同じ 10 秒。
 	readyHold = 10 * time.Second
+	// statusLag は、使えるようになってから、Deployment の数に出るまでの遅れの余裕(controller の更新と、読む時刻のずれ)。
+	statusLag = 10 * time.Second
 	// unavailableGrace は、反映が終わった後に、使える数が足りない状態を、失敗とみなすまでの時間。
 	unavailableGrace = time.Minute
 	// lookBack は、問題の時刻を見る範囲を、足りなくなった時刻より前に広げる幅。watcher が気づくまでの遅れの余裕。
 	lookBack = time.Minute
-	// configErrorHold は、コンテナの設定を作れない問題を、失敗とみなすまでの、Pod が作られてからの時間。
-	// 作った直後は、kubelet が ConfigMap をまだ読めずに、一時的に出ることがある。
+	// configErrorHold は、コンテナの設定を作れない問題を、失敗とみなすまでの、Pod がノードに置かれてからの時間。
+	// 置かれた直後は、kubelet が ConfigMap をまだ読めずに、一時的に出ることがある。
 	configErrorHold = 10 * time.Second
 	// readinessFloor は、readiness が通らないことを理由にするまでの、動き始めてからの時間の下限。起動の途中を失敗に見せないため。
 	readinessFloor = 30 * time.Second
@@ -96,7 +98,7 @@ func (observation WorkloadObservation) usableCount(now time.Time) int {
 //
 //   - 準備が 10 秒続いている Instance は見ない(足りている Instance の昔の問題を、理由にしない)
 //   - 終わった時刻のある問題は、cutoff より後のものだけ(台数を変えただけのときに、昔の記録で失敗にしないため)
-//   - コンテナの設定を作れない問題は、Pod が作られて 10 秒たってから(作った直後の一時的な失敗を除く)
+//   - コンテナの設定を作れない問題は、Pod がノードに置かれて 10 秒たってから(置かれた直後の一時的な失敗を除く)
 //   - readiness が通らない問題は、動き始めてから、30 秒と 猶予 + 間隔 × 失敗の回数の長い方を過ぎてから
 //   - newOnly なら、今の版と再起動の回数の Instance だけを見る(反映の途中の、古い版の Instance の理由を入れないため)
 func (observation WorkloadObservation) problemCodes(workload Workload, now, cutoff time.Time, newOnly bool) []string {
@@ -112,7 +114,7 @@ func (observation WorkloadObservation) problemCodes(workload Workload, now, cuto
 			if !problem.At.IsZero() && !problem.At.After(cutoff) {
 				continue
 			}
-			if problem.Code == model.ReasonCreateContainerConfigError && now.Sub(pod.CreatedAt) < configErrorHold {
+			if problem.Code == model.ReasonCreateContainerConfigError && now.Sub(pod.PlacedAt) < configErrorHold {
 				continue
 			}
 			codes = append(codes, problem.Code)

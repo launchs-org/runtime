@@ -13,13 +13,15 @@ import (
 // podObservation は、Pod から、版、再起動の回数、準備の時刻、問題を取り出す。Kubernetes の言葉は、ここで実行基盤の理由の code にする。
 func podObservation(pod *corev1.Pod) model.PodObservation {
 	observed := model.PodObservation{
-		RestartGeneration: restartGeneration(pod.Annotations), Deleting: pod.DeletionTimestamp != nil, CreatedAt: pod.CreationTimestamp.Time,
+		RestartGeneration: restartGeneration(pod.Annotations), Deleting: pod.DeletionTimestamp != nil, PlacedAt: pod.CreationTimestamp.Time,
 	}
 	observed.SpecVersion, _ = strconv.Atoi(pod.Labels[sharedmodel.LabelSpecVersion])
 	for _, condition := range pod.Status.Conditions {
 		switch {
 		case condition.Type == corev1.PodReady && condition.Status == corev1.ConditionTrue:
 			observed.Ready, observed.ReadySince = true, condition.LastTransitionTime.Time
+		case condition.Type == corev1.PodScheduled && condition.Status == corev1.ConditionTrue:
+			observed.PlacedAt = condition.LastTransitionTime.Time
 		case condition.Type == corev1.PodScheduled && condition.Status == corev1.ConditionFalse && condition.Reason == corev1.PodReasonUnschedulable:
 			observed.Problems = append(observed.Problems, model.PodProblem{Code: sharedmodel.ReasonUnschedulable})
 		}

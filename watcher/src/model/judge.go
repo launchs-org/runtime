@@ -88,9 +88,9 @@ func (observation WorkloadObservation) judgeRollout(workload Workload, state Wor
 	found = workload.withCarried(found)
 	// 一度 degraded にしたら、全台が使えるようになる(done)か generation が変わるまで、degraded のまま
 	failed := workload.wasDegraded() || slices.ContainsFunc(found, fatal)
-	// 時間切れ。全台がそろって Ready で、10 秒たっていないだけなら、時間切れにしない(入れ替えの終わりぎわで失敗にしないため)。
+	// 時間切れ。全台がそろって Ready になってから間もないなら、時間切れにしない(入れ替えの終わりぎわで失敗にしないため)。
 	// ほかの理由ですでに失敗しているときは、取り下げないので、時間切れの理由も付ける(理由の無い degraded にしないため)
-	if now.Sub(*state.UnreadySince) >= workload.deployTimeout() && (failed || !observation.allReadyButNotHeld(workload, now, true)) {
+	if now.Sub(*state.UnreadySince) >= workload.deployTimeout() && (failed || !observation.justBecameReady(workload, now, true)) {
 		failed = true
 		found = append(found, model.ReasonDeployTimeout)
 	}
@@ -119,17 +119,19 @@ func (workload Workload) withCarried(found []string) []string {
 	return found
 }
 
-// allReadyButNotHeld は、count 台がすべて Ready で、使える(10 秒続いた)数だけが足りない状態かを返す。
-// currentOnly なら、今の版と再起動の回数の Pod だけを数える。
-func (observation WorkloadObservation) allReadyButNotHeld(workload Workload, now time.Time, currentOnly bool) bool {
-	ready := 0
+// justBecameReady は、count 台がすべて Ready で、そろってから間もない(続くのを待つ 10 秒と、Deployment の数に出るまでの遅れの間)かを返す。
+// currentOnly なら、今の版と再起動の回数の Pod だけを数える(まだ動いている古い版の Pod に、判断を左右されないため)。
+// 期限を設けるのは、Ready のまま、ほかの理由でいつまでも終わらない入れ替えを、時間切れにできるようにするため。
+func (observation WorkloadObservation) justBecameReady(workload Workload, now time.Time, currentOnly bool) bool {
+	ready, recent := 0, false
 	for _, pod := range observation.Pods {
 		if pod.Deleting || !pod.Ready || (currentOnly && !pod.isCurrent(workload)) {
 			continue
 		}
 		ready++
+		recent = recent || now.Sub(pod.ReadySince) < readyHold+statusLag
 	}
-	return workload.Count > 0 && ready >= workload.Count && observation.usableCount(now) < workload.Count
+	return workload.Count > 0 && ready >= workload.Count && recent
 }
 
 // rolloutStart は、反映の途中の、時間を測り始めた時刻を返す。
@@ -173,11 +175,12 @@ func (observation WorkloadObservation) judgeSettled(workload Workload, state Wor
 	state.UnreadySince, state.NeedsFailedPods = &start, true
 	found := observation.problemCodes(workload, now, start.Add(-lookBack), false)
 	// 実行基盤の更新などで、あるべき状態は同じまま入れ替えが起きている間は、入れ替えが終わるまで待つ時間を使う
+	// (短い deploy_timeout_seconds で、入れ替えでないときより早く失敗にしないよう、長い方にする)
 	limit := unavailableGrace
 	if observation.replacing() {
-		limit = workload.deployTimeout()
+		limit = max(unavailableGrace, workload.deployTimeout())
 	}
-	if now.Sub(start) >= limit && observation.allReadyButNotHeld(workload, now, false) {
+	if now.Sub(start) >= limit && observation.justBecameReady(workload, now, false) {
 		// 全台がそろって Ready で、10 秒たっていないだけ。今の状態を保つ
 		if workload.wasDegraded() {
 			state.Status = WorkloadDegraded

@@ -139,6 +139,10 @@ func TestPodObservation_Fields(test *testing.T) {
 	if got.SpecVersion != 3 || got.RestartGeneration != 4 || !got.Ready || !got.ReadySince.Equal(ready) || !got.StartedAt.Equal(started) || got.Deleting {
 		test.Errorf("版 3、再起動 4、準備と動き始めの時刻のはずが %+v でした", got)
 	}
+	result.Status.Conditions = append(result.Status.Conditions, corev1.PodCondition{Type: corev1.PodScheduled, Status: corev1.ConditionTrue, LastTransitionTime: metav1.NewTime(started)})
+	if placed := podObservation(result); !placed.PlacedAt.Equal(started) {
+		test.Errorf("ノードに置かれた時刻のはずが %v でした", placed.PlacedAt)
+	}
 	if bare := podObservation(pod("b", "w-1", false, false)); bare.RestartGeneration != -1 || bare.Ready || !bare.StartedAt.IsZero() {
 		test.Errorf("注釈が無ければ -1、準備できていなければ Ready は false のはずが %+v でした", bare)
 	}

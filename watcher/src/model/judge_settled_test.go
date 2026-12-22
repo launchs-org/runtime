@@ -93,7 +93,7 @@ func TestWorkloadObservation_JudgeSettled(test *testing.T) {
 
 // failedPod は、追い出された Pod。
 func failedPod(now time.Time) PodObservation {
-	return PodObservation{SpecVersion: 2, CreatedAt: now.Add(-time.Hour), Problems: []PodProblem{{Code: sharedmodel.ReasonEvicted, At: now.Add(-30 * time.Second)}}}
+	return PodObservation{SpecVersion: 2, PlacedAt: now.Add(-time.Hour), Problems: []PodProblem{{Code: sharedmodel.ReasonEvicted, At: now.Add(-30 * time.Second)}}}
 }
 
 // replacing は、更新済みの数が count に足りず、入れ替えが続いている様子にする。
@@ -232,6 +232,19 @@ func TestWorkloadObservation_JudgeSettledLimit(test *testing.T) {
 				test.Errorf("%s のはずが %s でした", testCase.want, state.Status)
 			}
 		})
+	}
+}
+
+// TestWorkloadObservation_JudgeSettledShortTimeout は、deploy_timeout_seconds が短くても、入れ替えの途中を 60 秒より早く失敗にしないことを確かめる。
+func TestWorkloadObservation_JudgeSettledShortTimeout(test *testing.T) {
+	now := testNow()
+	observation := replacing(steadyObservation(now, readyPod(now), newPod(now)))
+	workload := withTimeout(settledWorkload(timePointer(now.Add(-59*time.Second))), 30)
+	if state := observation.Judge(workload, now); state.Status != WorkloadRunning {
+		test.Errorf("59 秒では running のはずが %+v でした", state)
+	}
+	if state := observation.Judge(workload, now.Add(time.Second)); state.Status != WorkloadDegraded {
+		test.Errorf("60 秒で degraded のはずが %+v でした", state)
 	}
 }
 

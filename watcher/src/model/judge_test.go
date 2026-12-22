@@ -10,17 +10,17 @@ import (
 
 // readyPod は、今の版で、準備ができて 10 秒を過ぎた Pod。
 func readyPod(now time.Time) PodObservation {
-	return PodObservation{SpecVersion: 2, Ready: true, ReadySince: now.Add(-time.Minute), CreatedAt: now.Add(-time.Hour), StartedAt: now.Add(-time.Hour)}
+	return PodObservation{SpecVersion: 2, Ready: true, ReadySince: now.Add(-time.Minute), PlacedAt: now.Add(-time.Hour), StartedAt: now.Add(-time.Hour)}
 }
 
 // newPod は、今の版で、準備ができていない Pod。問題を渡せる。
 func newPod(now time.Time, problems ...PodProblem) PodObservation {
-	return PodObservation{SpecVersion: 2, CreatedAt: now.Add(-time.Minute), StartedAt: now.Add(-50 * time.Second), Problems: problems}
+	return PodObservation{SpecVersion: 2, PlacedAt: now.Add(-time.Minute), StartedAt: now.Add(-50 * time.Second), Problems: problems}
 }
 
 // oldPod は、古い版(1)の Pod。準備ができていない。
 func oldPod(now time.Time, problems ...PodProblem) PodObservation {
-	return PodObservation{SpecVersion: 1, CreatedAt: now.Add(-time.Hour), Problems: problems}
+	return PodObservation{SpecVersion: 1, PlacedAt: now.Add(-time.Hour), Problems: problems}
 }
 
 // rolloutWorkload は、版 2 への反映の途中(generation 5、settled は 4)で、Tenant が ready の、2 台の Workload。
@@ -84,9 +84,9 @@ func TestWorkloadObservation_JudgeRollout(test *testing.T) {
 			[]string{sharedmodel.ReasonOOMKilled}, &since},
 		{"ImagePullBackOff は reasons に入るだけで degraded にしない", rolloutWorkload(&since), rollingObservation(now, PodProblem{Code: sharedmodel.ReasonImagePullFailed}), WorkloadProgressing,
 			[]string{sharedmodel.ReasonImagePullFailed}, &since},
-		{"CreateContainerConfigError は、Pod が作られて 10 秒未満なら入れない", rolloutWorkload(&since), withNewPodAge(rollingObservation(now, PodProblem{Code: sharedmodel.ReasonCreateContainerConfigError}), now, 9*time.Second), WorkloadProgressing,
+		{"CreateContainerConfigError は、Pod がノードに置かれて 10 秒未満なら入れない", rolloutWorkload(&since), withNewPodAge(rollingObservation(now, PodProblem{Code: sharedmodel.ReasonCreateContainerConfigError}), now, 9*time.Second), WorkloadProgressing,
 			[]string{}, &since},
-		{"CreateContainerConfigError は、Pod が作られて 10 秒以上なら degraded", rolloutWorkload(&since), withNewPodAge(rollingObservation(now, PodProblem{Code: sharedmodel.ReasonCreateContainerConfigError}), now, 10*time.Second), WorkloadDegraded,
+		{"CreateContainerConfigError は、Pod がノードに置かれて 10 秒以上なら degraded", rolloutWorkload(&since), withNewPodAge(rollingObservation(now, PodProblem{Code: sharedmodel.ReasonCreateContainerConfigError}), now, 10*time.Second), WorkloadDegraded,
 			[]string{sharedmodel.ReasonCreateContainerConfigError}, &since},
 		{"古い版の Pod の理由は入れない(更新中に、古い版の OOMKilled などで失敗にしない)",
 			rolloutWorkload(&since), withOldProblem(rollingObservation(now), now, PodProblem{Code: sharedmodel.ReasonOOMKilled, At: now.Add(-time.Second)}), WorkloadProgressing, []string{}, &since},
@@ -127,7 +127,7 @@ func timePointer(value time.Time) *time.Time { return &value }
 
 // withNewPodAge は、新しい Pod(最後の Pod)が作られてからの時間を変える。
 func withNewPodAge(observation WorkloadObservation, now time.Time, age time.Duration) WorkloadObservation {
-	observation.Pods[2].CreatedAt = now.Add(-age)
+	observation.Pods[2].PlacedAt = now.Add(-age)
 	return observation
 }
 
@@ -212,6 +212,25 @@ func TestWorkloadObservation_JudgeRolloutEnd(test *testing.T) {
 	workload.Count = 1
 	if state := observation.Judge(workload, now); state.Status != WorkloadProgressing || !state.UnreadySince.Equal(since) || len(state.Reasons) != 0 {
 		test.Errorf("時間切れを過ぎても、progressing のまま unready_since を保つはずが %+v でした", state)
+	}
+	// 古い版の Pod がまだ使えても(入れ替えの間は動き続ける)、同じ
+	withOld := observation
+	old := readyPod(now)
+	old.SpecVersion = 1
+	withOld.Replicas, withOld.Pods = 2, []PodObservation{old, justReady}
+	if state := withOld.Judge(workload, now); state.Status != WorkloadProgressing {
+		test.Errorf("古い版が使えても progressing のはずが %+v でした", state)
+	}
+	// Pod は 10 秒続いたのに、Deployment の数がまだ追いついていないだけなら、時間切れにしない。追いつかないままなら時間切れ
+	lagging := observation
+	held := justReady
+	held.ReadySince = now.Add(-12 * time.Second)
+	lagging.Pods = []PodObservation{held}
+	if state := lagging.Judge(workload, now); state.Status != WorkloadProgressing {
+		test.Errorf("数の遅れだけなら progressing のはずが %+v でした", state)
+	}
+	if state := lagging.Judge(workload, now.Add(8*time.Second)); state.Status != WorkloadDegraded {
+		test.Errorf("20 秒たっても追いつかなければ degraded のはずが %+v でした", state)
 	}
 	// すでに時間切れで degraded なら、使えるようになるまで、理由(deploy_timeout)も残す(理由の無い degraded にしない)
 	timedOut := withDegraded(workload, sharedmodel.ReasonDeployTimeout)

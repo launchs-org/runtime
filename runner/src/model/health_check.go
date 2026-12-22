@@ -230,6 +230,9 @@ func checkProbePath(list *problemList, prefix, path string) {
 		list.add(field, "http の確認では必須です")
 	case !strings.HasPrefix(path, "/"):
 		list.add(field, "/ で始めてください")
+	case strings.HasPrefix(path, "//"):
+		// kubelet は URL として読むので、// の次をホストとみなして捨て、別のパスを確かめてしまう
+		list.add(field, "// では始められません")
 	case len(path) > maxProbePathBytes:
 		list.add(field, fmt.Sprintf("%d バイト以下にしてください", maxProbePathBytes))
 	case strings.IndexFunc(path, unsafePathRune) >= 0:

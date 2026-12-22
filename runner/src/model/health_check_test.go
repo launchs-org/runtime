@@ -38,6 +38,7 @@ func TestNewSpec_HealthCheck(test *testing.T) {
 		{"path に DEL があれば断る", &HealthCheckInput{Readiness: &ProbeInput{Type: "http", Port: "web", Path: "/a\x7f"}}, "health_check.readiness.path"},
 		{"path に空白があれば断る", &HealthCheckInput{Readiness: &ProbeInput{Type: "http", Port: "web", Path: "/a b"}}, "health_check.readiness.path"},
 		{"path に # があれば断る", &HealthCheckInput{Readiness: &ProbeInput{Type: "http", Port: "web", Path: "/a#b"}}, "health_check.readiness.path"},
+		{"path が // で始まれば断る", &HealthCheckInput{Readiness: &ProbeInput{Type: "http", Port: "web", Path: "//healthz"}}, "health_check.readiness.path"},
 		{"path に NUL があれば断る", &HealthCheckInput{Readiness: &ProbeInput{Type: "http", Port: "web", Path: "/a\x00"}}, "health_check.readiness.path"},
 		{"http に command があれば断る", &HealthCheckInput{Readiness: &ProbeInput{Type: "http", Port: "web", Path: "/", Command: []string{"x"}}}, "health_check.readiness.command"},
 		{"tcp に path があれば断る", &HealthCheckInput{Readiness: &ProbeInput{Type: "tcp", Port: "web", Path: "/"}}, "health_check.readiness.path"},
