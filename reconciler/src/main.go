@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/launchs-org/reconciler/config"
 )
@@ -40,7 +41,7 @@ func run(args []string) error {
 	defer stop()
 
 	// 組み立てる途中で、DB とクラスタの組み合わせまで確かめる
-	app, err := wire(ctx, withoutTelemetryForHealthcheck(args, cfg))
+	app, err := wire(ctx, withoutTelemetryForHealthcheck(args, cfg), time.Now)
 	if err != nil {
 		return err
 	}

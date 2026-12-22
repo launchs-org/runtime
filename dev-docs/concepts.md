@@ -181,7 +181,8 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - `timeout_seconds` を超えたら止めて `failed` にする。固まったり無限ループになったりした job が、リソースを使い続けないようにするため。
 - `InvalidImageName` など、待っても直らない理由が出たときは、やり直さずに `failed` にする(`long_running` と同じ)。
 - 途中で止めたいときは、Workload を削除する(停止 = 削除)。実行中の Job と Pod を止めて消し、DB の行も消す。
-- 終わったら、watcher が結果(成功か失敗か、終了コード、終わった時刻)を DB に記録する。reconciler は、結果が記録済みの job を見つけてから Kubernetes の Job と Pod を消す。Workload と結果は、PaaS が削除するまで残る。
+- 終わったら、watcher が結果(成功か失敗か、終了コード、終わった時刻)を DB に記録する。reconciler は、結果を記録してから 30 秒後に Kubernetes の Job と Pod を消す(すぐ終わる job のログを集められるようにするため)。
+- 同じ job を2回実行しない。始めた後で Job が無くなっていたら(手で消されたなど)、作り直さずに `failed` にする。Workload と結果は、PaaS が削除するまで残る。
   - Kubernetes の自動削除(`ttlSecondsAfterFinished`)は使わない。結果を記録する前に消えることがあるため。
   - Pod を消してもログが残るように、ログは実行基盤が集めて別に保存する(「ログ」の節)。
 - 終わった `job`(`succeeded` と `failed`)は、専有の Volume の「マウント中」にも、Tenant の上限の Workload の数にも数えない。実際にはもう何も動いていないため。job で Volume にデータを入れてから、別の Workload でその Volume を使える。

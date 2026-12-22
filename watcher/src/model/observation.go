@@ -19,6 +19,8 @@ type PodObservation struct {
 	PlacedAt          time.Time // ノードに置かれた時刻。まだなら、作られた時刻
 	StartedAt         time.Time // コンテナが動き始めた時刻。動いていなければゼロ値
 	Problems          []PodProblem
+	ExitCode          *int      // 終わったコンテナの終了コード。終わっていなければ nil
+	ExitedAt          time.Time // 終わった時刻
 }
 
 // WorkloadObservation は、Kubernetes にある Workload のものの様子(Deployment と Instance から読んだもの)。

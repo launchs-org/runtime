@@ -35,6 +35,10 @@ func podObservation(pod *corev1.Pod) model.PodObservation {
 			observed.StartedAt = running.StartedAt.Time
 		}
 		observed.Problems = append(observed.Problems, containerProblems(status, killedMeansOOM(pod, status.Name))...)
+		if terminated := status.State.Terminated; terminated != nil {
+			code := int(terminated.ExitCode)
+			observed.ExitCode, observed.ExitedAt = &code, terminated.FinishedAt.Time
+		}
 	}
 	return observed
 }

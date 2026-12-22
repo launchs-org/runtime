@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 22:28 JST
 
 [← コードの索引](README.md)
 
@@ -52,6 +52,17 @@ reconciler が使う Kubernetes の操作を持つ
 |---|---|---|
 | `Client` | 構造体 | reconciler の Kubernetes クライアント |
 | `NewClient` | 関数 | Client を作る(この時点ではまだクラスタと通信しない) |
+
+### [job.go](../../../reconciler/src/cluster/job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `jobConfigName` | 関数 | job の ConfigMap と Secret の名前 |
+| `jobManifest` | 関数 | job の Workload の Job を組み立てる |
+| `Client.ApplyJob` | メソッド | job を実行させる |
+| `Client.resumeJob` | メソッド | 止めてある Job を動かす |
+| `checkJobOwner` | 関数 | Job がこの Workload のもので、消している途中でないことを確かめる |
+| `Client.DeleteJob` | メソッド | Job を Foreground で消す |
 
 ### [tenant.go](../../../reconciler/src/cluster/tenant.go)
 
@@ -212,6 +223,14 @@ reconciler が使う Kubernetes の操作を持つ
 
 reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通信の制限の決まり)
 
+### [job.go](../../../reconciler/src/model/job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `JobRecord` | 構造体 | DB の job の Workload の1行と、今の版の Spec、所属する Tenant の状態 |
+| `JobAction` | 型 | 1つの job に対して、この回に行うこと |
+| `JobRecord.Action` | メソッド | この job にこの回に行うことを決める |
+
 ### [probe.go](../../../reconciler/src/model/probe.go)
 
 | 名前 | 種類 | 何をするか |
@@ -264,6 +283,13 @@ reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通
 
 reconciler が使う DB の操作を持つ
 
+### [job.go](../../../reconciler/src/repository/job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadRepository.ListJobs` | メソッド | すべての job の Workload を、作った順に返す |
+| `WorkloadRepository.MarkJobStarted` | メソッド | job の実行を始めることを DB に残す(job_started_at。最初の時刻を残す) |
+
 ### [tenant.go](../../../reconciler/src/repository/tenant.go)
 
 | 名前 | 種類 | 何をするか |
@@ -280,14 +306,28 @@ reconciler が使う DB の操作を持つ
 | `workloadView` | 構造体 | reconciler が読む workloads の列と、結合した tenants と specs の列 |
 | `WorkloadRepository` | 構造体 | 反映するべき Workload を DB から読む |
 | `NewWorkloadRepository` | 関数 | WorkloadRepository を作る |
-| `WorkloadRepository.query` | メソッド | workloads に Tenant と今の版の Spec を結合した問い合わせを返す |
+| `WorkloadRepository.query` | メソッド | workloads に Tenant と今の版の Spec を結合した問い合わせを、種類を絞って返す |
 | `WorkloadRepository.List` | メソッド | すべての long_running の Workload を、作った順に返す |
 | `WorkloadRepository.Wanted` | メソッド | Workload の行がまだあり、Workload も Tenant も削除を受け付けておらず、あるべき状態(generation)が、判断に使った行のままかを返す |
 | `workloadView.record` | メソッド | 読んだ行を model の値にする |
+| `workloadView.hasTypeColumns` | メソッド | 種類ごとの必須の列があるかを返す |
+| `intValue` | 関数 | NULL を 0 にする |
 
 ## reconciler/src/service
 
 reconciler の手順(DB のあるべき状態を Kubernetes に反映する仕事)を持つ
+
+### [job.go](../../../reconciler/src/service/job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `JobSource` | interface | job の読み込みと、始めた記録(repository が満たす) |
+| `JobCluster` | interface | job を Kubernetes に反映する操作(cluster が満たす) |
+| `JobStep` | 構造体 | job を実行させ、終わったものを片付ける仕事(shared/service の Step) |
+| `NewJobStep` | 関数 | JobStep を作る |
+| `JobStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `JobStep.Run` | メソッド | すべての job を反映する |
+| `JobStep.reconcile` | メソッド | 1つの job を反映する |
 
 ### [tenant.go](../../../reconciler/src/service/tenant.go)
 

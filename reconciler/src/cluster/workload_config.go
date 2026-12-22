@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -18,8 +19,13 @@ import (
 // 名前がぶつかって、中身の違うものを「作ってある」と誤って使わないため。Spec の行のハッシュ(暗号文のまま、作った時刻を含む)を入れるのは、
 // DB を戻すなどで同じ版の番号に違う中身が入ったときに、同じ理由で取り違えないため。読む権限を持たなくても、
 // 名前だけで中身が決まる(dev-docs/rbac.md)。
-func configName(workload model.Workload, owner *appsv1.Deployment) string {
-	uid := string(owner.UID)
+func configName(workload model.Workload, owner metav1.Object) string {
+	// Job の Pod のひな形は、作った後で変えられないので、名前に UID を入れられない(作る前に名前を決める必要がある)。
+	// job の Spec は版が1つで、指紋に作った時刻が入るので、同じ名前の job を作り直しても、前のものと重ならない
+	if _, job := owner.(*batchv1.Job); job {
+		return jobConfigName(workload)
+	}
+	uid := string(owner.GetUID())
 	return fmt.Sprintf("%s-v%d-%s-%s", workload.Name, workload.Spec.Version, uid[:min(len(uid), 8)], workload.Spec.Fingerprint)
 }
 
@@ -34,16 +40,20 @@ func versionLabels(workload model.Workload) map[string]string {
 // 持ち主を消せば、ConfigMap、Secret、Service は Kubernetes が消す。
 // blockOwnerDeletion を付けると、Foreground で消すときに、これらが消え終わるまで Deployment が残るので、
 // watcher は Deployment が無くなったことだけを見れば、消え終わったと分かる(dev-docs/rbac.md)。
-func ownerReference(owner *appsv1.Deployment) metav1.OwnerReference {
+func ownerReference(owner metav1.Object) metav1.OwnerReference {
+	apiVersion, kind := "apps/v1", "Deployment"
+	if _, job := owner.(*batchv1.Job); job {
+		apiVersion, kind = "batch/v1", "Job"
+	}
 	return metav1.OwnerReference{
-		APIVersion: "apps/v1", Kind: "Deployment", Name: owner.Name, UID: owner.UID,
+		APIVersion: apiVersion, Kind: kind, Name: owner.GetName(), UID: owner.GetUID(),
 		Controller: ptr.To(true), BlockOwnerDeletion: ptr.To(true),
 	}
 }
 
 // configMapManifest は、今の版の、秘密でない env と files の ConfigMap を組み立てる。
 // 中身が無ければ nil(作らない)。immutable にするのは、上書きすると、ローリング更新中の古い Pod に新しい設定が届くため。
-func configMapManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.ConfigMap {
+func configMapManifest(workload model.Workload, owner metav1.Object) *corev1.ConfigMap {
 	data := map[string]string{}
 	for index, item := range workload.Spec.Env {
 		if !item.Secret {
@@ -69,7 +79,7 @@ func configMapManifest(workload model.Workload, owner *appsv1.Deployment) *corev
 }
 
 // secretManifest は、今の版の、秘密の env と files の Secret を組み立てる。中身が無ければ nil。
-func secretManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.Secret {
+func secretManifest(workload model.Workload, owner metav1.Object) *corev1.Secret {
 	data := map[string][]byte{}
 	for index, item := range workload.Spec.Env {
 		if item.Secret {

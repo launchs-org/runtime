@@ -168,6 +168,12 @@ dev-docs/             開発者向けドキュメント
 - 追尾の呼び出しは、区間と応答時間に入れない(`shared/httpobserve` の `WithLongLived`)。つながっている数と時間は別のメトリクス。
 - runner の停止では、`http.Server` の `RegisterOnShutdown` で追尾を閉じる。
 
+## job(段階 4)
+
+- runner は `type: job` を DB に書くだけ。台数、再起動、ポート、ヘルスチェックは持たず、版や台数を変える操作は 409。終わった job は数の上限に数えない。
+- reconciler の Step `job`: Job を `suspend: true` で作る → その UID を持ち主に ConfigMap と Secret を作る → `workloads.job_started_at` を書く → `suspend: false`。Job の Pod のひな形は後から変えられないので、設定の名前は UID ではなく Spec の指紋で決める。`job_started_at` があるのに Job が無ければ作り直さない。`finished_at` から 30 秒たったら Job を消す。
+- watcher の Step `job`: Job の条件 `Complete` と `Failed` で結果を記録する。`InvalidImageName` と `CreateContainerConfigError` は条件を待たずに `failed`。始めた後で Job が無ければ `failed`。記録した行は変えない。
+
 ## API の認証
 
 - `/api/` の下は、すべて `Authorization: Bearer <鍵>` を確かめる。今は PaaS の鍵(環境変数 `PAAS_API_KEY`、32 文字以上)だけ。

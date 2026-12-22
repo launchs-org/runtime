@@ -1,0 +1,74 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/launchs-org/reconciler/model"
+	sharedmodel "github.com/launchs-org/shared/model"
+)
+
+// fakeJobs は、JobSource と JobCluster の偽物。
+type fakeJobs struct {
+	records []model.JobRecord
+	applied []sharedmodel.WorkloadID
+	started []bool
+	marked  []sharedmodel.WorkloadID
+	deleted []sharedmodel.WorkloadID
+	gone    bool
+	err     error
+}
+
+// ListJobs は決めた一覧を返す。
+func (fake *fakeJobs) ListJobs(context.Context) ([]model.JobRecord, error) {
+	return fake.records, nil
+}
+
+// MarkJobStarted は記録する。
+func (fake *fakeJobs) MarkJobStarted(_ context.Context, id sharedmodel.WorkloadID, _ time.Time) (bool, error) {
+	fake.marked = append(fake.marked, id)
+	return true, nil
+}
+
+// ApplyJob は記録して、始める記録を呼ぶ。
+func (fake *fakeJobs) ApplyJob(ctx context.Context, workload model.Workload, started bool, _ model.Opener, mark model.CreateGuard) error {
+	fake.applied, fake.started = append(fake.applied, workload.ID), append(fake.started, started)
+	if _, err := mark(ctx); err != nil {
+		return err
+	}
+	return fake.err
+}
+
+// DeleteJob は記録する。
+func (fake *fakeJobs) DeleteJob(_ context.Context, ref model.WorkloadRef) (bool, error) {
+	fake.deleted = append(fake.deleted, ref.ID)
+	return fake.gone, fake.err
+}
+
+// TestJobStep_Run は、実行と片付けの呼び分けと、片付いた job を問い合わせ直さないことを確かめる。
+func TestJobStep_Run(test *testing.T) {
+	finished := time.Unix(0, 0)
+	spec := &model.SpecRecord{ImageDigest: "nginx@sha256:a", Retries: 1, TimeoutSeconds: 10}
+	fake := &fakeJobs{gone: true, records: []model.JobRecord{
+		{WorkloadRecord: model.WorkloadRecord{ID: "run", TenantID: "t", TenantReady: true, Spec: spec}},
+		{WorkloadRecord: model.WorkloadRecord{ID: "done", TenantID: "t", TenantReady: true}, FinishedAt: &finished},
+		{WorkloadRecord: model.WorkloadRecord{ID: "broken", TenantID: "t", TenantReady: true}},
+	}}
+	step := NewJobStep(fake, fake, nil, NewTenantResults(), func() time.Time { return time.Unix(100, 0) })
+	for range 2 {
+		if err := step.Run(test.Context()); !errors.Is(err, model.ErrSpecMissing) {
+			test.Errorf("Spec の無い job だけが失敗のはずが %v でした", err)
+		}
+	}
+	if len(fake.applied) != 2 || fake.applied[0] != "run" || fake.started[0] || len(fake.marked) != 2 {
+		test.Errorf("run を2回実行するはずが %v、%v でした", fake.applied, fake.marked)
+	}
+	if len(fake.deleted) != 1 || fake.deleted[0] != "done" {
+		test.Errorf("片付いた job は1回だけ消すはずが %v でした", fake.deleted)
+	}
+	if step.Name() != "job" {
+		test.Errorf("名前が違います: %s", step.Name())
+	}
+}

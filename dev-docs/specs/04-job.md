@@ -47,7 +47,7 @@ API を受け付けるのに実行されない時間を作らないため、4a �
 - [ ] (E2E)0 で終わる job は `succeeded`、`exit_code: 0`、`finished_at` が入る。その後で Job と Pod が消え、ログは取れる
 - [ ] (E2E)1 で終わる job は `retries` 回やり直してから `failed`、`exit_code: 1`、`job_failed`
 - [ ] (E2E)`timeout_seconds` を超える job は止められて `failed`(`job_timeout`)
-- [ ] (E2E)無いイメージ名の形は、やり直さずに `failed`
+- [ ] (単体)`InvalidImageName` は、やり直さずに `failed`(runner が digest に固定するので、API からは起こせない。E2E から単体に変えた)
 - [ ] (E2E)実行中の job を削除すると、止まって消える
 - [ ] (E2E)`job` への台数の変更、Spec の送信、巻き戻し、再起動は 409
 - [ ] (E2E)終わった job は Workload の数の上限に数えない
