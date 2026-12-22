@@ -23,11 +23,17 @@ reach other_pod "$OTHER_IP" 80
 reach kube_dns_metrics kube-dns.kube-system.svc.cluster.local 9153
 reach api_server kubernetes.default.svc.cluster.local 443
 reach metadata 169.254.169.254 80
+reach internet registry-1.docker.io 443
 echo PROBE_DONE; sleep 3600`
 
 // TestNetwork_TenantIsolation は、通信の制限(段階 1 から持ち越し)を確かめる。
 // 同じ Tenant の中には name だけで届き、クラスタの DNS で名前を引ける。
-// 他の Tenant、kube-system、Kubernetes の API サーバー、メタデータには届かない。
+// 他の Tenant、kube-system、Kubernetes の API サーバーには届かず、インターネットには届く。
+//
+// メタデータ(169.254.169.254)は、検証用のクラスタ(Docker の中の k3s)には、そもそも応答する相手が無いので、
+// 「塞いでいるから届かない」と「相手がいないから届かない」を区別できない。ここの metadata の確認は、塞ぐ規則が
+// 入ったことの確認にはならず、塞ぎ方(EGRESS_BLOCKED_CIDRS に常に入れる)は manifest のテストで確かめている。
+// 本物のメタデータがあるクラウドでの確認は、運用で行う(dev-docs/operations.md)。
 func TestNetwork_TenantIsolation(test *testing.T) {
 	test.Parallel()
 	tenantA := createReadyTenant(test, "e2e-net-a", nil)
@@ -63,7 +69,7 @@ func TestNetwork_TenantIsolation(test *testing.T) {
 	}
 	// 届くはずの先(同じ Pod から)。ここが失敗するなら、下の「届かない」は、起動や DNS の失敗かもしれず、確かめたことにならない
 	for name, want := range map[string]string{
-		"same_name": "reached", "same_fqdn": "reached", "same_http": "reached", "dns": "ok", "other_dns": "ok",
+		"same_name": "reached", "same_fqdn": "reached", "same_http": "reached", "dns": "ok", "other_dns": "ok", "internet": "reached",
 	} {
 		if results[name] != want {
 			test.Fatalf("%s は %s のはずが %q でした。ログ:\n%s", name, want, results[name], logs)

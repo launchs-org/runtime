@@ -92,7 +92,10 @@ func TestWorkload_Lifecycle(test *testing.T) {
 	test.Parallel()
 	tenantRow := createReadyTenant(test, "e2e-wl-lifecycle", nil)
 	port := []map[string]any{{"name": "http", "port": 80, "protocol": "http"}}
-	created := createWorkload(test, tenantRow.ID, workloadBody("web", 2, map[string]any{"ports": port}))
+	// 秘密でない env と秘密の env を持たせる。消えるとき、ConfigMap と Secret が実際にあり、実際に消えることを確かめるため
+	created := createWorkload(test, tenantRow.ID, workloadBody("web", 2, map[string]any{"ports": port, "env": []map[string]any{
+		{"name": "PLAIN", "value": "plain"}, {"name": "HIDDEN", "value": "hidden", "secret": true},
+	}}))
 	if created.Status != "progressing" || created.Count == nil || *created.Count != 2 {
 		test.Fatalf("作った直後は progressing のはずが %+v でした", created)
 	}
@@ -111,20 +114,68 @@ func TestWorkload_Lifecycle(test *testing.T) {
 		test.Errorf("ポートがあれば Service があるはずが %v でした", err)
 	}
 
-	// 名前の重複は 409。削除中の名前も 409。消え終わった後は作れる
+	// 名前の重複は 409。削除中の名前が 409 になることは、TestWorkload_NameInDeletion で確かめる
 	response := send(test, request{method: http.MethodPost, path: "/api/v1/tenants/" + tenantRow.ID + "/workloads", body: workloadBody("web", 0, nil)})
 	expectError(test, response, http.StatusConflict, "name_taken")
-	deleteWorkload(test, created.ID)
-	response = send(test, request{method: http.MethodPost, path: "/api/v1/tenants/" + tenantRow.ID + "/workloads", body: workloadBody("web", 0, nil)})
-	expectError(test, response, http.StatusConflict, "name_taken")
 
+	// 消す前に、ConfigMap と Secret が実際にある(無ければ、消えたことを確かめたことにならない)
+	assertOwnedConfigCount(test, namespace, 1)
+	deleteWorkload(test, created.ID)
 	waitWorkloadGone(test, created.ID)
 	assertWorkloadObjectsGone(test, namespace, "web")
+	if pods := podsOf(test, tenantRow.ID, created.ID); len(pods) != 0 {
+		test.Errorf("消え終わった後は Pod が 0 個のはずが %d 個でした", len(pods))
+	}
 	response = send(test, request{method: http.MethodDelete, path: "/api/v1/workloads/" + created.ID})
 	expectError(test, response, http.StatusNotFound, "not_found")
 	recreated := createWorkload(test, tenantRow.ID, workloadBody("web", 0, nil))
 	if recreated.ID == created.ID {
 		test.Error("作り直すと別の ID のはずです")
+	}
+}
+
+// assertOwnedConfigCount は、実行基盤が作った ConfigMap と Secret が、それぞれ want 個あることを確かめる。
+func assertOwnedConfigCount(test *testing.T, namespace string, want int) {
+	test.Helper()
+	options := metav1.ListOptions{LabelSelector: "app.kubernetes.io/managed-by=runner"}
+	configMaps, err := env.kube.CoreV1().ConfigMaps(namespace).List(test.Context(), options)
+	if err != nil || len(configMaps.Items) != want {
+		test.Errorf("ConfigMap が %d 個のはずが %d 個、%v でした", want, len(configMaps.Items), err)
+	}
+	secrets, err := env.kube.CoreV1().Secrets(namespace).List(test.Context(), options)
+	if err != nil || len(secrets.Items) != want {
+		test.Errorf("Secret が %d 個のはずが %d 個、%v でした", want, len(secrets.Items), err)
+	}
+}
+
+// slowStopScript は、止める合図(SIGTERM)を受けてから、8 秒かけて終わる sh のスクリプト。
+// 消している途中の時間を、確実に数秒つくるため。READY は、合図を受ける準備ができたことを示す。
+const slowStopScript = `trap 'sleep 8; exit 0' TERM; echo READY; while true; do sleep 1; done`
+
+// TestWorkload_NameInDeletion は、削除中の Workload と同じ name では、作れない(409)ことを確かめる。
+// タグを digest に直すのは Docker Hub への問い合わせなので、digest で指定して揺らぎをなくし、
+// 止まるのに数秒かかる Workload にして、409 を確かめる間、確実に「削除中」にしておく。
+func TestWorkload_NameInDeletion(test *testing.T) {
+	test.Parallel()
+	tenantRow := createReadyTenant(test, "e2e-wl-indeletion", nil)
+	digest, _ := registryDigestOf(test.Context(), test, strings.TrimPrefix(e2eImage, "nginx:"))
+	created := createWorkload(test, tenantRow.ID, workloadBody("slow", 1, map[string]any{
+		"image":   "docker.io/library/nginx@" + digest,
+		"command": []string{"sh"}, "args": []string{"-c", slowStopScript},
+	}))
+	waitRunning(test, created.ID, 1)
+	waitLogs(test, tenantRow.ID, created.ID, "READY", 60*time.Second)
+
+	deleteWorkload(test, created.ID)
+	path := "/api/v1/tenants/" + tenantRow.ID + "/workloads"
+	response := send(test, request{method: http.MethodPost, path: path, body: workloadBody("slow", 0, nil)})
+	expectError(test, response, http.StatusConflict, "name_taken")
+	if getWorkload(test, created.ID).Status != "deleting" {
+		test.Error("409 を確かめた間も、まだ deleting のはずです(止まるのに数秒かかるため)")
+	}
+	waitWorkloadGone(test, created.ID)
+	if recreated := createWorkload(test, tenantRow.ID, workloadBody("slow", 0, nil)); recreated.ID == created.ID {
+		test.Error("消え終わった後は、別の ID で作れるはずです")
 	}
 }
 

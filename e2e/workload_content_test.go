@@ -62,11 +62,27 @@ func TestWorkload_EnvAndFiles(test *testing.T) {
 
 	// 応答に秘密の値が無い(取得、Spec、Spec の一覧)。secret: true と name だけが返る
 	for _, path := range []string{"/api/v1/workloads/" + created.ID, "/api/v1/workloads/" + created.ID + "/specs/1", "/api/v1/workloads/" + created.ID + "/specs"} {
-		assertNoSecret(test, path, send(test, request{method: http.MethodGet, path: path}).body)
+		got := send(test, request{method: http.MethodGet, path: path})
+		// 応答が 200 で、中身がある(エラーや空の応答は「秘密の値が無い」を満たしてしまうので、先に確かめる)
+		expectStatus(test, got, http.StatusOK)
+		assertNoSecret(test, path, got.body)
 	}
+	assertSpecListHasOne(test, created.ID)
 	assertSecretOnlyMarked(test, created.ID)
 	assertStoredSafely(test, created.ID)
 	assertKubernetesStorage(test, "t-"+tenantRow.ID, "content")
+}
+
+// assertSpecListHasOne は、Spec の一覧に、版 1 の1件だけが入っていることを確かめる。
+func assertSpecListHasOne(test *testing.T, workloadID string) {
+	test.Helper()
+	response := send(test, request{method: http.MethodGet, path: "/api/v1/workloads/" + workloadID + "/specs"})
+	var page struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(response.body, &page); err != nil || len(page.Items) != 1 {
+		test.Fatalf("Spec の一覧は 1 件のはずが %d 件、%v でした: %s", len(page.Items), err, response.body)
+	}
 }
 
 // assertNoSecret は、本文に、秘密の値が無いことを確かめる。
@@ -141,7 +157,8 @@ func assertKubernetesStorage(test *testing.T, namespace, name string) {
 	if secrets.Items[0].Immutable == nil || !*secrets.Items[0].Immutable {
 		test.Error("Secret は immutable のはずです")
 	}
-	configMap, err := env.kube.CoreV1().ConfigMaps(namespace).Get(ctx, name+"-v1", metav1.GetOptions{})
+	wantName := assertConfigName(test, namespace, name, secrets.Items[0].Name)
+	configMap, err := env.kube.CoreV1().ConfigMaps(namespace).Get(ctx, wantName, metav1.GetOptions{})
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -149,6 +166,20 @@ func assertKubernetesStorage(test *testing.T, namespace, name string) {
 		test.Errorf("ConfigMap に秘密でないものだけが入り、immutable のはずが %v でした", configMap.Data)
 	}
 	assertDeploymentHoldsNoValues(test, namespace, name, configMap)
+}
+
+// assertConfigName は、Secret の名前が <name>-v<版>-<持ち主の Deployment の UID の先頭 8 文字> であることを確かめ、その名前を返す。
+func assertConfigName(test *testing.T, namespace, name, secretName string) string {
+	test.Helper()
+	owner, err := env.kube.AppsV1().Deployments(namespace).Get(test.Context(), name, metav1.GetOptions{})
+	if err != nil {
+		test.Fatal(err)
+	}
+	wantName := name + "-v1-" + string(owner.UID)[:8]
+	if secretName != wantName {
+		test.Errorf("Secret の名前が %s のはずが %s でした", wantName, secretName)
+	}
+	return wantName
 }
 
 // assertDeploymentHoldsNoValues は、Deployment に値が直接書かれておらず、ConfigMap の持ち主が Deployment であることを確かめる。
