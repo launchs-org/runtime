@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/launchs-org/reconciler/model"
+	sharedmodel "github.com/launchs-org/shared/model"
 )
 
 // applyAttempts は、置き換えを試す回数。Conflict など、やり直せば通る失敗のため。
@@ -27,7 +28,7 @@ type MigrationStore interface {
 // MigrationCluster は、作り方の移行に使う Kubernetes の操作(cluster が満たす)。
 type MigrationCluster interface {
 	WorkloadCluster
-	// Outdated は、動いているものが、今の作り方と違うかを返す。
+	// Outdated は、動いているものが、今の作り方と違うか、今の作り方への入れ替えの途中かを返す。
 	Outdated(ctx context.Context, workload model.Workload) (bool, error)
 	// RolledOut は、今の作り方のものへの入れ替えが終わったかを返す。
 	RolledOut(ctx context.Context, workload model.Workload) (bool, error)
@@ -120,7 +121,9 @@ func (migration *ManifestMigration) replace(ctx context.Context, record model.Wo
 	guard := func(ctx context.Context) (bool, error) {
 		return migration.source.Wanted(ctx, record.ID, record.Generation)
 	}
-	deadline := migration.settings.Now().Add(time.Duration(workload.Spec.DeployTimeoutSeconds) * time.Second)
+	// 下限(watcher の判断と同じ)より短い版は、正常に入れ替わっていても、必ず時間切れになってしまう
+	timeout := max(workload.Spec.DeployTimeoutSeconds, sharedmodel.MinDeployTimeoutSeconds)
+	deadline := migration.settings.Now().Add(time.Duration(timeout) * time.Second)
 	failures := 0
 	for {
 		// 途中で設定が消されても戻せるよう、待っている間も、普段の反映と同じ処理を通す(違いが無ければ何も書かない)

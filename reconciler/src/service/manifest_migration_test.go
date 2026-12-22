@@ -94,6 +94,22 @@ func settledRecord(test *testing.T, id string) model.WorkloadRecord {
 	})
 }
 
+// TestManifestMigration_ShortTimeout は、下限より短い期限の版でも、下限までは待つことを確かめる。
+func TestManifestMigration_ShortTimeout(test *testing.T) {
+	synctest.Test(test, func(test *testing.T) {
+		record := settledRecord(test, "short")
+		record.Spec.DeployTimeoutSeconds = 1
+		fake := &fakeMigration{stuck: "short", applied: map[sharedmodel.WorkloadID]int{}}
+		start := time.Now()
+		if err := newMigration(test, migrationSource{records: []model.WorkloadRecord{record}}, fake).Run(test.Context()); err != nil {
+			test.Fatal(err)
+		}
+		if waited := time.Since(start); waited != 30*time.Second || len(fake.marked) != 1 {
+			test.Errorf("30 秒待ってから失敗にするはずが %v、%v でした", waited, fake.marked)
+		}
+	})
+}
+
 // newMigration は、2 つずつ置き換える移行を作る。
 func newMigration(test *testing.T, source WorkloadSource, fake *fakeMigration) *ManifestMigration {
 	test.Helper()

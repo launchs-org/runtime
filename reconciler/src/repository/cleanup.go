@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,8 +14,11 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// cleanupBatch は、1回に片付ける件数。env と files を読むので、一度に多く読まない。残りは次の回に回す。
+// cleanupBatch は、1ページの件数。env と files を読むので、一度に多く読まない。
 const cleanupBatch = 20
+
+// firstID は、一覧を最初から読むときの、どの ID よりも小さい ID。
+const firstID = "00000000-0000-0000-0000-000000000000"
 
 // settledCondition は、古い版を片付けてよい Workload(w)の条件。
 // 反映の途中は、古い版の Pod がまた作られることがあるので、片付けない。
@@ -63,26 +67,43 @@ func (repo *CleanupRepository) ExistingIDs(ctx context.Context) (model.ExistingI
 	return ids, nil
 }
 
-// ListOldVersions は、片付けてよい古い版を返す。keep は、番号の大きい方から残す数。
-func (repo *CleanupRepository) ListOldVersions(ctx context.Context, keep int) ([]model.OldVersion, error) {
+// ListOldVersions は、片付けてよい古い版を、after の続きから返す。keep は、番号の大きい方から残す数。
+func (repo *CleanupRepository) ListOldVersions(ctx context.Context, keep int, after model.CleanupCursor) (model.CleanupPage, error) {
 	return repo.list(ctx, repo.db.Table("specs AS s").Select("s.workload_id, w.tenant_id, w.name, s.version, s.env, s.files, s.created_at").
-		Joins("JOIN workloads w ON w.id = s.workload_id").Where(prunableCondition, keep).Order("s.workload_id, s.version"))
+		Joins("JOIN workloads w ON w.id = s.workload_id").Where(prunableCondition, keep).
+		Where("(s.workload_id, s.version) > (?, ?)", cmp.Or(after.WorkloadID, firstID), after.Version).Order("s.workload_id, s.version"))
 }
 
-// ListRevokedKeys は、使えなくなった鍵を返す。
-func (repo *CleanupRepository) ListRevokedKeys(ctx context.Context) ([]model.OldVersion, error) {
+// Prunable は、版を、今も片付けてよいかを返す。一覧を読んだ後に巻き戻された版の、使っている ConfigMap を消さないよう、消す直前に確かめる。
+func (repo *CleanupRepository) Prunable(ctx context.Context, old model.OldVersion, keep int) (bool, error) {
+	var count int64
+	err := repo.db.WithContext(ctx).Table("specs AS s").Joins("JOIN workloads w ON w.id = s.workload_id").
+		Where("s.workload_id = ? AND s.version = ?", old.Ref.ID.String(), old.Version).Where(prunableCondition, keep).Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("古い版の確認: %w", err)
+	}
+	return count == 1, nil
+}
+
+// ListRevokedKeys は、使えなくなった鍵を、after の続きから返す。
+func (repo *CleanupRepository) ListRevokedKeys(ctx context.Context, after model.CleanupCursor) (model.CleanupPage, error) {
 	return repo.list(ctx, repo.db.Table("workload_api_keys AS k").Select("s.workload_id, w.tenant_id, w.name, s.version, s.env, s.files, s.created_at, k.id AS key_id").
 		Joins("JOIN workloads w ON w.id = k.workload_id").Joins("JOIN specs s ON s.workload_id = k.workload_id AND s.version = k.spec_version").
-		Where(settledCondition+" AND k.revoked_at IS NOT NULL").Order("k.revoked_at, k.id"))
+		Where(settledCondition+" AND k.revoked_at IS NOT NULL AND k.id > ?", cmp.Or(after.KeyID, firstID)).Order("k.id"))
 }
 
-// list は、問い合わせを決まった件数まで読み、名前の指紋を付けて返す。
-func (repo *CleanupRepository) list(ctx context.Context, query *gorm.DB) ([]model.OldVersion, error) {
+// list は、問い合わせを決まった件数まで読み、名前の指紋と、続きの位置を付けて返す。
+func (repo *CleanupRepository) list(ctx context.Context, query *gorm.DB) (model.CleanupPage, error) {
 	var views []oldVersionView
 	if err := query.WithContext(ctx).Limit(cleanupBatch).Find(&views).Error; err != nil {
-		return nil, fmt.Errorf("片付けるものの読み込み: %w", err)
+		return model.CleanupPage{}, fmt.Errorf("片付けるものの読み込み: %w", err)
 	}
-	versions := make([]model.OldVersion, 0, len(views))
+	var page model.CleanupPage
+	if len(views) == cleanupBatch {
+		// 読めなかった行も飛ばして進めるよう、位置は、返したものではなく読んだ行から決める
+		last := views[len(views)-1]
+		page.Next = model.CleanupCursor{WorkloadID: last.WorkloadID, Version: last.Version, KeyID: last.KeyID}
+	}
 	for _, view := range views {
 		fingerprint, err := view.fingerprint()
 		if err != nil {
@@ -90,12 +111,12 @@ func (repo *CleanupRepository) list(ctx context.Context, query *gorm.DB) ([]mode
 			slog.WarnContext(ctx, "Spec を読めないので片付けません", "workload_id", view.WorkloadID, "spec_version", view.Version, "error", err)
 			continue
 		}
-		versions = append(versions, model.OldVersion{
+		page.Items = append(page.Items, model.OldVersion{
 			Ref:     model.WorkloadRef{ID: sharedmodel.WorkloadID(view.WorkloadID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name},
 			Version: view.Version, Fingerprint: fingerprint, KeyID: view.KeyID,
 		})
 	}
-	return versions, nil
+	return page, nil
 }
 
 // fingerprint は、ConfigMap と Secret の名前に入っている、Spec の行の指紋を作る。
