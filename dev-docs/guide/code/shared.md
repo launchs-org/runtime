@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-22 23:10 JST
+最終更新: 2026-12-22 23:24 JST
 
 [← コードの索引](README.md)
 
@@ -203,6 +203,7 @@ Kubernetes への接続を担当する
 | `ReasonOrder` | 関数 | reasons の並び順(大事な順) |
 | `VolumeID` | 型 | Volume の ID(UUID v7) |
 | `VolumeID.String` | メソッド | ID の文字列を返す |
+| `VolumeID.OwnedBy` | メソッド | Kubernetes のものの印が、実行基盤が作った、この Volume のものを示すかを返す |
 
 ## shared/secret
 

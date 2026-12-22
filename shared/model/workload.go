@@ -90,3 +90,8 @@ type VolumeID string
 func (id VolumeID) String() string {
 	return string(id)
 }
+
+// OwnedBy は、Kubernetes のものの印が、実行基盤が作った、この Volume のものを示すかを返す。
+func (id VolumeID) OwnedBy(labels map[string]string) bool {
+	return labels[LabelManagedBy] == ManagedByValue && labels[LabelVolumeID] == id.String()
+}

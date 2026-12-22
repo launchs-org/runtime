@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-22 22:34 JST
+最終更新: 2026-12-22 23:24 JST
 
 [← コードの索引](README.md)
 
@@ -66,6 +66,13 @@ watcher が使う Kubernetes の操作を持つ
 |---|---|---|
 | `Client.Observe` | メソッド | Tenant の namespace、ResourceQuota、NetworkPolicy があるかを読む(読むだけ) |
 | `foundOrNot` | 関数 | 取得のエラーから、「あった」「無かった」「失敗した」を分ける |
+
+### [volume.go](../../../watcher/src/cluster/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Client.ObserveVolume` | メソッド | Volume の PVC を読んで、様子を返す(読むだけ) |
+| `wholeGiB` | 関数 | 量を GiB の整数にする(端数は切り捨てる) |
 
 ### [workload.go](../../../watcher/src/cluster/workload.go)
 
@@ -174,6 +181,18 @@ watcher が使うモデルを持つ(Kubernetes の様子から、Tenant の状�
 | `TenantObservation.Judge` | メソッド | 様子から状態を判断する |
 | `creating` | 関数 | 理由つきの creating の状態を作る |
 
+### [volume.go](../../../watcher/src/model/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Volume` | 構造体 | DB の Volume のうち、watcher が判断するのに要るもの |
+| `Volume.Namespace` | メソッド | Volume がある namespace 名を返す |
+| `Volume.Action` | メソッド | この Volume にこの回に行うことを決める |
+| `ClaimObservation` | 構造体 | Kubernetes にある Volume の PVC の様子 |
+| `VolumeState` | 構造体 | 判断した Volume の状態 |
+| `ClaimObservation.Judge` | メソッド | Volume の状態を判断する |
+| `Volume.Matches` | メソッド | DB にある状態が、判断した状態と同じかを返す |
+
 ### [workload.go](../../../watcher/src/model/workload.go)
 
 | 名前 | 種類 | 何をするか |
@@ -221,6 +240,17 @@ watcher が使う DB の操作を持つ
 | `TenantRepository.UpdateStatus` | メソッド | 状態と理由だけを書く |
 | `TenantRepository.Delete` | メソッド | 消え終わった Tenant の行を消す |
 
+### [volume.go](../../../watcher/src/repository/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `volumeView` | 構造体 | watcher が読む volumes の列 |
+| `VolumeRepository` | 構造体 | Volume の状態の読み書き |
+| `NewVolumeRepository` | 関数 | VolumeRepository を作る |
+| `VolumeRepository.List` | メソッド | すべての Volume を作った順に返す |
+| `VolumeRepository.UpdateState` | メソッド | 判断した状態を1回の更新で書く |
+| `VolumeRepository.Delete` | メソッド | 消え終わった Volume の行を消す |
+
 ### [workload.go](../../../watcher/src/repository/workload.go)
 
 | 名前 | 種類 | 何をするか |
@@ -261,6 +291,18 @@ watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
 | `TenantStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `TenantStep.Run` | メソッド | すべての Tenant の状態を確かめて書き戻す |
 | `TenantStep.observe` | メソッド | 1つの Tenant の様子を見て、必要なら DB に書く |
+
+### [volume.go](../../../watcher/src/service/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `VolumeStore` | interface | Volume の読み書き(repository が満たす) |
+| `VolumeObserver` | interface | Kubernetes にある Volume の PVC を読む(cluster が満たす) |
+| `VolumeStep` | 構造体 | Volume の状態を DB に書き戻す仕事(shared/service の Step) |
+| `NewVolumeStep` | 関数 | VolumeStep を作る |
+| `VolumeStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `VolumeStep.Run` | メソッド | すべての Volume の状態を確かめて書き戻す |
+| `VolumeStep.observe` | メソッド | 1つの Volume の様子を見て、必要なら DB に書く |
 
 ### [workload.go](../../../watcher/src/service/workload.go)
 

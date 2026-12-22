@@ -744,7 +744,8 @@ paths:
       tags: [volumes]
       summary: Volume を作る
       description: |
-        **クラスタへの反映は段階 5b、Workload へのマウントは 5c(今は作るだけでは `creating` のまま)。**
+        Workload へのマウントはまだ使えない(段階 5c)。最初にマウントする Instance ができるまでディスクを作らない
+        ストレージでは、その前でも `ready` になる。容量を増やせないストレージでは `resizing` のままで、`reason` に理由が入る。
         使えるようになると `status` が `ready` になる。
         409: 同じ name が Tenant の中にある(削除中も含む)、Volume の合計容量が上限を超える(`quota_exceeded`)。
       operationId: createVolume

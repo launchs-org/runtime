@@ -107,6 +107,8 @@ services:
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
       # 利用者のコンテナを隔離するための RuntimeClass(gVisor など)の名前。空なら隔離せずに動かす(起動時に警告を出す)
       RUNTIME_CLASS_NAME: ${RUNTIME_CLASS_NAME:-}
+      STORAGE_CLASS_NAME: ${STORAGE_CLASS_NAME:-}
+      SHARED_STORAGE_CLASS_NAME: ${SHARED_STORAGE_CLASS_NAME:-}
       # Tenant の Pod の数の上限(ResourceQuota の pods)。空なら既定値(50)
       MAX_PODS_PER_TENANT: ${MAX_PODS_PER_TENANT:-}
 

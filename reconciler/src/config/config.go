@@ -25,6 +25,9 @@ type Config struct {
 	SecretEncryptionKey string // 秘密の値を復号する鍵(base64 で 32 バイト。runner と同じ値)。形は shared/secret が確かめる
 	RuntimeClassName    string // 利用者のコンテナを隔離するための RuntimeClass の名前。空なら付けない
 	MaxPodsPerTenant    int    // Tenant の Pod の数の上限(ResourceQuota の pods)
+
+	StorageClassName       string // 専有の Volume のストレージクラス。空ならクラスタの既定
+	SharedStorageClassName string // 共有の Volume のストレージクラス。空ならクラスタの既定
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無い場合や、値が不正な場合はエラーを返す。
@@ -36,6 +39,9 @@ func Load() (Config, error) {
 		// 暗号化の鍵は秘密なので既定値を持たせない
 		SecretEncryptionKey: os.Getenv("SECRET_ENCRYPTION_KEY"),
 		RuntimeClassName:    os.Getenv("RUNTIME_CLASS_NAME"),
+
+		StorageClassName:       os.Getenv("STORAGE_CLASS_NAME"),
+		SharedStorageClassName: os.Getenv("SHARED_STORAGE_CLASS_NAME"),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL が設定されていません")

@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-22 22:34 JST
+最終更新: 2026-12-22 23:24 JST
 
 [← コードの索引](README.md)
 
@@ -94,6 +94,19 @@ reconciler が使う Kubernetes の操作を持つ
 | `dnsPorts` | 関数 | DNS の問い合わせに使う UDP と TCP のポート |
 | `internetPeers` | 関数 | インターネットへの通信の許可を返す |
 | `manifestHash` | 関数 | Kubernetes に送る manifest のハッシュを返す(注釈 launchs.org/manifest-hash に書く) |
+
+### [volume.go](../../../reconciler/src/cluster/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `VolumeClient` | 構造体 | Volume を PVC にする操作 |
+| `NewVolumeClient` | 関数 | VolumeClient を作る |
+| `VolumeClient.claimManifest` | メソッド | Volume の PVC を組み立てる |
+| `gibibytes` | 関数 | GiB の数を Kubernetes の量にする |
+| `VolumeClient.ApplyVolume` | メソッド | PVC を作るか、容量を増やす |
+| `VolumeClient.expand` | メソッド | PVC の容量を増やす |
+| `checkClaimOwner` | 関数 | PVC がこの Volume のもので、消している途中でないことを確かめる |
+| `VolumeClient.DeleteVolume` | メソッド | PVC を消す |
 
 ### [workload.go](../../../reconciler/src/cluster/workload.go)
 
@@ -259,6 +272,14 @@ reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通
 | `NetworkRules.IngressNamespace` | メソッド | Ingress コントローラーの namespace を返す |
 | `NetworkRules.BlockedCIDRs` | メソッド | 塞ぐアドレスの範囲(メタデータを含み、重複を除き、並び順が決まったもの)を返す |
 
+### [volume.go](../../../reconciler/src/model/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Volume` | 構造体 | 反映するべき Volume |
+| `Volume.Namespace` | メソッド | Volume がある namespace 名を返す |
+| `Volume.Action` | メソッド | この Volume にこの回に行うことを決める |
+
 ### [workload.go](../../../reconciler/src/model/workload.go)
 
 | 名前 | 種類 | 何をするか |
@@ -302,6 +323,17 @@ reconciler が使う DB の操作を持つ
 | `TenantRepository` | 構造体 | 反映するべき Tenant を DB から読む |
 | `NewTenantRepository` | 関数 | TenantRepository を作る |
 | `TenantRepository.List` | メソッド | DB にあるすべての Tenant を、作った順に返す |
+
+### [volume.go](../../../reconciler/src/repository/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `volumeView` | 構造体 | reconciler が読む volumes の列と Tenant の状態 |
+| `VolumeRepository` | 構造体 | 反映するべき Volume を DB から読む |
+| `NewVolumeRepository` | 関数 | VolumeRepository を作る |
+| `VolumeRepository.query` | メソッド | volumes に Tenant を結合した問い合わせ |
+| `VolumeRepository.List` | メソッド | すべての Volume を作った順に返す |
+| `VolumeRepository.Wanted` | メソッド | Volume の行がまだあり、Volume も Tenant も削除を受け付けていないかを返す |
 
 ### [workload.go](../../../reconciler/src/repository/workload.go)
 
@@ -355,6 +387,18 @@ reconciler の手順(DB のあるべき状態を Kubernetes に反映する仕�
 | `TenantResults.Fail` | メソッド | Tenant の反映が失敗したことを覚える |
 | `TenantResults.FailAll` | メソッド | Tenant の一覧を読めなかったことを覚える |
 | `TenantResults.Failed` | メソッド | この回に、Tenant の反映が済んでいないかを返す |
+
+### [volume.go](../../../reconciler/src/service/volume.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `VolumeSource` | interface | 反映するべき Volume を読む(repository が満たす) |
+| `VolumeCluster` | interface | Volume を Kubernetes に反映する操作(cluster が満たす) |
+| `VolumeStep` | 構造体 | Volume を反映する仕事(shared/service の Step) |
+| `NewVolumeStep` | 関数 | VolumeStep を作る |
+| `VolumeStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `VolumeStep.Run` | メソッド | すべての Volume を反映する |
+| `VolumeStep.reconcile` | メソッド | 1つの Volume を反映する |
 
 ### [workload.go](../../../reconciler/src/service/workload.go)
 

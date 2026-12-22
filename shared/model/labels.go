@@ -13,6 +13,11 @@ const (
 	LabelWorkloadID = "launchs.org/workload-id"
 	// LabelSpecVersion は、Spec の版(specs.version)。Pod のひな形と、版ごとの ConfigMap と Secret に付ける。
 	LabelSpecVersion = "launchs.org/spec-version"
+	// LabelVolumeID は、Volume の ID(volumes.id)。PVC に付ける。
+	LabelVolumeID = "launchs.org/volume-id"
+	// AnnotationResizeError は、PVC の容量を増やすのを Kubernetes に断られた理由。reconciler が付け、watcher が reason にする
+	// (reconciler は DB の状態の列を書かないため)。
+	AnnotationResizeError = "launchs.org/resize-error"
 	// AnnotationManifestHash は、Kubernetes に送った manifest のハッシュ。
 	// Kubernetes が書き足す既定値に影響されずに、作り方が変わったかを比べるために付ける。
 	AnnotationManifestHash = "launchs.org/manifest-hash"
