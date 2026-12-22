@@ -1,6 +1,6 @@
 # 6. 変更の作り方
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 19:17 JST
 
 [← コーディング規約](05-coding.md) | [目次](README.md) | [次: テストと検証 →](07-testing.md)
 
@@ -34,12 +34,15 @@ Spec の項目なら、次を全部通る。1 つでも抜けると、保存さ�
 
 | 場所 | すること |
 |---|---|
-| `runner/src/controller/spec_body.go` | JSON で受け取り、応答で返す |
+| `runner/src/controller/workload_body.go` | JSON で受け取る(`specRequest` と `input()`) |
+| `runner/src/controller/spec_body.go` | 応答で返す |
 | `runner/src/model/input.go`、`runner/src/model/spec.go` | 検証する |
 | `runner/src/model/spec_compare.go` | 「同じ中身か」の比較に足す |
 | `runner/src/model/spec_record.go`、`runner/src/repository/spec_row.go` | 保存と復元 |
 | `migrate/migration/` | 列を足す |
-| `reconciler/src/repository/workload.go`、`reconciler/src/cluster/workload_manifest.go` | 読んで manifest に入れる |
+| `reconciler/src/repository/workload.go` | DB から読む |
+| `reconciler/src/model/workload.go` | 読んだ行を写す(`SpecRecord` と `Restore`) |
+| `reconciler/src/cluster/workload_manifest.go` | manifest に入れる |
 
 ## DB の列やテーブルを足す
 
@@ -94,6 +97,8 @@ task service:new -- 名前   # 英小文字で始まる、英小文字と数字�
 ```
 
 watcher を写した骨組みができ、`services.txt`、compose、Taskfile、`architecture.md` に登録される。残りの足し忘れは `task lint` が知らせる。
+
+`.dockerignore` だけは、登録も確認もされない。`!名前` の行を自分で足す(無いと、イメージのビルドが `COPY` で失敗する)。
 
 ## 依存や Go の版を上げる
 
