@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 713 本。うち E2E(検証用の k3s)が 62 本、本物の PostgreSQL を使うものが 127 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 720 本。うち E2E(検証用の k3s)が 62 本、本物の PostgreSQL を使うものが 127 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(62 本)
@@ -209,7 +209,7 @@ Go のテストの関数は 713 本。うち E2E(検証用の k3s)が 62 本、�
 | `TestIsHealthcheck_Args` | healthcheck の引数のときだけ true になることを確かめる。 |  |
 | `TestHealthcheck_WithoutTelemetry` | ヘルスチェックのときだけ、監視のデータを送らない設定になることを確かめる。 ヘルスチェックのプロセスが、動いているリーダーと同じ名前で gauge の 0 を送り、値を乱さないため。 |  |
 
-## reconciler/src/cluster(84 本)
+## reconciler/src/cluster(85 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -242,6 +242,7 @@ Go のテストの関数は 713 本。うち E2E(検証用の k3s)が 62 本、�
 | `TestClient_ApplyErrors` | 失敗の扱いを確かめる。 |  |
 | `TestClient_Delete` | namespace の削除の安全策を確かめる。 |  |
 | `TestClient_ApplyRestoresLabelsWithSameHash` | 注釈のハッシュが同じままでも、namespace のラベル(Pod Security)が 手で外されたり変えられたりしたら、戻すことを確かめる。ハッシュだけを見ると、注釈を触らない変更に気づけないため。 |  |
+| `TestClient_TwoLeaders` | リーダーが2台重なり、同じ Deployment を同時に置き換えても、後から書いた方が失敗し、先の結果を上書きしないことを確かめる。 |  |
 | `TestVolumeClient_ApplyVolume` | PVC の形(専有と共有、ストレージクラス)、増やすだけであることを確かめる。 |  |
 | `TestVolumeClient_ApplyVolumeRefused` | 増やすのを断られたら、理由を注釈に残すことを確かめる。 |  |
 | `TestVolumeClient_Guards` | 行が無いとき、他のものがあるとき、削除を確かめる。 |  |
@@ -753,19 +754,24 @@ Go のテストの関数は 713 本。うち E2E(検証用の k3s)が 62 本、�
 | `TestObserver_Log` | (コメント無し。名前のとおり) |  |
 | `TestObserver_LongLived` | 長くつなぎ続ける呼び出しを、区間と応答時間に入れず、数には入れることを確かめる。 |  |
 
-## shared/kube(2 本)
+## shared/kube(6 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
+| `TestCache_Get` | 写しにあれば API を読まないこと、無ければ API に聞くこと、印の無い context では必ず API を読むことを確かめる。 |  |
+| `TestCache_List` | ラベル、項目、件数で絞ることと、写しで答えられない条件では API を読むことを確かめる。 |  |
+| `TestCache_NotStarted` | 写しを作る前は、API を読むことを確かめる。 |  |
+| `TestCache_RefusesWrites` | 写しを読んだ判断のままでは、どの書き込みも API サーバーに届かず、やり直しで届くことを確かめる。 |  |
 | `TestClient_Tracing` | Kubernetes への呼び出しが区間になり、認証の値が入らないことを確かめる。 |  |
 | `TestClient_TuneRateLimit` | 呼び出し回数の制限が client-go の既定(5 QPS、バースト 10)より上がることを確かめる。 |  |
 
-## shared/model(10 本)
+## shared/model(11 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
 | `TestCluster_New` | (コメント無し。名前のとおり) |  |
 | `TestCluster_Verify` | (コメント無し。名前のとおり) |  |
+| `TestFreshness_CachedFirst` | 書く必要があるときだけ、API を読んで動かし直すことを確かめる。 |  |
 | `TestProbeRecord_EffectiveReadiness` | readiness を省いたとき、番号が一番小さい http か tcp のポートへの TCP 接続になり、 並び順に左右されず、udp だけ、ポート無しでは確かめないことを確かめる。 |  |
 | `TestReasonCode_Order` | 理由の並び順に、すべての code が1回ずつ入っていることを確かめる。 |  |
 | `TestSharedKey_New` | (コメント無し。名前のとおり) |  |
@@ -918,13 +924,14 @@ Go のテストの関数は 713 本。うち E2E(検証用の k3s)が 62 本、�
 | `TestWorkloadRepository_UpdateStateStale` | 新しい generation の判断が書かれた後は、古い generation の判断で上書きしないことを確かめる。 | 使う |
 | `TestWorkloadRepository_ListScope` | job を読まないことと、Tenant が削除中の行を、そう分かる形で読むことを確かめる。 | 使う |
 
-## watcher/src/service(10 本)
+## watcher/src/service(11 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
 | `TestAPIKeyStep_Run` | 動いている版と読めない版の鍵を残し、ほかを使えなくすることを確かめる。 |  |
 | `TestJobStep_Run` | 記録、行の削除(Job も Pod も無いときだけ)、読めないときに残すことを確かめる。 |  |
 | `TestRouteStep_Run` | 記録と、Ingress が無くなってから行を消すこと、読めなければ残すことを確かめる。 |  |
+| `TestWorkloadStep_StaleCache` | 写しが古くても、API を読み直してから書くことと、変わりが無ければ API を読まないことを確かめる。 |  |
 | `TestTenantStep_Run` | 状態の書き戻しと、行の削除の手順を確かめる。 |  |
 | `TestTenantStep_RunFailures` | 失敗しても他の Tenant を止めないことを確かめる。 |  |
 | `TestVolumeStep_Run` | 記録と、PVC が無くなってから行を消すこと、読めなければ残すことを確かめる。 |  |

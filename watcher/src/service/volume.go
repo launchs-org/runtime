@@ -46,7 +46,7 @@ func (step *VolumeStep) Run(ctx context.Context) error {
 	}
 	var failures []error
 	for _, volume := range volumes {
-		if err := step.observe(ctx, volume); err != nil {
+		if err := sharedmodel.CachedFirst(ctx, func(ctx context.Context) error { return step.observe(ctx, volume) }); err != nil {
 			failures = append(failures, fmt.Errorf("Volume %s の確認: %w", volume.ID, err))
 		}
 	}
@@ -67,12 +67,18 @@ func (step *VolumeStep) observe(ctx context.Context, volume model.Volume) error 
 		if observation.Found {
 			return nil
 		}
+		if err := sharedmodel.RequireLive(ctx); err != nil {
+			return err
+		}
 		slog.InfoContext(ctx, "消え終わった Volume の行を削除します", "volume_id", volume.ID.String(), "tenant_id", volume.TenantID.String())
 		return step.store.Delete(ctx, volume.ID)
 	}
 	state, known := observation.Judge(volume)
 	if !known || volume.Matches(state) {
 		return nil
+	}
+	if err := sharedmodel.RequireLive(ctx); err != nil {
+		return err
 	}
 	slog.InfoContext(ctx, "Volume の状態を更新します", "volume_id", volume.ID.String(), "status", state.Status)
 	return step.store.UpdateState(ctx, volume.ID, state)

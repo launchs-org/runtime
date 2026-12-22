@@ -413,4 +413,5 @@ tasks:
       E2E_DOCKER_CIDR: "{{.K3S_SUBNET}}"
     cmds:
       # 結果を使い回さず、毎回クラスタに対して実行する
-      - go test -count=1 {{.CLI_ARGS}} ./...
+      # go test の既定の上限(10 分)では、CI の遅い機械で全部を流し切れない
+      - go test -count=1 -timeout 25m {{.CLI_ARGS}} ./...

@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-23 05:54 JST
+最終更新: 2026-12-23 06:03 JST
 
 [← コードの索引](README.md)
 
@@ -42,6 +42,7 @@ reconciler のエントリーポイント
 | `wireWithDatabase` | 関数 | DB に接続した後の部品(クラスタの接続、リーダー、仕事の繰り返し)を組み立てる |
 | `newKeyID` | 関数 | Workload の鍵の ID(UUID v7)を発行する |
 | `verifyCluster` | 関数 | DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる |
+| `application.lead` | メソッド | リーダーの間の仕事 |
 | `application.close` | メソッド | 組み立てた部品が持つ接続を閉じる |
 
 ## reconciler/src/cluster

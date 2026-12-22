@@ -48,7 +48,7 @@ func (step *RouteStep) Run(ctx context.Context) error {
 	}
 	var failures []error
 	for _, route := range routes {
-		if err := step.reconcile(ctx, route); err != nil {
+		if err := sharedmodel.CachedFirst(ctx, func(ctx context.Context) error { return step.reconcile(ctx, route) }); err != nil {
 			failures = append(failures, fmt.Errorf("Route %s の反映: %w", route.ID, err))
 		}
 	}

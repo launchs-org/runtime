@@ -63,7 +63,7 @@ func (step *WorkloadStep) Run(ctx context.Context) error {
 			slog.WarnContext(ctx, "Tenant の反映が済んでいないので、Workload を反映しません", "tenant_id", record.TenantID.String(), "workload_id", record.ID.String())
 			continue
 		}
-		if err := step.reconcile(ctx, record); err != nil {
+		if err := sharedmodel.CachedFirst(ctx, func(ctx context.Context) error { return step.reconcile(ctx, record) }); err != nil {
 			failures = append(failures, fmt.Errorf("Workload %s の反映: %w", record.ID, err))
 		}
 	}

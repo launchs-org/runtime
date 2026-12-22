@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-23 04:58 JST
+最終更新: 2026-12-23 05:23 JST
 
 [← コードの索引](README.md)
 
@@ -134,6 +134,66 @@ HTTP の呼び出しの計測(区間、数、応答時間、エラーの数)を�
 
 Kubernetes への接続を担当する
 
+### [cache.go](../../../shared/kube/cache.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Resource` | 型 | 手元に写しを持つ種類 |
+| `objectCache` | 構造体 | watch で受け取った、実行基盤の印の付いたものの写し |
+| `Client.StartCache` | メソッド | resources の写しを作り始める |
+| `withoutManagedFields` | 関数 | 使わない管理用の情報(どの項目を誰が書いたか)を捨てる |
+| `informerOf` | 関数 | 種類ごとの informer を返す |
+| `objectCache.ready` | メソッド | 写しを読んでよいとき(ctx に印があり、最初の一覧を読み終わっている)だけ、その種類の写しを返す |
+| `copier` | interface | 写しの中のもの |
+| `cachedGet` | 関数 | 写しにあればその複製を、無ければ live(API の読み込み)の結果を返す |
+| `listScope` | 構造体 | 一覧を読む種類と namespace |
+| `cachedList` | 関数 | 写しの中の、条件に合うものの複製を返す |
+| `readOnlyTransport` | 構造体 | 写しを読んだ判断のまま Kubernetes に書くのを、通信の直前で止める(model.ErrNeedLive) |
+| `readOnlyTransport.RoundTrip` | メソッド | 写しを読んでよい context の、読む以外の呼び出しを断る |
+
+### [cached_clientset.go](../../../shared/kube/cached_clientset.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `cachedClientset` | 構造体 | 読む呼び出しの一部を、写しから答える clientset |
+| `coreAPI` | 構造体 | CoreV1 の読み込みを写しから答える |
+| `cachedClientset.CoreV1` | メソッド | 写しから答える CoreV1 を返す |
+| `appsAPI` | 構造体 | AppsV1 の読み込みを写しから答える |
+| `cachedClientset.AppsV1` | メソッド | 写しから答える AppsV1 を返す |
+| `batchAPI` | 構造体 | BatchV1 の読み込みを写しから答える |
+| `cachedClientset.BatchV1` | メソッド | 写しから答える BatchV1 を返す |
+| `networkingAPI` | 構造体 | NetworkingV1 の読み込みを写しから答える |
+| `cachedClientset.NetworkingV1` | メソッド | 写しから答える NetworkingV1 を返す |
+| `cachedNamespaces` | 構造体 | Namespace の読み込みを写しから答える |
+| `coreAPI.Namespaces` | メソッド | 写しから答える Namespaces を返す |
+| `cachedNamespaces.Get` | メソッド | Namespace を1つ読む |
+| `cachedResourceQuotas` | 構造体 | ResourceQuota の読み込みを写しから答える |
+| `coreAPI.ResourceQuotas` | メソッド | 写しから答える ResourceQuotas を返す |
+| `cachedResourceQuotas.Get` | メソッド | ResourceQuota を1つ読む |
+| `cachedServices` | 構造体 | Service の読み込みを写しから答える |
+| `coreAPI.Services` | メソッド | 写しから答える Services を返す |
+| `cachedServices.Get` | メソッド | Service を1つ読む |
+| `cachedPersistentVolumeClaims` | 構造体 | PersistentVolumeClaim の読み込みを写しから答える |
+| `coreAPI.PersistentVolumeClaims` | メソッド | 写しから答える PersistentVolumeClaims を返す |
+| `cachedPersistentVolumeClaims.Get` | メソッド | PersistentVolumeClaim を1つ読む |
+| `cachedPods` | 構造体 | Pod の読み込みを写しから答える |
+| `coreAPI.Pods` | メソッド | 写しから答える Pods を返す |
+| `cachedPods.Get` | メソッド | Pod を1つ読む |
+| `cachedDeployments` | 構造体 | Deployment の読み込みを写しから答える |
+| `appsAPI.Deployments` | メソッド | 写しから答える Deployments を返す |
+| `cachedDeployments.Get` | メソッド | Deployment を1つ読む |
+| `cachedJobs` | 構造体 | Job の読み込みを写しから答える |
+| `batchAPI.Jobs` | メソッド | 写しから答える Jobs を返す |
+| `cachedJobs.Get` | メソッド | Job を1つ読む |
+| `cachedNetworkPolicies` | 構造体 | NetworkPolicy の読み込みを写しから答える |
+| `networkingAPI.NetworkPolicies` | メソッド | 写しから答える NetworkPolicies を返す |
+| `cachedNetworkPolicies.Get` | メソッド | NetworkPolicy を1つ読む |
+| `cachedIngresses` | 構造体 | Ingress の読み込みを写しから答える |
+| `networkingAPI.Ingresses` | メソッド | 写しから答える Ingresses を返す |
+| `cachedIngresses.Get` | メソッド | Ingress を1つ読む |
+| `cachedPods.List` | メソッド | Pod の一覧を読む |
+| `cachedIngresses.List` | メソッド | Ingress の一覧を読む |
+
 ### [client.go](../../../shared/kube/client.go)
 
 | 名前 | 種類 | 何をするか |
@@ -162,6 +222,15 @@ Kubernetes への接続を担当する
 | `Cluster.TableName` | メソッド | GORM に使うテーブル名を教える(既定の複数形 clusters にしないため) |
 | `NewCluster` | 関数 | 記録するクラスタを作る |
 | `Cluster.Verify` | メソッド | 今つないでいるクラスタが、記録したクラスタと同じかを確かめる |
+
+### [freshness.go](../../../shared/model/freshness.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `cachedKey` | 構造体 | 写しを読んでよい context の印 |
+| `ReadsCache` | 関数 | Kubernetes を、手元の写し(watch で受け取ったもの)から読んでよい context かを返す |
+| `CachedFirst` | 関数 | まず手元の写しを読んで work を動かし、書く必要があったとき(ErrNeedLive)だけ、API を読んで動かし直す |
+| `RequireLive` | 関数 | 書く直前に呼ぶ |
 
 ### [health_check.go](../../../shared/model/health_check.go)
 

@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-23 04:51 JST
+最終更新: 2026-12-23 05:23 JST
 
 [← コードの索引](README.md)
 
@@ -40,6 +40,7 @@ watcher のエントリーポイント
 | `wireWithTelemetry` | 関数 | 監視ができた後の部品を組み立てる |
 | `wireWithDatabase` | 関数 | DB に接続した後の部品(クラスタの接続、リーダー、仕事の繰り返し)を組み立てる |
 | `verifyCluster` | 関数 | DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる |
+| `application.lead` | メソッド | リーダーの間の仕事 |
 | `application.close` | メソッド | 組み立てた部品が持つ接続を閉じる |
 
 ## watcher/src/cluster

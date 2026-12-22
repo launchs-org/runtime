@@ -70,5 +70,5 @@ func run(args []string) error {
 		return nil
 	}
 	slog.InfoContext(ctx, "reconciler を起動しました。リーダーになるのを待ちます", "interval", cfg.Interval)
-	return app.leader.Run(ctx, app.loop.Run)
+	return app.leader.Run(ctx, app.lead)
 }

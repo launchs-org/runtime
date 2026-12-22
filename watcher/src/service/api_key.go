@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/watcher/model"
 )
 
@@ -49,7 +50,7 @@ func (step *APIKeyStep) Run(ctx context.Context) error {
 	}
 	var failures []error
 	for _, key := range keys {
-		if err := step.revoke(ctx, key); err != nil {
+		if err := sharedmodel.CachedFirst(ctx, func(ctx context.Context) error { return step.revoke(ctx, key) }); err != nil {
 			failures = append(failures, fmt.Errorf("Workload %s の鍵 %s の確認: %w", key.WorkloadID, key.ID, err))
 		}
 	}
@@ -60,6 +61,9 @@ func (step *APIKeyStep) Run(ctx context.Context) error {
 func (step *APIKeyStep) revoke(ctx context.Context, key model.StaleKey) error {
 	running, err := step.observer.VersionRunning(ctx, key)
 	if err != nil || running {
+		return err
+	}
+	if err := sharedmodel.RequireLive(ctx); err != nil {
 		return err
 	}
 	revoked, err := step.store.Revoke(ctx, key, step.now())

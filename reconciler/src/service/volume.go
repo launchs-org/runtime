@@ -48,7 +48,7 @@ func (step *VolumeStep) Run(ctx context.Context) error {
 	}
 	var failures []error
 	for _, volume := range volumes {
-		if err := step.reconcile(ctx, volume); err != nil {
+		if err := sharedmodel.CachedFirst(ctx, func(ctx context.Context) error { return step.reconcile(ctx, volume) }); err != nil {
 			failures = append(failures, fmt.Errorf("Volume %s の反映: %w", volume.ID, err))
 		}
 	}

@@ -37,8 +37,11 @@ func (fake *fakeJobs) JobWanted(context.Context, sharedmodel.WorkloadID) (bool, 
 	return true, nil
 }
 
-// ApplyJob は記録して、始める記録を呼ぶ。
+// ApplyJob は記録して、始める記録を呼ぶ。本物と同じく、写しを読んだ判断では、始める前の書き込みで断られる。
 func (fake *fakeJobs) ApplyJob(ctx context.Context, workload model.Workload, started bool, _ model.Opener, guards model.JobGuards) error {
+	if err := sharedmodel.RequireLive(ctx); err != nil {
+		return err
+	}
 	fake.applied, fake.started = append(fake.applied, workload.ID), append(fake.started, started)
 	if _, err := guards.Wanted(ctx); err != nil {
 		return err
