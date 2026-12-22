@@ -17,6 +17,7 @@
 - [ ] `task e2e` が通る
 - [ ] コミットの前のチェック項目を確かめた
 - [ ] 段階の終わりのレビュー(review-conventions、review-design、review-security、review-tests、/code-review)を通した
+- [ ] 行ったテストとレビューを、報告書(`dev-docs/reports/`)に書いた
 - [ ] ドキュメントを直した(openapi.yaml、api.http、architecture.md、memory.md など、必要なもの)
 
 ## レビューの指摘と対応

@@ -1,0 +1,594 @@
+# テストの一覧
+
+`task test:list` が、テストの関数のコメントから作る。手で直さない。
+
+Go のテストの関数は 418 本。うち E2E(検証用の k3s)が 27 本、本物の PostgreSQL を使うものが 70 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
+
+## e2e(27 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestDeploy_FailingVersionKeepsOldPort` | 起動に失敗する版をデプロイしても、ポートの name、番号、protocol、有無のどれを変えても、 古い版の Pod が動き続け、同じ Tenant から古い番号で届き続けることを確かめる。 失敗のさせ方は2つ。存在しないコマンド(コンテナが一瞬も動かない)と、起動してすぐ落ちる版(readiness を通る前に落ちる。 minReadySeconds で、準備できたとみなされない)。最後に、動く版を送ると、新しい番号だけになる。 |  |
+| `TestDeploy_PortChanges` | デプロイでポートが変わる間の通信を確かめる。 - 番号を変えるデプロイの途中(新しい版が起動に失敗して、古い版が動き続ける間)は、Service に古い番号も残り、 同じ Tenant から古い番号で、古い版の Pod に届き続ける。入れ替えが終わったら、新しい番号だけになる - ポートを無くすと、入れ替えが終わってから Service が消え、足すと作られる - 同じ番号の TCP と UDP のポートを持てる |  |
+| `TestDeploy_VersionsAndRollback` | デプロイと巻き戻しの流れを確かめる。 - 中身を変えると版が増え、反映が追いついてから running になり、新しい中身が届く - 同じ中身(秘密の値を含む)を送り直しても、版が増えず、DB も Pod も変わらない - 巻き戻すと前の版の中身で動き、版は増えない。その後のデプロイは、一番大きい版 + 1 |  |
+| `TestDeploy_Rejections` | デプロイと巻き戻しの断り方を確かめる。 入力の誤りの場所に spec. が付かないこと、イメージが無いときの場所が image であること、削除中は 409 になること。 |  |
+| `TestRunner_HealthzWithoutKey` | (コメント無し。名前のとおり) |  |
+| `TestRunner_APIRejectsMissingOrWrongKey` | (コメント無し。名前のとおり) |  |
+| `TestRunner_UnknownPathIsNotFound` | (コメント無し。名前のとおり) |  |
+| `TestMigrate_RecordedCluster` | migrate が、DB に検証用のクラスタの ID を記録している。 |  |
+| `TestNetwork_ControlWithoutPolicy` | 制限の無い namespace の Pod を対照にして、Tenant の制限が効いていることを確かめる。 同じスクリプトで、制限の無い Pod からは、kube-dns のメトリクスと API サーバーに届く(だから、Tenant の中から届かないのは、 制限のためだと分かる)。インターネットにも届く。一方で、制限の無い Pod からも、Tenant の Workload には届かない (受ける側の制限。Ingress コントローラーの namespace 以外からの通信は受けない)。 |  |
+| `TestNetwork_IPv6LinkLocal` | 別の Tenant の Pod に、IPv6 のリンクローカルのアドレスで届かないことを確かめる。 k3s 付属の NetworkPolicy は IPv4 だけを制限するので、何もしなければ、同じノードの Pod どうしは、IPv6 で届いてしまう (dev-docs/operations.md の「クラスタに求めること」)。検証用のクラスタでは、task k3s:ip6tables が、ノードで IPv6 を落とす。 |  |
+| `TestNetwork_TenantIsolation` | 通信の制限(段階 1 から持ち越し)を確かめる。 同じ Tenant の中には name だけで届き、クラスタの DNS で名前を引ける。 他の Tenant、kube-system、Kubernetes の API サーバーには届かず、インターネットには届く。  メタデータ(169.254.169.254)は、検証用のクラスタ(Docker の中の k3s)には、そもそも応答する相手が無いので、 「塞いでいるから届かない」と「相手がいないから届かない」を区別できない。ここの metadata の確認は、塞ぐ規則が 入ったことの確認にはならず、塞ぎ方(EGRESS_BLOCKED_CIDRS に常に入れる)は manifest のテストで確かめている。 本物のメタデータがあるクラウドでの確認は、運用で行う(dev-docs/operations.md)。 |  |
+| `TestObservability_RunnerTraceReachesCollector` | runner の API を呼ぶと、Collector にトレースとメトリクスが届き、runner のログに同じトレースの ID が入る。 |  |
+| `TestObservability_LeaderGaugeReachesCollector` | reconciler と watcher が、リーダーかどうかの gauge を Collector に送っている。 |  |
+| `TestTenant_RejectsBadBodies` | JSON でない本文と、知らない項目と、必須の項目の抜けを断ることを確かめる。 |  |
+| `TestTenant_CreateBecomesReady` | 作った Tenant が ready になり、namespace と上限と通信の制限ができることを確かめる。 |  |
+| `TestTenant_UpdateQuota` | 上限を変えると ResourceQuota も変わることを確かめる。 |  |
+| `TestTenant_ListAndGet` | 一覧と取得が同じ内容で、limit と cursor で区切れることを確かめる。 |  |
+| `TestTenant_Delete` | 削除すると deleting になり、namespace が消えた後で 404 になることと、削除中の変更が 409 になることを確かめる。 |  |
+| `TestTenant_RestoresNamespaceLabels` | Tenant の namespace から Pod Security のラベルを手で外されても、 reconciler が戻すことを確かめる。外されたままだと、特権コンテナや hostPath を Kubernetes が拒否しなくなる。 |  |
+| `TestWorkload_EnvAndFiles` | env と files が、秘密の値も含めてコンテナに届き、$(NAME) を含む args がそのまま届くことと、 秘密の値が API の応答と DB に平文で無く、Kubernetes では Secret にだけ入っていることを確かめる。 |  |
+| `TestWorkload_ScaleUpFromZeroContent` | env と files を持つ Workload を 0 台で作り、台数を増やすと、 設定の無い Pod が起動に失敗せず(増やす前に ConfigMap と Secret を作る)、中身が、秘密の値も含めて届くことを確かめる。 |  |
+| `TestWorkload_SelfHeal` | Deployment を手で消されても(Background で消す。Pod は後から消える)、 reconciler が同じ中身で作り直し、running に戻ることを確かめる。 作り直した Deployment は UID が違うので、ConfigMap と Secret の名前も新しくなり、古いものとぶつからない。 |  |
+| `TestWorkload_Eviction` | 一時的なディスクの上限を超えた Pod が追い出され(Failed の Pod が残る)ても、 count を 0 にすれば、残った Failed の Pod を数えずに stopped になることを確かめる。 |  |
+| `TestWorkload_RejectsInvalid` | 上限を超える値、無いイメージ、不正な name、大きすぎる Spec は 400、数の上限は 409 になることを確かめる。 |  |
+| `TestWorkload_Lifecycle` | nginx を 2 台で動かし、状態、digest、Service、Instance、名前の重複、削除までの流れを確かめる。 |  |
+| `TestWorkload_NameInDeletion` | 削除中の Workload と同じ name では、作れない(409)ことを確かめる。 タグを digest に直すのは Docker Hub への問い合わせなので、digest で指定して揺らぎをなくし、 止まるのに数秒かかる Workload にして、409 を確かめる間、確実に「削除中」にしておく。 |  |
+| `TestWorkload_Scale` | count 0 で作ると stopped から始まり、台数を変えると増減し、0 で stopped に戻ることを確かめる。 ポートが無い Workload なので、Service が作られないことも確かめる。 |  |
+
+## migrate/migration(3 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestMigration_UpIsIdempotent` | ひな形から作ったデータベースは適用済みなので、もう一度 Up しても何も起きず、テーブルも残っている。 | 使う |
+| `TestMigration_ClusterTableHasOneRow` | cluster テーブルは1行だけ。2行目(ID が 1 以外)は CHECK 制約で断られる。 | 使う |
+| `TestMigration_WorkloadConstraints` | workloads の制約(name の形、type の組み合わせ、一意)は、アプリを通さなくても DB が守る。 | 使う |
+
+## migrate/src/cluster(1 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestClient_KubernetesVersion` | (コメント無し。名前のとおり) |  |
+
+## migrate/src/config(1 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestConfig_LoadRequiresDatabaseURL` | 接続文字列が無ければ起動を止めることを確かめる。 秘密の値で既定値を持たせないため、無いまま動き出さないようにする(conventions.md の「設定」)。 |  |
+
+## migrate/src/model(3 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestKubernetesVersion_New` | (コメント無し。名前のとおり) |  |
+| `TestKubernetesVersion_CheckSupported` | (コメント無し。名前のとおり) |  |
+| `TestKubernetesVersion_ErrorMessage` | (コメント無し。名前のとおり) |  |
+
+## migrate/src/repository(1 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestClusterRepository_RecordIfEmpty` | (コメント無し。名前のとおり) | 使う |
+
+## migrate/src/service(2 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestMigrateService_Run` | (コメント無し。名前のとおり) |  |
+| `TestMigrateService_VersionCheck` | Kubernetes のバージョンの確認が他の手順より先に行われることを確かめる。 |  |
+
+## reconciler/src(3 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestVerifyCluster_Result` | ヘルスチェックと起動時の確認の結果(成功か失敗か)が、 クラスタの ID と DB の記録の照合で決まることを確かめる。 |  |
+| `TestIsHealthcheck_Args` | healthcheck の引数のときだけ true になることを確かめる。 |  |
+| `TestHealthcheck_WithoutTelemetry` | ヘルスチェックのときだけ、監視のデータを送らない設定になることを確かめる。 ヘルスチェックのプロセスが、動いているリーダーと同じ名前で gauge の 0 を送り、値を乱さないため。 |  |
+
+## reconciler/src/cluster(55 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestTenantManifest_Golden` | 3つの manifest が正解のファイルと一致することを確かめる。 |  |
+| `TestTenantManifest_Labels` | すべての manifest に、実行基盤の印と Tenant の ID のラベルが付くことを確かめる。 |  |
+| `TestManifest_Hash` | 同じ入力なら同じハッシュ、違う入力なら違うハッシュになることを確かめる。 |  |
+| `TestClient_ApplyCreate` | 何も無いところから、3つを namespace を先に作ることを確かめる。 |  |
+| `TestClient_ApplyIdempotent` | 同じ入力なら2回目は何も書かないことを確かめる。 |  |
+| `TestClient_ApplyReplace` | 上限を変えると ResourceQuota だけを update で置き換え、patch を使わないことを確かめる。 |  |
+| `TestClient_ApplyReplaceNetworkPolicy` | 塞ぐ範囲を変えると NetworkPolicy だけを update で置き換えることを確かめる。 |  |
+| `TestClient_ApplyRepairsTamperedSpec` | 注釈のハッシュを残したまま中身を書き換えられても、元に戻すことを確かめる。 |  |
+| `TestClient_ApplyRestoresNamespaceLabels` | namespace の Pod Security のラベルを書き換えられても、置き換えて元に戻し、他のラベルは残すことを確かめる。 |  |
+| `TestClient_ApplyErrors` | 失敗の扱いを確かめる。 |  |
+| `TestClient_Delete` | namespace の削除の安全策を確かめる。 |  |
+| `TestClient_ApplyRestoresLabelsWithSameHash` | 注釈のハッシュが同じままでも、namespace のラベル(Pod Security)が 手で外されたり変えられたりしたら、戻すことを確かめる。ハッシュだけを見ると、注釈を触らない変更に気づけないため。 |  |
+| `TestClient_ApplyWorkloadRestoresTamper` | 手で変えられた項目を、注釈のハッシュが同じでも元に戻すことを確かめる。 |  |
+| `TestClient_ApplyWorkloadNoSpuriousUpdate` | Kubernetes が埋める項目(既定値、status)があっても、更新し続けないことを確かめる。 |  |
+| `TestClient_ApplyWorkloadRestoresService` | 手で変えられた Service(type、持ち主、externalIPs、nodePort)を戻すことを確かめる。 |  |
+| `TestClient_ApplyWorkloadRecreatesConfig` | ConfigMap だけが消されたとき、台数がそろうまでの回で作り直すことを確かめる。 |  |
+| `TestClient_ApplyWorkloadDecryptFailure` | 復号の失敗が、中身を作らない回を止めず、作る回だけを止めることを確かめる。 |  |
+| `TestClient_ApplyWorkloadConfigRetryFailure` | ハッシュが変わっていない回(台数が足りないので作り直しを試すだけ)では、 復号に失敗しても、台数、手で変えられた項目、Service の反映を続け、失敗は最後に返すことを確かめる。 |  |
+| `TestClient_ApplyWorkloadRecreatesConfigDuringRollout` | 入れ替えが終わるまでは、古い Pod が台数分そろっていても、 消えた新しい版の ConfigMap と Secret を作り直し、終わったら試さないことを確かめる。 |  |
+| `TestWorkloadManifest_Golden` | Deployment、ConfigMap、Secret、Service が正解のファイルと一致することを確かめる。 作り方を変えると正解のファイルも変わるので、変更が差分として見える(manifest のハッシュも変わるため)。 |  |
+| `TestWorkloadManifest_Pod` | Pod の安全の設定と値の渡し方の決まりを確かめる(正解のファイルとは別に、決まりそのものを見る)。 |  |
+| `TestWorkloadManifest_Values` | env と files が、並び順のまま、値を直接書かない参照で渡ることを確かめる。 |  |
+| `TestWorkloadManifest_Container` | ポートの名前と、CPU、メモリ、一時的なディスクの決まりを確かめる。 |  |
+| `TestWorkloadManifest_NoConfigWhenEmpty` | 中身が無ければ ConfigMap と Secret と Service を作らないことを確かめる。 |  |
+| `TestWorkloadManifest_Labels` | Workload のものすべてに、実行基盤の印と ID のラベルが付き、Pod には版も付くことを確かめる。 |  |
+| `TestWorkloadManifest_Hash` | 同じ入力なら同じハッシュ、中身が変われば違うハッシュになることを確かめる。 |  |
+| `TestClient_ApplyWorkloadReplaceVersion` | 置き換えが読み直した resourceVersion を持ち、他の変更と競ったときの扱いを確かめる。 |  |
+| `TestClient_ApplyWorkloadReplaceIdentity` | 判断の後で Deployment が作り直された、または spec を変えられたとき、置き換えないことを確かめる。 |  |
+| `TestClient_ApplyWorkloadConfigFailure` | ConfigMap か Secret の作成に失敗したら、置き換えずに止まり、次の回で完了することを確かめる。 |  |
+| `TestClient_ApplyWorkloadRuntimeClass` | Client に渡した RuntimeClass が、作る Deployment と置き換える Deployment の両方に入ることを確かめる。 |  |
+| `TestClient_ApplyWorkloadReplaceTemplate` | 置き換えが Pod のひな形と Service の selector を、あるべき姿にすることを確かめる。 |  |
+| `TestClient_ApplyWorkloadSelectorKept` | 置き換えで selector を変えない(変えると Kubernetes が拒むため)ことを確かめる。 |  |
+| `TestClient_ApplyWorkloadAlreadyExists` | 作ろうとした瞬間に同じ名前のものが作られていたとき、持ち主を確かめることを確かめる。 |  |
+| `TestClient_ApplyWorkloadServiceRollout` | ポートを変えるデプロイの間は今のポートも残し、入れ替えが終わってから新しい版だけにすることを確かめる。 |  |
+| `TestClient_ApplyWorkloadServiceRepair` | 入れ替えの間でも、手で変えられた Service を直すことを確かめる。 |  |
+| `TestPortKey_RolloutPorts` | 新しい版のポートに、新しい版に無い古いポートだけを足し、名前と targetPort が番号の名前になることを確かめる。 |  |
+| `TestClient_ApplyWorkloadRemovesService` | ポートの無い版になったら、入れ替えが終わってから、この Workload の Service だけを、 UID と resourceVersion を条件に消すことを確かめる。 |  |
+| `TestClient_ApplyWorkloadKeepsForeignService` | この Workload のものでない Service を消さないことを確かめる。 |  |
+| `TestClient_ApplyWorkloadNoServiceToRemove` | 消す Service が無ければ、削除を呼ばないことを確かめる。 |  |
+| `TestClient_ApplyWorkloadServingPorts` | 失敗が続いても、最後に入れ替えが終わった版のポートを注釈に持ち続けることを確かめる。 |  |
+| `TestClient_ApplyWorkloadServingCarry` | 入れ替えが終わった後、台数だけの変更、壊れた注釈、0 台のときの注釈の扱いを確かめる。 |  |
+| `TestClient_ApplyWorkloadScaleUpFromZero` | 0 台から増やす前に、ConfigMap と Secret を作り、作れなければ台数を増やさないことを確かめる。 |  |
+| `TestClient_ApplyWorkloadRecordsServing` | 入れ替えが終わったのを見た回に、その版のポートを注釈に、1 版につき 1 回だけ記録することを確かめる。 |  |
+| `TestClient_ApplyWorkloadRecordsEmptyServing` | ポートの無い版が終わったら、空の注釈で記録することを確かめる。 |  |
+| `TestClient_ApplyWorkloadRecordsConflict` | 注釈の更新が Conflict でも失敗にしないことを確かめる。 |  |
+| `TestClient_ApplyWorkloadCreate` | 何も無いところから、作る順番(replicas 0 の Deployment、ConfigMap と Secret、Service、置き換え)になることを確かめる。 |  |
+| `TestClient_ApplyWorkloadIdempotent` | 同じ入力なら2回目は何も書かない(ConfigMap と Secret を作り直そうとしない)ことを確かめる。 |  |
+| `TestClient_ApplyWorkloadResume` | 途中で落ちた後(replicas 0、ハッシュ無しの Deployment だけがある)の次の回で、続きができることを確かめる。 |  |
+| `TestClient_ApplyWorkloadResumeStopped` | count 0 の Workload でも、ハッシュが無い Deployment を完成させる(replicas が同じでも、反映済みとみなさない)ことを確かめる。 |  |
+| `TestClient_ApplyWorkloadReplace` | 台数とハッシュが違うとき(台数の変更と、手で変えられた replicas)に、置き換えて元に戻すことを確かめる。 |  |
+| `TestClient_ApplyWorkloadErrors` | 失敗の扱い(Conflict、AlreadyExists、作る前の確認、持ち主の違うもの)を確かめる。 |  |
+| `TestClient_ApplyWorkloadReplaceGuard` | 置き換える直前に、判断に使った行のままかを確かめることを確かめる。 |  |
+| `TestClient_ApplyWorkloadForeign` | 同じ名前でも workload-id の違うものには触らず、失敗を返すことを確かめる。 |  |
+| `TestClient_ApplyWorkloadService` | Service の中身が違えば update で直し、Kubernetes が埋める項目では更新しないことを確かめる。 |  |
+| `TestClient_DeleteWorkload` | Foreground で、UID を条件に消すことと、無ければ何もしないこと、持ち主が違えば消さないことを確かめる。 |  |
+
+## reconciler/src/config(4 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestConfig_LoadRequiresDatabaseURL` | 接続文字列が無ければ起動を止めることを確かめる。 秘密の値で既定値を持たせないため、無いまま動き出さないようにする(conventions.md の「設定」)。 |  |
+| `TestConfig_LoadNetworkRules` | 通信の制限に使う2つの環境変数が必須で、形が正しいことを確かめる。 クラスタごとに値が違うので、既定値に頼って穴が開かないよう、無ければ起動を止める(dev-docs/concepts.md の「Tenant」)。 |  |
+| `TestConfig_LoadSecretAndRuntime` | 秘密の値の鍵が必須で既定値が無いことと、RuntimeClass は空でもよいことを確かめる。 鍵が無いまま動くと、秘密の値を復号できず、Workload が作れないため(conventions.md の「設定」)。 |  |
+| `TestConfig_MaxPodsPerTenant` | Tenant の Pod の数の上限が、既定 50 で、環境変数で変えられ、不正な値は断ることを確かめる。 |  |
+
+## reconciler/src/model(8 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestSpecRecord_Fingerprint` | 指紋が、8 桁の 16 進数で、読むたびに同じで、版、作った時刻、env、files が変われば変わることを確かめる。 |  |
+| `TestSpecRecord_FingerprintIgnoresOtherFields` | イメージやポートなどほかの項目が変わっても指紋が変わらないことを確かめる。 後の段階で Spec に項目を足しても、動いている Workload の ConfigMap と Secret の名前が変わらないようにするため。 |  |
+| `TestNetworkRules_New` | 通信の制限の決まりの検証を確かめる。 |  |
+| `TestTenant_Namespace` | namespace が ID から作られることを確かめる。 |  |
+| `TestWorkloadRecord_Action` | Tenant と Workload の状態から、この回に行うことが決まることを確かめる。 |  |
+| `TestWorkloadRecord_Restore` | Restore が秘密の値を復号せずに暗号文のまま持つことと、秘密でない値の取り出しを確かめる。 |  |
+| `TestWorkload_OpenSecrets` | 復号した Workload が返ることと、失敗の扱い、元の Workload を変えないことを確かめる。 |  |
+| `TestWorkloadRecord_RestoreFailures` | Spec が無いとき、読めなかったとき、値が無いときに失敗することを確かめる。 |  |
+
+## reconciler/src/repository(5 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestTenantRepository_List` | 行を、上限と削除の受け付けごと読めることと、何も書かないことを確かめる。 | 使う |
+| `TestWorkloadRepository_List` | Spec と Tenant の状態を結合して読めることと、job を読まないこと、壊れた Spec が他を巻き込まないことを確かめる。 | 使う |
+| `TestWorkloadRepository_Wanted` | 作る前と置き換える前の確認が、行の消去、Workload と Tenant の削除の受け付け、generation の違いで false になることを確かめる。 | 使う |
+| `TestWorkloadRepository_ListTenantCreating` | status が creating の Tenant(と NULL)の Workload を、反映の対象にしないことを確かめる。 | 使う |
+| `TestWorkloadRepository_ListCurrentVersion` | 版が2つある Workload で、今の版(spec_version)の Spec を読むことを確かめる。 | 使う |
+
+## reconciler/src/service(6 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestTenantStep_Run` | Tenant を作る・消す手順と、失敗の扱いを確かめる。 |  |
+| `TestTenantStep_RunRecordsFailures` | Tenant の失敗が、WorkloadStep に渡す記録に残ることを確かめる。 |  |
+| `TestWorkloadStep_Run` | 反映する・消す・飛ばす手順と、失敗の扱いを確かめる。 |  |
+| `TestWorkloadStep_RunDecryptFailure` | 復号の失敗が、その Workload だけの失敗になり、削除は復号に頼らないことを確かめる。 |  |
+| `TestWorkloadStep_RunTenantFailed` | 同じ回に Tenant の反映が失敗した Tenant の Workload を、反映も削除もしないことを確かめる。 |  |
+| `TestTenantResults_FailedAndReset` | 失敗の記録と、回ごとの初期化を確かめる。 |  |
+
+## runner/src(9 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestAPI_DeployRoundTrip` | 本物の暗号化の道具で、作成した版の秘密の値を、デプロイの比較が復号できること (同じ中身なら版が増えず、違えば増え、新しい版の暗号文が新しい版の置き場所に結び付くこと)と、 どの場合も応答とログに値が出ないことを確かめる。 |  |
+| `TestAPI_DeploySecretsNeverLeak` | 秘密の値を含むデプロイが、入力の不正、イメージの失敗のどれになっても、応答にもログにも値が出ないことを確かめる。 |  |
+| `TestAPI_DeployUndecryptable` | 今の版の秘密の値を、暗号化したときと違う鍵でしか復号できないとき、 同じ中身でも新しい版ができ、警告が出ても、応答にもログにも値が出ないことを確かめる。 |  |
+| `TestAPI_RollbackInternalAddress` | 巻き戻しの応答の internal_address が、戻した先の版のポートの有無になることを確かめる。 ポートの無い版に戻すと null、ポートのある版に戻すと値が入る。 |  |
+| `TestAPI_SecretsNeverLeak` | 秘密の値を含む要求が、成功、入力の不正(400)、レジストリの失敗(502)、内部の失敗(500)のどれになっても、 応答にもログにも値が出ないことを確かめる。controller から service、model までを本物でつないで確かめる。 |  |
+| `TestAPI_ValueRequired` | env の value と files の content が、省略と null で 400(項目の場所つき)になり、空文字は通ることを、 controller から model まで通して確かめる。 |  |
+| `TestHealthcheck_Status` | (コメント無し。名前のとおり) |  |
+| `TestHealthcheck_Unreachable` | (コメント無し。名前のとおり) |  |
+| `TestIsHealthcheck_Args` | (コメント無し。名前のとおり) |  |
+
+## runner/src/cluster(8 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestInstanceCluster_List` | Pod の各状態から Instance の state と last_error を作り、別の Workload の Pod を含めないことを確かめる。 |  |
+| `TestInstanceCluster_ListSelector` | Kubernetes に渡す選択に、managed-by と workload-id の両方が入ることを確かめる。 |  |
+| `TestInstanceCluster_ListSorted` | Kubernetes が逆の順で返しても、名前の順に並べることを確かめる。 |  |
+| `TestInstanceCluster_LastError` | 今終わっている終了(State)を前回のもの(LastTerminationState)より先に使い、 正常な待ち(ContainerCreating)を入れないことを確かめる。 |  |
+| `TestInstanceCluster_TranslatePhase` | Pod の phase が model の言葉になり、知らない値は unknown になることを確かめる。 |  |
+| `TestInstanceCluster_ListOtherNamespace` | 別の Tenant の namespace の Pod を読まないことを確かめる。 |  |
+| `TestInstanceCluster_ListFailure` | Kubernetes の失敗が ErrClusterUnavailable になり、元のエラーの中身は応答に使われないことを確かめる。 |  |
+| `TestInstanceCluster_ListReadOnly` | 読むだけで、書き込みの操作をしないことを確かめる。 |  |
+
+## runner/src/config(6 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestConfig_LoadRequiresSecrets` | 接続文字列と鍵が無ければ起動を止めることを確かめる。 どちらも秘密の値で既定値を持たせないため、無いまま動き出さないようにする(conventions.md の「設定」)。 |  |
+| `TestConfig_DefaultQuota` | Tenant の上限の既定値と、環境変数での変更、不正な値の拒否を確かめる。 |  |
+| `TestConfig_Limits` | 指定できる値の上限の既定値と、環境変数での変更を確かめる。 |  |
+| `TestConfig_LimitsInvalid` | 上限の環境変数の不正な値(数でない、0 以下、int32 を超える)を、名前を出して断ることを確かめる。 |  |
+| `TestConfig_RegistryAllowedCIDRs` | REGISTRY_ALLOWED_CIDRS の既定(空)、読み込み、不正な値で起動を止めることを確かめる。 |  |
+| `TestConfig_MemoryLimitBelowMinimum` | MAX_MEMORY_MIB が 16 未満なら起動を止めることを確かめる。 16 未満の上限では、どんな値も通らず、省いた項目の既定値(上限の値)でもコンテナが起動できないため。 |  |
+
+## runner/src/controller(39 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestWorkloadController_Deploy` | デプロイの本文(Spec そのもの)が service の入力になり、202 と Workload を返すことを確かめる。 |  |
+| `TestWorkloadController_DeployRejects` | デプロイの本文とエラーが、番号と code と項目の場所(spec. なし)に対応することを確かめる。 |  |
+| `TestWorkloadController_Rollback` | 巻き戻しの本文(version)が service に渡り、エラーが番号と code に対応することを確かめる。 |  |
+| `TestObserver_Wrap` | (コメント無し。名前のとおり) |  |
+| `TestObserver_TraceparentAndSecrets` | traceparent の引き継ぎと、秘密の値が記録に入らないことを確かめる。 |  |
+| `TestObserver_Metrics` | (コメント無し。名前のとおり) |  |
+| `TestObserver_Labels` | (コメント無し。名前のとおり) |  |
+| `TestObserver_Panic` | (コメント無し。名前のとおり) |  |
+| `TestObserver_Status` | (コメント無し。名前のとおり) |  |
+| `TestObserver_Log` | (コメント無し。名前のとおり) |  |
+| `TestRequest_DecodeJSON` | (コメント無し。名前のとおり) |  |
+| `TestWriteJSON_NoHTMLEscape` | 応答の JSON が、<、>、& を < などに変えず、書かれた文字のまま返すことを確かめる。 Spec の env と files の値は、利用者が書いた文字のまま返したいため。 |  |
+| `TestRouter_Healthz` | (コメント無し。名前のとおり) |  |
+| `TestRouter_APIRequiresAuth` | (コメント無し。名前のとおり) |  |
+| `TestRouter_UnknownPathOutsideAPI` | (コメント無し。名前のとおり) |  |
+| `TestTenantController_Create` | 作成の入力と出力を確かめる。 |  |
+| `TestTenantController_CreateRejects` | 作成の入力が不正なときの断り方を確かめる。 |  |
+| `TestTenantController_Get` | 取得と、ID の形の確認を確かめる。 |  |
+| `TestTenantController_Update` | 変更の入力と、削除中の 409 を確かめる。 |  |
+| `TestTenantController_Delete` | 削除を確かめる。 |  |
+| `TestTenantController_List` | 一覧の limit と cursor を確かめる。 |  |
+| `TestTenantController_ListRejects` | 一覧の limit と cursor が不正なときの断り方を確かめる。 |  |
+| `TestTenantController_Auth` | Tenant の API にも既存の認証が効くことを確かめる。 |  |
+| `TestWorkloadController_ListGiven` | まだ使えない一覧の項目(mounts、api_permissions)が、 省略、null、空の配列なら「送られていない」、それ以外は「送られた」として model に渡ることを確かめる。 |  |
+| `TestWorkloadController_SpecVersionRange` | 版が int32 の範囲の外(DB の問い合わせが失敗する値)でも、500 でなく 404 になることを確かめる。 |  |
+| `TestWorkloadController_SpecListLimit` | Spec の一覧の limit が 1 以上 20 以下で、既定が 10 であることを確かめる。 |  |
+| `TestWorkloadController_SpecCursorRejected` | Spec の一覧の cursor の不正が 500 でなく 400 になることを確かめる。 |  |
+| `TestWorkloadController_DetailsCapped` | 不正な項目が多くても、details は 100 件までで、切ったことを知らせることを確かめる。 |  |
+| `TestRequest_TypeErrorNoGoNames` | 型の違いの応答に、Go の型の名前(controller.specRequest など)が出ないことを確かめる。 |  |
+| `TestWorkloadController_Create` | 作成の入力と出力を確かめる。 |  |
+| `TestWorkloadController_CreateUnsupportedGiven` | まだ使えない項目が、受け取った上で model に渡ることを確かめる(知らない項目として断らない)。 |  |
+| `TestWorkloadController_CreateRejects` | 本文の不正と、service のエラーが、番号と code に対応することを確かめる。 |  |
+| `TestWorkloadController_RequiresValidIDs` | 形の違う ID と、JSON でない本文を断ることを確かめる。 |  |
+| `TestWorkloadController_GetScaleDelete` | 取得、台数の変更、削除の入出力とエラーの対応を確かめる。 |  |
+| `TestWorkloadController_List` | 一覧の limit と cursor が service に渡り、続きの cursor が返ることを確かめる。 |  |
+| `TestWorkloadController_SecretsNeverReturned` | Spec の応答に、秘密の値が入らず、secret の印だけが入ることを確かめる。 |  |
+| `TestWorkloadController_SpecList` | Spec の一覧の cursor と、エラーの対応を確かめる。 |  |
+| `TestInstanceController_List` | Instance の一覧と、Kubernetes に届かないときの 503 を確かめる。 |  |
+| `TestWorkloadController_RequiresAuth` | Workload の API も、鍵が無ければ 401 になることを確かめる。 |  |
+
+## runner/src/model(61 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestDeployState_NextVersion` | 新しい版の番号が、一番大きい版 + 1 になる(今の版ではない)ことを確かめる。 |  |
+| `TestWorkload_Deploy` | デプロイが版と generation とポートの有無を変え、削除中なら断ることを確かめる。 |  |
+| `TestWorkload_Rollback` | 巻き戻しが版だけを切り替え、同じ版なら何も変えず、無い版と削除中を断ることを確かめる。 |  |
+| `TestNewInstance_State` | Pod の事実から Instance の state を決める規則を確かめる。 |  |
+| `TestNewInstance_LastError` | last_error が、失敗とみなす待ちの理由と、一番新しい終了から作られ、 正常な待ち(ContainerCreating など)と自由文を含まないことを確かめる。 |  |
+| `TestPaaSKey_New` | (コメント無し。名前のとおり) |  |
+| `TestPaaSKey_Matches` | (コメント無し。名前のとおり) |  |
+| `TestPrincipal_NewPaaSPrincipal` | (コメント無し。名前のとおり) |  |
+| `TestSpec_SameContent` | 同じ中身か違う中身かの判断(dev-docs/testing.md の「Spec の比較」)を確かめる。 |  |
+| `TestSpec_SameContentOmitted` | command と args を省いたものと、空の配列を送ったものが同じことを確かめる。 |  |
+| `TestSpec_RestoreWithSecrets` | 暗号化して保存した Spec を復号して戻すと、元の中身と同じになることと、 復号できないときに値が出ないことを確かめる。 |  |
+| `TestSpec_SameNonSecret` | 秘密の値を除いた比較が、秘密の値の中身だけを無視し、他の違いは見逃さないことを確かめる。 |  |
+| `TestSpec_SameFilesAndPorts` | ファイルとポートの比べ方を、1つずつの違いで確かめる(env の比べ方の確認が、ここで抜けないように)。 |  |
+| `TestSpec_EveryFieldIsCompared` | Spec の項目を足したのに、比較に入れ忘れることを防ぐ。 すべての項目を1つずつ変えて、比較に効くか(効かないと決めたものだけが同じ)を確かめ、項目の数が表と合うかも見る。 |  |
+| `TestSpec_Ports` | ポートの決まりを確かめる。 |  |
+| `TestName_New` | name の決まりを確かめる(Workload とポートで同じ)。 |  |
+| `TestSpec_Env` | 環境変数の決まりを確かめる。 |  |
+| `TestSpec_Files` | ファイルの path と中身の決まりを確かめる。 |  |
+| `TestSpec_Record` | 秘密の値だけが暗号化され、平文が記録に入らないことを確かめる。 |  |
+| `TestSpec_RecordSealFailure` | 暗号化に失敗したとき、秘密の値がエラーの文に入らないことを確かめる。 |  |
+| `TestSpec_Restore` | DB の行から戻した Spec が、秘密の値を持たず、応答で値を返さないことを確かめる。 |  |
+| `TestWorkloadRequest_NoLeak` | 秘密の値を非公開のフィールドに持つ型(入力、EnvVar、File、Spec、WorkloadRequest、Workload)を どの方法で出力しても、値が出ないことを確かめる。 |  |
+| `TestWorkloadRequest_NoLeakInErrors` | 不正な入力のエラーの文に、秘密の値が入らないことを確かめる。 |  |
+| `TestSpec_ValueRequired` | value と content が必須で、空文字は通ることを確かめる。 |  |
+| `TestSpec_EnvEntryLimit` | 「名前=値」が 131071 バイトまでで、名前の長さも数えることを確かめる。 |  |
+| `TestSpec_CommandItemLimit` | command と args を合わせて 1000 個までであることを確かめる。 |  |
+| `TestSpec_RecordSlots` | 暗号化の置き場所に、Workload の ID、版、種類、名前が入ることを確かめる。 |  |
+| `TestNewSpec_Defaults` | 省いた項目に既定値が入ることを確かめる。 |  |
+| `TestNewSpec_DefaultsCappedByLimits` | 省いた項目の既定値が上限より大きいとき上限の値になり、 上限が既定値以上なら既定値のままであることを確かめる(MAX_* を下げた環境で、上限を超える値が通らないようにするため)。 |  |
+| `TestNewSpec_Numbers` | 資源と秒数の境界の値を確かめる。 |  |
+| `TestNewSpec_LimitsFromEnvironment` | 上限を変えると、通る値と断る値が変わることを確かめる。 |  |
+| `TestNewSpec_Image` | イメージの決まりを確かめる。 |  |
+| `TestNewSpec_Command` | command と args の NUL と大きさの決まりを確かめる。 |  |
+| `TestNewSpec_Size` | env と files の合計の境界(ちょうど 1MiB は通る)と、バイト数で数えることを確かめる。 |  |
+| `TestNewSpec_MultipleProblems` | 複数の誤りを、項目の場所つきで一度に返すことを確かめる。 |  |
+| `TestNewSpec_Unsupported` | まだ使えない項目を、受け取った上で断ることを確かめる。空の配列の mounts などは、送られていないものとして通す。 |  |
+| `TestSpec_Publish` | 版と digest と時刻(DB の精度)が決まることを確かめる。 |  |
+| `TestNewSpec_ManyItems` | 個数の上限を確かめる(ports 50、env 1000、files 100)。 |  |
+| `TestSpecVersion_New` | 指された版の番号の確かめ方(省略、1 未満、int32 を超える値)を確かめる。 |  |
+| `TestTenantName_New` | name の長さと空白の扱いを確かめる。 |  |
+| `TestQuotaInput_Overlay` | 省いた項目が土台の値のままになることと、範囲の確認を確かめる。 |  |
+| `TestTenantID_New` | ID が UUID v7 で、続けて作ると必ず昇順になることと、namespace が t- + ID になることを確かめる。 UUID の作り手は、同じプロセスの中で順序を保証するので、時間を空けずに確かめられる。 |  |
+| `TestTenant_Status` | 削除の受け付けと status から、API の状態が決まることを確かめる。 |  |
+| `TestTenant_New` | 作った Tenant の中身を確かめる。 |  |
+| `TestTenant_Apply` | 変更の適用を確かめる。 |  |
+| `TestTenant_RequestDelete` | 削除の受け付けが2回目で変わらないことを確かめる。 |  |
+| `TestTenantCursor_Decode` | cursor が元に戻ることと、壊れた文字列を断ることを確かめる。 |  |
+| `TestTenantCursor_Range` | 時刻が範囲の外(負、西暦 10000 年以降)の cursor を断ることを確かめる。 範囲の外の時刻を DB に渡すと問い合わせが失敗して 500 になるので、400 にする。 |  |
+| `TestTenant_CheckAcceptsWorkloads` | 削除中の Tenant だけが Workload の作成を受け付けないことを確かめる。 |  |
+| `TestWorkloadRequest_New` | name、type、count の決まりと、複数の誤りを一度に返すことを確かめる。 |  |
+| `TestCount_New` | 台数の境界を確かめる。 |  |
+| `TestWorkload_Status` | 状態の導出(dev-docs/database.md の「状態と削除の列の分け方」)を確かめる。 |  |
+| `TestWorkload_Reasons` | 変えた後を watcher がまだ見ていない間は、古い理由を返さないことを確かめる。 |  |
+| `TestWorkload_InternalAddress` | ポートがあるときだけ、クラスタ内のアドレスが組み立てられることを確かめる。 |  |
+| `TestWorkload_New` | 作った Workload が、watcher の列を持たず、版 1 から始まることを確かめる。 |  |
+| `TestWorkload_Scale` | 台数の変更と、削除中の拒否と、generation の増え方を確かめる。 |  |
+| `TestWorkload_ScaleThenStatus` | 台数を変えた直後に、古い running が返らないことを確かめる(変更から状態までの一続き)。 |  |
+| `TestWorkload_RequestDelete` | 削除の受け付けが、2回目でも最初の時刻のままであることを確かめる。 |  |
+| `TestWorkloadCursor_Encode` | cursor の往復と、壊れた cursor を断ることを確かめる。 |  |
+| `TestWorkloadID_Parse` | UUID の形でない ID が「無い」扱いになることを確かめる。 |  |
+| `TestTenant_AdmitWorkload` | Workload の数の上限と、削除中の Tenant への拒否を確かめる。 |  |
+
+## runner/src/registry(17 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestGuard_Check` | 公開のアドレスだけを許し、内部のアドレスと、IPv4 を別の形で書いたものを断ることを確かめる。 |  |
+| `TestGuard_Allowed` | 環境変数で足した範囲だけが、内部のアドレスでも通ることを確かめる。 |  |
+| `TestGuard_NoProxy` | 環境変数のプロキシを使わない通信路であることを確かめる(プロキシ経由だと、接続先の確認が効かない)。 |  |
+| `TestClient_ResolveBlocked` | 許していない宛先には、通信が届く前に断ることを確かめる(直接の IP、localhost)。 |  |
+| `TestClient_ResolveRedirectBlocked` | 許した宛先から、許していない宛先へリダイレクトされても、断ることを確かめる。 |  |
+| `TestClient_ResolveTokenRealmBlocked` | 認証の取得先(realm)が許していない宛先でも、断ることを確かめる。 |  |
+| `TestClient_ResolveAllowedRange` | 許した範囲の宛先なら通り、範囲の外は断ることを確かめる。 |  |
+| `TestClient_ResolveErrorText` | レジストリの応答の本文が、エラーの文に入らないことを確かめる(HTTP の番号と種類だけ)。 |  |
+| `TestClient_Resolve` | タグから digest を取り出し、index の digest になることを確かめる。 |  |
+| `TestClient_ResolveDigest` | digest で指定されたときは、問い合わせずにそのまま使うことを確かめる(タグとの併記でも digest を使う)。 |  |
+| `TestClient_ResolveErrors` | レジストリの失敗を、API で区別するエラーにすることを確かめる。 |  |
+| `TestClient_ResolveTimeout` | 時間切れと接続の失敗が「問い合わせられない」になることを確かめる。 |  |
+| `TestClient_ResolveToken` | 認証のトークンを要求するレジストリ(Docker Hub の形)で、トークンを取ってから問い合わせることを確かめる。 |  |
+| `TestClient_ResolveInvalid` | イメージの書き方が不正なとき、ErrInvalidImage になり、通信しないことを確かめる。 digest 付きの書き方も含めて、崩れた名前(foo//bar、-foo など)を断る。 |  |
+| `TestClient_ResolveValidNames` | 正しい書き方(digest 付きも含む)が断られないことを確かめる(上の断る側が厳しすぎないことの確認)。 |  |
+| `TestClient_Pinned` | docker.io の省略形が補われ、レジストリの名前から書く形になることを確かめる。 |  |
+| `TestClassify_Cancel` | 呼び出し側の取り消しも「問い合わせられない」になる(イメージが無いとは言わない)ことを確かめる。 |  |
+
+## runner/src/repository(45 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestTenantRepository_Create` | 保存と読み出しを確かめる。 | 使う |
+| `TestTenantRepository_Update` | 変更が runner の列だけを書き、watcher の列に触れないことを確かめる。 | 使う |
+| `TestTenantRepository_UpdateRollback` | 変更が失敗したら何も保存されないことと、無い行の扱いを確かめる。 | 使う |
+| `TestTenantRepository_Delete` | 削除の受け付けが最初の時刻のまま残ることを確かめる。 | 使う |
+| `TestTenantRepository_List` | 作った順に並び、cursor で重複も抜けもなく最後まで読めることを確かめる。 | 使う |
+| `TestTenantRepository_ConcurrentUpdate` | 同時の変更が行ロックで順番に処理され、片方の更新が消えないことを確かめる。 1 つ目がロックを持ったまま止まり、2 つ目がロックを待つのを確かめてから、1 つ目を進める。 | 使う |
+| `TestWorkloadRepository_WriteColumns` | 保存で書く列が、workloadRow の列のうち、作るときに決まって変わらないもの(id など)を除いたすべてであることを確かめる。 列を足したのに、書く列に足し忘れる(restart_generation のように、変えても保存されない)ことを防ぐ。 |  |
+| `TestWorkloadRepository_ChooseSpecVersions` | Spec の一覧の切り方(件数、中身の大きさ、最低 1 件)を確かめる。 |  |
+| `TestWorkloadRepository_NoWatcherWrites` | 実際の Create と Update が発行した SQL が、watcher の列を書かないことを確かめる。 SQL の部品を組み立てて調べるのではなく、本物の repository を動かして、発行された SQL を見る。 | 使う |
+| `TestWorkloadRepository_Generation` | generation が 1 から始まり、台数の変更で進み、同じ台数では進まず、 watcher の observed_generation を上書きしないことと、状態の導出が DB を通しても同じになることを確かめる。 | 使う |
+| `TestWorkloadRepository_DuplicateID` | ID の重複(主キーの違反)が、name の重複(ErrNameTaken)と区別されることを確かめる。 | 使う |
+| `TestWorkloadRepository_SpecRoundTrip` | Spec のすべての項目を、他と区別できる値で保存し、読み戻せることを確かめる。 秘密の値は、保存された暗号文を、置き場所つきで復号して、元の値に戻ることまで確かめる。 | 使う |
+| `TestWorkloadRepository_InternalAddress` | ポートがある Workload にだけ、クラスタ内のアドレスが付くことを確かめる。 | 使う |
+| `TestWorkloadRepository_DeployConcurrentDifferent` | 同時の2つのデプロイ(違う中身)が順番に処理され、 版が重複せず(2 と 3)、後の方が今の版になり、どちらの Spec も残ることを確かめる。 | 使う |
+| `TestWorkloadRepository_DeployConcurrentSame` | 同時の2つのデプロイで、2つ目が、1つ目が書いた版を今の版として読むことを確かめる。 同じ中身なら、2つ目は新しい版を作らない(版が増えない)。ロックを取る前に読んでいると、古い版を読んで、同じ中身が2回できる。 | 使う |
+| `TestWorkloadRepository_DeployAndScale` | デプロイ(ポートを無くす)の途中に来た台数の変更が待ち、 どちらの変更も残ること、台数の変更の応答の internal_address が、デプロイ後の版(ポートなし)のものになることを確かめる。 ロックと読み込みを1つの文にすると、ロックを待った後も、デプロイ前の版のポートの有無を読んでしまう。 | 使う |
+| `TestWorkloadRepository_DeployAndDelete` | デプロイの途中に来た削除が待ち、削除の印も新しい版も残ることを確かめる。 | 使う |
+| `TestWorkloadRepository_DeployAfterDelete` | 削除が先に確定していたら、待っていたデプロイが ErrWorkloadDeleting で断られ、版が増えないことを確かめる。 | 使う |
+| `TestWorkloadRepository_Deploy` | 新しい版の挿入と版の切り替えが1つのトランザクションで行われ、 一番大きい版 + 1 になり、応答のポートの有無(internal_address)が新しい版のものになることを確かめる。 | 使う |
+| `TestWorkloadRepository_DeployNoWrite` | plan が nil(同じ中身)を返したとき、行も xmin も変わらないことと、 今の版への巻き戻しと、同じ台数への変更でも書かないことを確かめる。 | 使う |
+| `TestWorkloadRepository_DeployRefusals` | plan のエラー(削除中など)では何も保存されないことと、 Workload が無いことを確かめる。 | 使う |
+| `TestWorkloadRepository_RollbackTarget` | 巻き戻しが、指定した版の行(無ければ nil)を渡し、版が無ければ何も書かないことを確かめる。 | 使う |
+| `TestWorkloadRepository_ScaleAndDeleteSerialized` | 台数の変更の途中(Workload の行をロックしている間)に来た削除が、 変更が終わるまで待ち、削除も台数の変更も失われないことを確かめる。 ロックが無いと、削除が古い行を読んで書き、台数の変更か削除の印のどちらかが消える。 | 使う |
+| `TestWorkloadRepository_ScaleWaitsForTenantDelete` | Tenant の削除の受け付けの途中(Tenant を FOR UPDATE でロックしている間)に 来た台数の変更が待ち、削除が確定した後に ErrTenantDeleting で断られることを確かめる。 Tenant をロックしなければ、削除前の状態を読んで、削除中の Tenant の中を変えてしまう。 | 使う |
+| `TestWorkloadRepository_CreateWaitsForTenantLock` | Tenant が FOR SHARE でロックされている間(Workload の変更の途中など)、 Workload の作成が待つことを確かめる。作成が Tenant を FOR UPDATE でロックするので、数の確認と書き込みの間に、他の変更が入らない。 | 使う |
+| `TestWorkloadRepository_ConcurrentScales` | 同じ Workload への同時の台数の変更が、順番に処理され、 generation が変更の回数だけ増えることを確かめる(読んでから書くまでに、他の変更が入らない)。 | 使う |
+| `TestWorkloadRepository_RollbackDuringDeploy` | デプロイの途中に来た巻き戻しがロックを待ち、デプロイの後の状態を読んで、 版 3 を作ったうえで版 1 に戻ることを確かめる(ロックを外すと、古い状態を読んで版が混ざる)。 | 使う |
+| `TestWorkloadRepository_ScaleDuringRollback` | 巻き戻しの途中に来た台数の変更が待ち、どちらも残ることを確かめる。 | 使う |
+| `TestWorkloadRepository_DeleteDuringRollback` | 巻き戻しの途中に来た削除が待ち、削除の印と戻した版が残ることを確かめる。 | 使う |
+| `TestWorkloadRepository_RollbackAfterDelete` | 削除が先に確定していたら、待っていた巻き戻しが断られ、版が動かないことを確かめる。 | 使う |
+| `TestWorkloadRepository_RollbackRefusals` | 削除中の Workload と、削除中の Tenant の中の Workload への巻き戻しが、 版が動かないまま断られることを確かめる。 | 使う |
+| `TestWorkloadRepository_ListSpecsBySize` | 中身の大きさの合計で一覧を切り、続きの印を返し、最低 1 件は返すことを確かめる。 | 使う |
+| `TestWorkloadRepository_CurrentSpecRowMissing` | 今の版の Spec の行が無い不整合を、版が無い(404)ではなく内部のエラーにすることを確かめる。 | 使う |
+| `TestWorkloadRepository_Create` | 保存と読み出し(Spec v1 を同じトランザクションで作る)と、 秘密の値が平文で入らないことを確かめる。 | 使う |
+| `TestWorkloadRepository_NameUnique` | name が Tenant の中で一意(削除中も)で、別の Tenant なら同じ name でよいことを確かめる。 | 使う |
+| `TestWorkloadRepository_CreateTenantStates` | Tenant が無いか削除中なら作れないことを確かめる。 | 使う |
+| `TestWorkloadRepository_QuotaConcurrent` | 上限ぎりぎりで同時に作っても、上限を超えないことを確かめる。 数えるのと書くのが別のトランザクションだと、全部が通ってしまう。 | 使う |
+| `TestWorkloadRepository_QuotaCountsDeleting` | 削除中の Workload も数に入ることと、上限 0 では作れないことを確かめる。 | 使う |
+| `TestWorkloadRepository_SpecVersionForeignKey` | 存在しない版を指す Workload が、コミットで断られることを確かめる。 | 使う |
+| `TestWorkloadRepository_TenantCascade` | Tenant の行を消すと、中の Workload と Spec も消えることを確かめる。 | 使う |
+| `TestWorkloadRepository_UpdateKeepsWatcherColumns` | runner の更新が、watcher の列を上書きしないことを確かめる。 | 使う |
+| `TestWorkloadRepository_UpdateStates` | 削除中の Tenant の中の変更が断られることと、Workload の削除は受け付けることを確かめる。 | 使う |
+| `TestWorkloadRepository_List` | Tenant の中の Workload が作った順に並び、cursor で重複も抜けもなく読めることと、 別の Tenant のものが入らないこと、Tenant が無ければ ErrTenantNotFound を確かめる。 | 使う |
+| `TestWorkloadRepository_TenantDeletingStatus` | Tenant が削除中なら、中の Workload の状態が deleting になることを確かめる。 | 使う |
+| `TestWorkloadRepository_Specs` | Spec の取得と、版の新しい順の一覧と、無い版と無い Workload のエラーを確かめる。 | 使う |
+
+## runner/src/service(32 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestAuthService_Authenticate` | (コメント無し。名前のとおり) |  |
+| `TestWorkloadService_DeployNewVersion` | 中身が違えば新しい版ができ、その版の置き場所で暗号化されることを確かめる。 |  |
+| `TestWorkloadService_DeploySameContent` | 同じ中身(並び順とタグの書き方だけが違うものを含む)では何も書かず、暗号化もしないことを確かめる。 |  |
+| `TestWorkloadService_DeployDifferentSecret` | 秘密の値が違うか、secret の印だけが違えば、新しい版ができることを確かめる。 |  |
+| `TestWorkloadService_DeployUndecryptable` | 今の版の秘密の値を復号できないとき、違う中身とみなして新しい版を作り、 警告に値も鍵も暗号文も出さないことを確かめる。 |  |
+| `TestWorkloadService_DeployDifferentSkipsDecrypt` | 秘密でない項目がもう違うなら、秘密の値を復号しない(鍵を失っていても、 警告なしに新しい版ができる)ことと、同じ形のときだけ復号することを確かめる。 |  |
+| `TestWorkloadService_DeployDeletedMeanwhile` | レジストリに問い合わせている間に削除が確定したら、同じ中身でも、 何も変わらないと答えず、削除中として断ることを確かめる(保存の中で、もう一度確かめる)。 |  |
+| `TestWorkloadService_DeployVersionNumber` | 巻き戻した後のデプロイが、一番大きい版 + 1 になることを確かめる。 |  |
+| `TestWorkloadService_DeployRefusals` | Workload が無い、削除中、入力の不正、イメージの不正では、 保存せず、無い、削除中なら、レジストリに問い合わせる前に断ることを確かめる。 |  |
+| `TestWorkloadService_DeployInvalid` | 入力の不正とイメージの不正の項目の場所に spec. が付かないこと、 イメージが無いときに書かないことを確かめる。 |  |
+| `TestWorkloadService_Rollback` | 巻き戻しの決まりを確かめる。 |  |
+| `TestInstanceService_List` | Workload の Tenant と ID で Instance を読み、無い Workload には Kubernetes を呼ばないことを確かめる。 |  |
+| `TestInstanceService_ListTimeout` | Kubernetes が応答しないとき、決めた時間で問い合わせを打ち切ることを確かめる。 |  |
+| `TestWorkloadService_Specs` | Spec の取得と一覧(版の新しい順)を確かめる。 |  |
+| `TestWorkloadService_ListSpecsCutBySize` | 中身の大きさの上限を repository に渡し、大きさで切ったときも続きの cursor を返すことを確かめる。 |  |
+| `TestTenantService_Create` | 作成の手順を確かめる。 |  |
+| `TestTenantService_Get` | 取得を確かめる。 |  |
+| `TestTenantService_Update` | 変更を確かめる。 |  |
+| `TestTenantService_Delete` | 削除の受け付けを確かめる。 |  |
+| `TestTenantService_List` | ページ分けを確かめる。 |  |
+| `TestTenantService_ListEdges` | 件数がちょうど limit のときと、不正な cursor、保存の失敗を確かめる。 |  |
+| `TestWorkloadService_Create` | digest に固定してから保存し、秘密の値だけが暗号化されることを確かめる。 |  |
+| `TestWorkloadService_CreateCountZero` | count 0 で作ると stopped から始まることを確かめる。 |  |
+| `TestWorkloadService_CreateRejects` | 断る場合に、レジストリにも DB にも触れないことを確かめる。 |  |
+| `TestWorkloadService_CreateStoreErrors` | 保存の失敗(同じ name、上限)がそのまま伝わることを確かめる。 |  |
+| `TestWorkloadService_CreateSealFailure` | 暗号化の失敗でエラーの文に秘密の値が入らないことを確かめる。 |  |
+| `TestWorkloadService_Scale` | 台数の変更と、削除中の拒否、範囲外の拒否を確かめる。 |  |
+| `TestWorkloadService_Delete` | 削除の受け付けが、2回目でも最初の時刻のままであることを確かめる。 |  |
+| `TestWorkloadService_List` | 1件多く読んで続きを知ることと、cursor の扱いを確かめる。 |  |
+| `TestWorkloadService_ListRejects` | 一覧の limit が 0 以下、壊れた cursor、無い Tenant を断ることを確かめる。 |  |
+| `TestWorkloadService_ListSpecsRejects` | Spec の一覧の limit が 0 以下と、壊れた cursor を断ることを確かめる。 |  |
+| `TestWorkloadService_Get` | 取得と、無い Workload のエラーを確かめる。 |  |
+
+## shared/database(10 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestDatabase_VerifyCluster` | (コメント無し。名前のとおり) | 使う |
+| `TestDatabase_AddSessionParameters` | (コメント無し。名前のとおり) |  |
+| `TestInstrument_Spans` | DB への問い合わせが親の区間の中の区間になり、SQL の値が属性に入らないことを確かめる。 | 使う |
+| `TestInstrument_PoolMetrics` | 接続の数と待ちのメトリクスが出ることを確かめる。 | 使う |
+| `TestLeader_ObserveConnectionLoss` | 接続が切れて止まれば gauge が 0 になり、もう一度リーダーになれば 1 に戻ることを確かめる。 | 使う |
+| `TestLeader_Observe` | リーダーの間だけ gauge が 1 になり、止まれば 0 に戻ることを確かめる。 | 使う |
+| `TestLeader_OnlyOneAtATime` | (コメント無し。名前のとおり) | 使う |
+| `TestLeader_TakesOverWhenConnectionIsLost` | (コメント無し。名前のとおり) | 使う |
+| `TestLeader_NamesAreIndependent` | (コメント無し。名前のとおり) | 使う |
+| `TestLeader_ReturnsWorkError` | (コメント無し。名前のとおり) | 使う |
+
+## shared/kube(2 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestClient_Tracing` | Kubernetes への呼び出しが区間になり、認証の値が入らないことを確かめる。 |  |
+| `TestClient_TuneRateLimit` | 呼び出し回数の制限が client-go の既定(5 QPS、バースト 10)より上がることを確かめる。 |  |
+
+## shared/model(6 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestCluster_New` | (コメント無し。名前のとおり) |  |
+| `TestCluster_Verify` | (コメント無し。名前のとおり) |  |
+| `TestProtocol_Transport` | http と tcp は TCP、udp は UDP になることを確かめる。 |  |
+| `TestTenantID_Namespace` | namespace が t- + ID になることを確かめる。 |  |
+| `TestWorkloadID_String` | ID の文字列がそのまま返ることを確かめる。 |  |
+| `TestWorkloadID_OwnedBy` | managed-by と workload-id の両方が合うときだけ自分のものと判定することを確かめる。 |  |
+
+## shared/secret(9 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestCipher_SealOpen` | 暗号化と復号の往復と、同じ値でも暗号文が毎回違うことを確かめる。 |  |
+| `TestCipher_OpenFailure` | 改ざん、短すぎる暗号文、知らない鍵、壊れた base64 で失敗し、panic しないことを確かめる。 |  |
+| `TestCipher_SlotBinding` | 暗号文を別の置き場所に写すと復号に失敗することを確かめる。 |  |
+| `TestNewCipher_InvalidKey` | 鍵の長さの誤りを断り、エラーの文に鍵の値が出ないことを確かめる。 |  |
+| `TestCipher_KeyID` | 鍵の ID が、鍵の SHA-256 の先頭 8 バイトの 16 進数に固定されていることを確かめる。 期待値は、0x01 を 32 個並べた鍵の SHA-256 を、別に計算したもの。ID の決め方が変わると、DB の暗号文が読めなくなる。 |  |
+| `TestCipher_SealRandomFailure` | 乱数が取れなければ暗号化が失敗することを確かめる(固定の nonce で暗号化しない)。 |  |
+| `TestValue_NeverLeaks` | どの出力の方法でも、値が出ないことを確かめる(非公開のフィールドに持つ構造体も含む)。 |  |
+| `TestValue_ZeroValue` | ゼロ値の Reveal が空で、出力にも値が出ないことを確かめる。 |  |
+| `TestValue_UnmarshalJSON` | JSON の文字列から読めることと、文字列でないものを型の違いとして断ることを確かめる。 要求の本文をこの型で受ければ、丸ごとログに出しても値が漏れない。 |  |
+
+## shared/service(4 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestLoop_Instrument` | 仕事1回ごとに区間ができ、失敗したら区間にエラーが付くことを確かめる。 |  |
+| `TestLoop_RunStopsWhenClusterDiffers` | DB のクラスタと違うときに、仕事をせずにエラーを返すことを確かめる。 |  |
+| `TestLoop_RunStopsWhenClusterIDIsUnavailable` | クラスタの ID が取れないときに、仕事をせずにエラーを返すことを確かめる。 |  |
+| `TestLoop_RunRepeatsStepsAndContinuesAfterFailure` | 仕事を間隔ごとに繰り返し、1つが失敗しても残りを続け、止めたら nil で戻ることを確かめる。 |  |
+
+## shared/telemetry(7 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestLoadConfig_Endpoint` | (コメント無し。名前のとおり) |  |
+| `TestTelemetry_Setup` | (コメント無し。名前のとおり) |  |
+| `TestTelemetry_ServiceName` | サービス名の決め方(環境変数が先、無ければ渡された名前)を確かめる。 |  |
+| `TestTelemetry_Unreachable` | 送り先が落ちていても起動できることを確かめる。 |  |
+| `TestTelemetry_InstanceID` | プロセスごとに違う instance ID が付くことを確かめる。 複数台のリーダーの gauge が同じ系列に重ならないようにするため。 |  |
+| `TestTelemetry_Logger` | (コメント無し。名前のとおり) |  |
+| `TestTelemetry_Shutdown` | (コメント無し。名前のとおり) |  |
+
+## tools/checks(14 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestReadColumnWriters_Parse` | 複数の列を持つ行と複数のサービスを読み、「書く」の無い表は読まないことを確かめる。 |  |
+| `TestCheckColumnWriters_Fields` | 書いてよい列だけを持つ構造体は通り、他のサービスの列と無い列は指摘することを確かめる。 |  |
+| `TestCheckCoverage_Minimum` | model と service だけを数え、下限を下回るものとテストの無いものを指摘することを確かめる。 |  |
+| `TestCheckDockerfiles_Rules` | digest、Go の版、ステージ、ヘルスチェック、同じ形を確かめる。 |  |
+| `TestCheckDocReferences_Paths` | 実在する経路とサービスの中の相対の経路は通し、無い経路と、ひな形は扱いを分けることを確かめる。 |  |
+| `TestCheckShortNames_Declarations` | 1文字の名前を宣言のどの場所でも見つけ、長い名前と `_` は指摘しないことを確かめる。 |  |
+| `TestRun_Layout` | 決まりどおりのリポジトリは通り、internal/ とサービスのファイルの不足は指摘することを確かめる。 |  |
+| `TestReadServices_Parse` | コメントと空行を除いて、サービスの一覧を読むことを確かめる。 |  |
+| `TestCheckRegistrations_Missing` | 足されている場所は通り、足し忘れた場所は指摘することを確かめる。 |  |
+| `TestCheckSource_Comments` | 型と関数(非公開、メソッドも)のコメントの有無と、名前で始まっているかを確かめる。 |  |
+| `TestCheckSource_PackageComment` | パッケージのコメントが、どれか1つのファイルにあればよいことを確かめる。 |  |
+| `TestCheckSource_FileLength` | ファイルの行数の上限(テスト以外 300 行、テスト 500 行)を確かめる。 |  |
+| `TestCheckSource_LayerFunctions` | 層のパッケージの公開関数が New... だけであることを確かめる。 |  |
+| `TestCheckSource_TestNames` | テストの名前(Test<型>_<メソッドか場面>)と、DB のテストの build タグを確かめる。 |  |
+
+## watcher/src(3 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestVerifyCluster_Result` | ヘルスチェックと起動時の確認の結果(成功か失敗か)が、 クラスタの ID と DB の記録の照合で決まることを確かめる。 |  |
+| `TestIsHealthcheck_Args` | healthcheck の引数のときだけ true になることを確かめる。 |  |
+| `TestHealthcheck_WithoutTelemetry` | ヘルスチェックのときだけ、監視のデータを送らない設定になることを確かめる。 ヘルスチェックのプロセスが、動いているリーダーと同じ名前で gauge の 0 を送り、値を乱さないため。 |  |
+
+## watcher/src/cluster(6 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestClient_Observe` | あるものと無いものを読み分けることと、読むだけであることを確かめる。 |  |
+| `TestClient_ObserveErrors` | 読み込みの失敗を、無いことにせず返すことを確かめる。 |  |
+| `TestClient_ObserveWorkload` | Deployment と Pod の数を読み分けることと、読むだけであることを確かめる。 |  |
+| `TestClient_ObserveWorkloadForeign` | 持ち主の違う Deployment を、無いものとして扱わず、失敗にすることを確かめる。 |  |
+| `TestClient_ObserveWorkloadErrors` | 読めなかったとき(NotFound 以外)に失敗を返すことを確かめる。 |  |
+| `TestClient_ObserveWorkloadFieldSelector` | Pod の一覧に、終わった Pod を除く条件(FieldSelector)を付けて送ることを確かめる。 偽の clientset は条件を見ないので、送った条件を reactor で確かめる。 |  |
+
+## watcher/src/config(1 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestConfig_LoadRequiresDatabaseURL` | 接続文字列が無ければ起動を止めることを確かめる。 秘密の値で既定値を持たせないため、無いまま動き出さないようにする(conventions.md の「設定」)。 |  |
+
+## watcher/src/model(6 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestTenantObservation_Judge` | Kubernetes の様子から状態を判断する決まりを確かめる。 |  |
+| `TestTenant_Matches` | DB の状態と判断が同じかの比べ方を確かめる。 |  |
+| `TestWorkloadObservation_Judge` | 様子から status、ready_count、observed_spec_version、observed_generation が決まることを確かめる。 |  |
+| `TestWorkloadObservation_JudgeKeepsObservedVersion` | 反映が終わっていないとき、すでに DB にある反映済みの版を変えないことを確かめる。 |  |
+| `TestWorkload_Matches` | DB にある状態が判断と同じときだけ「書かない」と判断することを確かめる。 |  |
+| `TestWorkload_Action` | Tenant が削除中なら何もせず、削除を受け付けていれば消え終わりを見ることを確かめる。 |  |
+
+## watcher/src/repository(9 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestTenantRepository_List` | 行を読めることを確かめる。 | 使う |
+| `TestTenantRepository_UpdateStatus` | 状態と理由だけを書き、runner の列に触れないことを確かめる。 | 使う |
+| `TestTenantRepository_UpdateStatusConstraint` | 決まっていない状態の値を DB が断ることを確かめる。 | 使う |
+| `TestTenantRepository_Delete` | 行を消せることを確かめる。 | 使う |
+| `TestWorkloadRepository_List` | 行を読めることを確かめる。まだ一度も見ていない状態は NULL のまま。 | 使う |
+| `TestWorkloadRepository_UpdateState` | 状態の列を1回の更新で書き、runner の列に触れないことを確かめる。 | 使う |
+| `TestWorkloadRepository_Delete` | 削除を受け付けた行だけを消し、受け付けていない行は消さないことを確かめる。 | 使う |
+| `TestWorkloadRepository_UpdateStateStale` | 新しい generation の判断が書かれた後は、古い generation の判断で上書きしないことを確かめる。 | 使う |
+| `TestWorkloadRepository_ListScope` | job を読まないことと、Tenant が削除中の行を、そう分かる形で読むことを確かめる。 | 使う |
+
+## watcher/src/service(5 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestTenantStep_Run` | 状態の書き戻しと、行の削除の手順を確かめる。 |  |
+| `TestTenantStep_RunFailures` | 失敗しても他の Tenant を止めないことを確かめる。 |  |
+| `TestWorkloadStep_RunWritesJudgedState` | 判断した状態を、行を読んだときの generation つきで書くことと、同じなら書かないことを確かめる。 |  |
+| `TestWorkloadStep_RunDelete` | 削除を受け付けた行を、Deployment が無いときだけ消すことを確かめる。 |  |
+| `TestWorkloadStep_RunFailures` | 1つの失敗で他を止めないことと、一覧が読めなければ何もしないことを確かめる。 |  |

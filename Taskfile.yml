@@ -80,6 +80,11 @@ tasks:
       # E2E テストは検証用の k3s が要るので、ここでは vet だけ行う(実行は task e2e)
       - cd e2e && go vet ./...
 
+  test:list:
+    desc: テストの一覧(dev-docs/reports/tests.md)を、テストのコメントから作り直す
+    cmds:
+      - python3 tools/list_tests.py
+
   tools:install:
     desc: 開発の道具(golangci-lint、govulncheck、gitleaks、checks)を .tools/bin に入れる
     env:
