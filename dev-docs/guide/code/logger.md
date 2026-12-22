@@ -2,7 +2,7 @@
 
 # logger のコード
 
-最終更新: 2026-12-22 18:49 JST
+最終更新: 2026-12-23 03:28 JST
 
 [← コードの索引](README.md)
 
@@ -87,6 +87,7 @@ logger の HTTP の入出力を担当する
 | `Ingester` | interface | 受け取った行を検証して書く(service.IngestService) |
 | `IngestController` | 構造体 | POST /ingest を担当する |
 | `NewIngestController` | 関数 | IngestController を作る |
+| `IngestController.acquire` | メソッド | 本文を処理する枠を取る |
 | `IngestController.handle` | メソッド | 本文を読んで書く |
 | `classifyBodyError` | 関数 | 本文を読めなかった理由を、応答の番号と code に分ける |
 | `decodeEntries` | 関数 | 本文の JSON の配列を1件ずつ読む |
