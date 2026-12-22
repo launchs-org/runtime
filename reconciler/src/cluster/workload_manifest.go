@@ -51,6 +51,11 @@ func deploymentManifest(workload model.Workload, runtimeClass string, replicas i
 	minReady := int32(10)
 	revisionHistory := int32(0)
 	ref := workload.Ref()
+	// 専有の Volume を使うときは、古い Pod を止めてから起動する。指定しなければ Kubernetes の既定(ローリング更新)
+	var strategy appsv1.DeploymentStrategy
+	if workload.UsesDedicatedVolume() {
+		strategy.Type = appsv1.RecreateDeploymentStrategyType
+	}
 	podLabels := workloadLabels(ref)
 	podLabels[sharedmodel.LabelSpecVersion] = fmt.Sprint(workload.Spec.Version)
 	return &appsv1.Deployment{
@@ -58,6 +63,7 @@ func deploymentManifest(workload model.Workload, runtimeClass string, replicas i
 		ObjectMeta: metav1.ObjectMeta{Name: workload.Name, Namespace: workload.Namespace(), Labels: workloadLabels(ref)},
 		Spec: appsv1.DeploymentSpec{
 			Replicas:        &count,
+			Strategy:        strategy,
 			MinReadySeconds: minReady,
 			// 巻き戻しは DB の版で行い、Kubernetes の履歴は使わない。古い ReplicaSet を残さないため
 			RevisionHistoryLimit: &revisionHistory,
@@ -97,6 +103,9 @@ func podSpec(workload model.Workload, runtimeClass, config string) corev1.PodSpe
 		pod.RuntimeClassName = &runtimeClass
 	}
 	pod.Volumes, pod.Containers[0].VolumeMounts = fileVolumes(workload, config)
+	claimVolumes, claimMounts := persistentVolumes(workload)
+	pod.Volumes = append(pod.Volumes, claimVolumes...)
+	pod.Containers[0].VolumeMounts = append(pod.Containers[0].VolumeMounts, claimMounts...)
 	return pod
 }
 

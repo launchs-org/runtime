@@ -98,8 +98,7 @@ func (svc *VolumeService) Resize(ctx context.Context, id sharedmodel.VolumeID, s
 // Delete は Volume の削除を受け付ける。削除中にもう一度呼んでも成功する。
 func (svc *VolumeService) Delete(ctx context.Context, id sharedmodel.VolumeID) (model.Volume, error) {
 	volume, err := svc.store.Update(ctx, id, func(volume *model.Volume, _ model.VolumeBudget) error {
-		volume.RequestDelete(svc.now())
-		return nil
+		return volume.RequestDelete(svc.now())
 	})
 	if err != nil {
 		return model.Volume{}, fmt.Errorf("Volume の削除の受け付け: %w", err)

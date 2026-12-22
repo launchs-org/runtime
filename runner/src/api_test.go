@@ -202,7 +202,7 @@ func TestAPI_SecretsNeverLeak(test *testing.T) {
 	}{
 		{"成功(202)", stubImages{}, newCipher(test), secretBody("api", ""), http.StatusAccepted},
 		{"name の不正(400)", stubImages{}, newCipher(test), secretBody("BAD NAME", ""), http.StatusBadRequest},
-		{"別の項目の不正と同時(400)", stubImages{}, newCipher(test), secretBody("api", `,"resources":{"memory_mib":0},"mounts":[1]`), http.StatusBadRequest},
+		{"別の項目の不正と同時(400)", stubImages{}, newCipher(test), secretBody("api", `,"resources":{"memory_mib":0},"mounts":[{"volume":"data","path":"relative"}]`), http.StatusBadRequest},
 		{"value が無い項目と同時(400)", stubImages{}, newCipher(test), strings.Replace(secretBody("api", ""), `"value":"visible"`, `"x":1`, 1), http.StatusBadRequest},
 		{"秘密の値の NUL(400)", stubImages{}, newCipher(test), strings.Replace(secretBody("api", ""), canaryValue(), canaryValue()+`\u0000`, 1), http.StatusBadRequest},
 		{"レジストリの想定外のエラー(500)", stubImages{err: errors.New("registry: " + model.ErrRegistryUnavailable.Error() + ": HTTP 500")}, newCipher(test), secretBody("api", ""), http.StatusInternalServerError},

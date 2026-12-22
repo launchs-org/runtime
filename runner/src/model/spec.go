@@ -50,9 +50,9 @@ type SpecInput struct {
 	Retries              *int              // job だけの項目。long_running では常に断る
 	TimeoutSeconds       *int              // 同上
 	HealthCheck          *HealthCheckInput // null と省略は nil。{} は、中身の無い入力(省略と同じ)
-	MountsGiven          bool              // 段階 5
-	APIPermissionsGiven  bool              // 段階 8
-	ImagePullAuthGiven   bool              // 後
+	Mounts               []MountInput
+	APIPermissionsGiven  bool // 段階 8
+	ImagePullAuthGiven   bool // 後
 }
 
 // Spec は、何を動かすかの1つの版。作ったら変えない。
@@ -65,6 +65,7 @@ type Spec struct {
 	args                 []string
 	env                  []EnvVar
 	files                []File
+	mounts               []Mount
 	ports                []Port
 	resources            Resources
 	healthCheck          HealthCheck
@@ -105,6 +106,7 @@ func newSpec(list *problemList, prefix string, input SpecInput, limits Limits, k
 		files:     newFiles(list, fieldPath(prefix, "files"), input.Files),
 		resources: newResources(list, fieldPath(prefix, "resources"), input.Resources, limits),
 	}
+	spec.mounts = newMounts(list, fieldPath(prefix, "mounts"), input.Mounts, spec.files)
 	checkCommand(list, prefix, input)
 	spec.stopGraceSeconds = pickSeconds(list, fieldPath(prefix, "stop_grace_seconds"), input.StopGraceSeconds,
 		secondsRange{fallback: DefaultStopGraceSeconds, minimum: 0, maximum: maxStopGraceSeconds})
@@ -209,7 +211,6 @@ func checkUnsupported(list *problemList, prefix string, input SpecInput) {
 		field string
 		given bool
 	}{
-		{"mounts", input.MountsGiven},
 		{"api_permissions", input.APIPermissionsGiven},
 		{"image_pull_auth", input.ImagePullAuthGiven},
 	}

@@ -242,3 +242,10 @@ Content-Type: application/json
 ### Volume を削除する
 DELETE {{baseUrl}}/api/v1/volumes/{{volumeId}}
 Authorization: Bearer {{paasApiKey}}
+
+### Volume をマウントする Workload を作る(専有は count 1 まで)
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "name": "db", "type": "long_running", "count": 1, "spec": { "image": "nginx:1.27-alpine", "mounts": [ { "volume": "data", "path": "/data" } ] } }

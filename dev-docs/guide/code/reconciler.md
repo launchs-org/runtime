@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-22 23:24 JST
+最終更新: 2026-12-22 23:48 JST
 
 [← コードの索引](README.md)
 
@@ -178,6 +178,12 @@ reconciler が使う Kubernetes の操作を持つ
 | `envVars` | 関数 | 環境変数を、送られた並び順のまま組み立てる |
 | `fileVolumes` | 関数 | files を、subPath で読み取り専用にマウントする設定を返す |
 
+### [workload_mount.go](../../../reconciler/src/cluster/workload_mount.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `persistentVolumes` | 関数 | Volume(PVC)をコンテナにマウントする設定を返す |
+
 ### [workload_probe.go](../../../reconciler/src/cluster/workload_probe.go)
 
 | 名前 | 種類 | 何をするか |
@@ -297,6 +303,7 @@ reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通
 | `Port` | 構造体 | 反映するポート |
 | `Spec` | 構造体 | 反映する Spec(秘密の値は復号済み) |
 | `Workload` | 構造体 | Kubernetes に反映するべき Workload の姿(秘密の値は復号済み) |
+| `Workload.UsesDedicatedVolume` | メソッド | 専有の Volume をマウントしているかを返す |
 | `Workload.Namespace` | メソッド | Workload がある namespace 名を返す |
 | `Workload.Ref` | メソッド | Workload を指す値を返す |
 | `CreateGuard` | 型 | Kubernetes に新しく作る直前と、Deployment を置き換える直前に、まだ続けてよいかを確かめる関数 |

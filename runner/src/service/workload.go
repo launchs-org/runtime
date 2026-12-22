@@ -27,7 +27,7 @@ type WorkloadStore interface {
 	// Deploy は、1つのトランザクションの中で、Tenant を FOR SHARE、Workload を FOR UPDATE でロックしてから、
 	// 今の版と一番大きい版を読んで plan に渡し、plan が返した変更(新しい版の Spec と切り替えた Workload)を保存する。
 	// plan が nil を返したら、何も書かない(updated_at も)。無ければ model.ErrWorkloadNotFound。
-	Deploy(ctx context.Context, id sharedmodel.WorkloadID, plan func(state model.DeployState) (*model.DeployChange, error)) (model.Workload, error)
+	Deploy(ctx context.Context, id sharedmodel.WorkloadID, mounts []sharedmodel.MountRecord, plan func(state model.DeployState) (*model.DeployChange, error)) (model.Workload, error)
 	// Rollback は、Update と同じロックの下で、指定した版の Spec の行(無ければ nil)を change に渡す。
 	// change が何も変えなかったときは、何も書かない。無ければ model.ErrWorkloadNotFound。
 	Rollback(ctx context.Context, id sharedmodel.WorkloadID, version int, change func(workload *model.Workload, target *model.SpecRecord) error) (model.Workload, error)

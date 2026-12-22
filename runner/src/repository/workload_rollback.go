@@ -13,7 +13,12 @@ import (
 func (repo *WorkloadRepository) Rollback(ctx context.Context, id sharedmodel.WorkloadID, version int, change func(workload *model.Workload, target *model.SpecRecord) error) (model.Workload, error) {
 	var result model.Workload
 	err := repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		workload, err := lockWorkload(tx, id)
+		// 戻す先の版が使う Volume を、ロックの順番のために先に読む(Spec は作ったら変わらない)
+		mounts, err := readMounts(tx, id, version)
+		if err != nil {
+			return err
+		}
+		workload, err := lockWorkload(tx, id, mounts...)
 		if err != nil {
 			return err
 		}
@@ -24,6 +29,12 @@ func (repo *WorkloadRepository) Rollback(ctx context.Context, id sharedmodel.Wor
 		changed := workload
 		if err := change(&changed, target); err != nil {
 			return err
+		}
+		// 版が実際に変わるときだけ、戻す先の mounts を確かめる
+		if changed.SpecVersion() != workload.SpecVersion() {
+			if err := checkMounts(tx, changed, target.Mounts); err != nil {
+				return err
+			}
 		}
 		if err := saveWorkload(tx, workload, changed); err != nil {
 			return err

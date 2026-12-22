@@ -25,6 +25,9 @@ const (
 	codeRegistryUnavailable  = "registry_unavailable"
 	codeRateLimited          = "rate_limited"
 	codeVolumeResizing       = "volume_resizing"
+	codeVolumeInUse          = "volume_in_use"
+	codeVolumeNotFound       = "volume_not_found"
+	codeDedicatedVolumeCount = "dedicated_volume_count"
 )
 
 // errorBody はエラーの応答の形 {error: {code, message, details}}。

@@ -180,6 +180,9 @@ dev-docs/             開発者向けドキュメント
 - reconciler の Step `volume`(Tenant の後、Workload の前): PVC を作り、容量は増やすだけ。専有は ReadWriteOnce、共有は ReadWriteMany。容量の変更は PVC が `Bound` になってから。ストレージクラスは `STORAGE_CLASS_NAME` と `SHARED_STORAGE_CLASS_NAME`(空ならクラスタの既定)。増やすのを断られたら、PVC の注釈 `launchs.org/resize-error` に理由を書く。
 - watcher の Step `volume`: PVC が `Bound` か `Pending` なら `ready`。実際の容量を `observed_size_gib` に書き、`size_gib` より小さい間は `resizing`。削除を受け付けた行は、PVC が無くなってから消す。
 
+- Spec の `mounts` は `spec_mounts` に持つ。Workload の作成、デプロイ、巻き戻しは、Tenant → Volume(`FOR UPDATE`)→ Workload の順にロックして、Volume の有無、専有の使用中、台数を確かめる(`model.CheckMounts`)。台数を増やすときも確かめる。使われている Volume の削除は 409。終わった job は数えない。
+- reconciler は PVC を Pod にマウントし、専有の Volume を使う Deployment は `Recreate` にする。
+
 ## API の認証
 
 - `/api/` の下は、すべて `Authorization: Bearer <鍵>` を確かめる。今は PaaS の鍵(環境変数 `PAAS_API_KEY`、32 文字以上)だけ。

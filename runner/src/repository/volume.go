@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -47,6 +48,7 @@ type volumeView struct {
 	Reason            *string    `gorm:"column:reason"`
 	ObservedSizeGiB   *int       `gorm:"column:observed_size_gib"`
 	TenantDeleting    bool       `gorm:"column:tenant_deleting"`
+	MountedBy         []byte     `gorm:"column:mounted_by"`
 }
 
 // VolumeRepository は、runner が使う volumes テーブルの操作。
@@ -59,16 +61,26 @@ func NewVolumeRepository(db *gorm.DB) *VolumeRepository {
 	return &VolumeRepository{db: db}
 }
 
+// mountedBySQL は、Volume を今の版でマウントしている Workload の ID の一覧(JSON)。終わった job は数えない。
+const mountedBySQL = `(SELECT COALESCE(json_agg(used.id ORDER BY used.id), '[]') FROM (
+	SELECT DISTINCT w.id FROM workloads w JOIN spec_mounts m ON m.workload_id = w.id AND m.version = w.spec_version
+	WHERE w.tenant_id = v.tenant_id AND m.volume_name = v.name AND NOT (w.type = 'job' AND w.finished_at IS NOT NULL)
+) AS used) AS mounted_by`
+
 // volumeQuery は、Volume を Tenant の状態つきで読む問い合わせ。
 func volumeQuery(db *gorm.DB) *gorm.DB {
-	return db.Table("volumes AS v").Select("v.*, (t.delete_requested_at IS NOT NULL) AS tenant_deleting").
+	return db.Table("volumes AS v").Select("v.*, (t.delete_requested_at IS NOT NULL) AS tenant_deleting, " + mountedBySQL).
 		Joins("JOIN tenants AS t ON t.id = v.tenant_id")
 }
 
 // volume は、読んだ行を model の値に戻す。
 func (view volumeView) volume() model.Volume {
+	// DB が作る JSON なので、読めないことは無い。読めなければ空にする
+	mountedBy := []string{}
+	_ = json.Unmarshal(view.MountedBy, &mountedBy)
 	return model.RestoreVolume(model.VolumeRecord{
-		ID: sharedmodel.VolumeID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name,
+		MountedBy: mountedBy,
+		ID:        sharedmodel.VolumeID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name,
 		SizeGiB: view.SizeGiB, Shared: view.Shared, DeleteRequestedAt: utcPointer(view.DeleteRequestedAt),
 		CreatedAt: view.CreatedAt.UTC(), UpdatedAt: view.UpdatedAt.UTC(),
 		Status: view.Status, Reason: view.Reason, ObservedSizeGiB: view.ObservedSizeGiB, TenantDeleting: view.TenantDeleting,

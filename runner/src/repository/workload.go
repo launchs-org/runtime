@@ -47,10 +47,6 @@ func lockTenant(tx *gorm.DB, id sharedmodel.TenantID, strength string) (model.Te
 // workloads と specs は互いに外部キーを持つので、specs への外部キーはコミットのときに確かめられる。
 // status などの watcher の列は書かず、NULL のままにする。
 func (repo *WorkloadRepository) Create(ctx context.Context, workload model.Workload, spec model.SpecRecord) error {
-	specRow, err := newSpecRow(spec)
-	if err != nil {
-		return err
-	}
 	row := newWorkloadRow(workload)
 	return repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		tenant, err := lockTenant(tx, workload.TenantID(), clause.LockingStrengthUpdate)
@@ -65,13 +61,16 @@ func (repo *WorkloadRepository) Create(ctx context.Context, workload model.Workl
 		if err := tenant.AdmitWorkload(int(existing)); err != nil {
 			return err
 		}
+		if err := lockedVolumes(tx, workload.TenantID(), spec.Mounts); err != nil {
+			return err
+		}
+		if err := checkMounts(tx, workload, spec.Mounts); err != nil {
+			return err
+		}
 		if err := tx.Create(&row).Error; err != nil {
 			return translateInsertError(err)
 		}
-		if err := tx.Create(&specRow).Error; err != nil {
-			return fmt.Errorf("specs の挿入: %w", err)
-		}
-		return nil
+		return insertSpec(tx, spec)
 	})
 }
 

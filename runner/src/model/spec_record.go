@@ -32,6 +32,7 @@ type SpecRecord struct {
 	Args                 []string
 	Env                  []EnvRecord
 	Files                []FileRecord
+	Mounts               []sharedmodel.MountRecord // DB では specs ではなく spec_mounts の行
 	Ports                []PortRecord
 	HealthCheck          *sharedmodel.HealthCheckRecord // 省かれていれば nil(DB では NULL)
 	CPUMillis            int
@@ -52,7 +53,7 @@ func (spec Spec) Record(workloadID sharedmodel.WorkloadID, seal Sealer) (SpecRec
 		Command: spec.command, Args: spec.args,
 		CPUMillis: spec.resources.CPUMillis, MemoryMiB: spec.resources.MemoryMiB, EphemeralStorageMiB: spec.resources.EphemeralStorageMiB,
 		StopGraceSeconds: spec.stopGraceSeconds, DeployTimeoutSeconds: spec.deployTimeoutSeconds, Retries: spec.retries, TimeoutSeconds: spec.timeoutSeconds,
-		CreatedAt: spec.createdAt, HealthCheck: spec.healthCheck.Record(),
+		CreatedAt: spec.createdAt, HealthCheck: spec.healthCheck.Record(), Mounts: spec.MountRecords(),
 		Env: []EnvRecord{}, Files: []FileRecord{}, Ports: []PortRecord{},
 	}
 	for _, env := range spec.env {
@@ -131,7 +132,7 @@ func RestoreSpec(record SpecRecord) Spec {
 		command: record.Command, args: record.Args,
 		resources:        Resources{CPUMillis: record.CPUMillis, MemoryMiB: record.MemoryMiB, EphemeralStorageMiB: record.EphemeralStorageMiB},
 		stopGraceSeconds: record.StopGraceSeconds, deployTimeoutSeconds: record.DeployTimeoutSeconds, retries: record.Retries, timeoutSeconds: record.TimeoutSeconds,
-		createdAt: record.CreatedAt, healthCheck: restoreHealthCheck(record.HealthCheck),
+		createdAt: record.CreatedAt, healthCheck: restoreHealthCheck(record.HealthCheck), mounts: restoreMounts(record.Mounts),
 	}
 	for _, item := range record.Env {
 		env := EnvVar{name: item.Name, secret: item.Secret}

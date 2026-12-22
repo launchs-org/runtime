@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -39,6 +40,7 @@ type SpecRecord struct {
 	Args                 []string
 	Env                  []sharedmodel.EnvRecord
 	Files                []sharedmodel.FileRecord
+	Mounts               []sharedmodel.MountRecord // Volume のマウント(Volume が共有かも持つ)
 	Ports                []sharedmodel.PortRecord
 	HealthCheck          *sharedmodel.HealthCheckRecord // 省かれていれば nil(DB では NULL)
 	CPUMillis            int
@@ -138,6 +140,7 @@ type Spec struct {
 	Args                 []string
 	Env                  []EnvItem
 	Files                []FileItem
+	Mounts               []sharedmodel.MountRecord
 	Ports                []Port
 	Readiness            *Probe // 実際に使う readiness。省かれていれば、番号が一番小さい http か tcp のポートへの TCP 接続。確かめないときは nil
 	Liveness             *Probe // 省かれていれば nil(確かめない)
@@ -159,6 +162,12 @@ type Workload struct {
 	// RestartGeneration は、再起動を指示した回数。Pod のひな形の注釈に書き、変わると、ローリング更新で入れ替わる
 	RestartGeneration int
 	Spec              Spec
+}
+
+// UsesDedicatedVolume は、専有の Volume をマウントしているかを返す。
+// その場合は、古い Instance を止めてから新しい Instance を起動する(2台が同時に同じディスクに書かないため)。
+func (workload Workload) UsesDedicatedVolume() bool {
+	return slices.ContainsFunc(workload.Spec.Mounts, func(mount sharedmodel.MountRecord) bool { return !mount.Shared })
 }
 
 // Namespace は、Workload がある namespace 名を返す。
@@ -195,7 +204,7 @@ func (record WorkloadRecord) Restore() (Workload, error) {
 		Version:     record.SpecVersion, ImageDigest: record.Spec.ImageDigest, Command: record.Spec.Command, Args: record.Spec.Args,
 		CPUMillis: record.Spec.CPUMillis, MemoryMiB: record.Spec.MemoryMiB, EphemeralStorageMiB: record.Spec.EphemeralStorageMiB,
 		StopGraceSeconds: record.Spec.StopGraceSeconds, DeployTimeoutSeconds: record.Spec.DeployTimeoutSeconds,
-		Retries: record.Spec.Retries, TimeoutSeconds: record.Spec.TimeoutSeconds,
+		Retries: record.Spec.Retries, TimeoutSeconds: record.Spec.TimeoutSeconds, Mounts: record.Spec.Mounts,
 	}
 	for _, item := range record.Spec.Env {
 		if !item.Secret && item.Value == nil {

@@ -39,12 +39,12 @@ func TestWorkloadRepository_DeployConcurrentDifferent(test *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	first, second := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), holdingPlan(fixture.deployPlan(test, "first", nil), entered, release))
+		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, holdingPlan(fixture.deployPlan(test, "first", nil), entered, release))
 		first <- err
 	}()
 	<-entered
 	go func() {
-		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), fixture.deployPlan(test, "second", nil))
+		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, fixture.deployPlan(test, "second", nil))
 		second <- err
 	}()
 	waitForLockWait(test, fixture.db)
@@ -73,13 +73,13 @@ func TestWorkloadRepository_DeployConcurrentSame(test *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	first, second := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), holdingPlan(fixture.deployPlan(test, "same", nil), entered, release))
+		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, holdingPlan(fixture.deployPlan(test, "same", nil), entered, release))
 		first <- err
 	}()
 	<-entered
 	var seen model.DeployState
 	go func() {
-		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), func(state model.DeployState) (*model.DeployChange, error) {
+		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, func(state model.DeployState) (*model.DeployChange, error) {
 			seen = state
 			return nil, nil // 今の版と同じ中身だった、という判断
 		})
@@ -112,7 +112,7 @@ func TestWorkloadRepository_DeployAndScale(test *testing.T) {
 	scaled := make(chan model.Workload, 1)
 	scaleResult := make(chan error, 1)
 	go func() {
-		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), holdingPlan(fixture.deployPlan(test, "v2", nil), entered, release))
+		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, holdingPlan(fixture.deployPlan(test, "v2", nil), entered, release))
 		deployResult <- err
 	}()
 	<-entered
@@ -150,7 +150,7 @@ func TestWorkloadRepository_DeployAndDelete(test *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	deployResult, deleteResult := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), holdingPlan(fixture.deployPlan(test, "v2", nil), entered, release))
+		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, holdingPlan(fixture.deployPlan(test, "v2", nil), entered, release))
 		deployResult <- err
 	}()
 	<-entered
@@ -193,7 +193,7 @@ func TestWorkloadRepository_DeployAfterDelete(test *testing.T) {
 	}()
 	<-entered
 	go func() {
-		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), fixture.deployPlan(test, "v2", nil))
+		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, fixture.deployPlan(test, "v2", nil))
 		deployResult <- err
 	}()
 	waitForLockWait(test, fixture.db)

@@ -21,7 +21,7 @@ import (
 // ロックした表の行だけを読み直し、結合した表(今の版の Spec)の行は、待つ前のものを使うことがあるため。
 // 別の文なら、ロックを取った後の最新の行を、結合も含めて読めるので、デプロイで版が変わった後でも、ポートの有無が正しい。
 // (この環境では、1つの文にしても、古い行を読む症状を再現できていない。決まりとして、別の文を保つ)
-func lockWorkload(tx *gorm.DB, id sharedmodel.WorkloadID) (model.Workload, error) {
+func lockWorkload(tx *gorm.DB, id sharedmodel.WorkloadID, mounts ...sharedmodel.MountRecord) (model.Workload, error) {
 	// ロックの順番を守るため、Tenant の ID を、ロックせずに先に読む(Workload の Tenant は変わらない)
 	var owner struct {
 		TenantID string `gorm:"column:tenant_id"`
@@ -30,6 +30,10 @@ func lockWorkload(tx *gorm.DB, id sharedmodel.WorkloadID) (model.Workload, error
 		return model.Workload{}, missingAs(err, model.ErrWorkloadNotFound, "workloads の Tenant の取得")
 	}
 	if _, err := lockTenant(tx, sharedmodel.TenantID(owner.TenantID), clause.LockingStrengthShare); err != nil {
+		return model.Workload{}, err
+	}
+	// 切り替え先の版が使う Volume は、Workload より先にロックする
+	if err := lockedVolumes(tx, sharedmodel.TenantID(owner.TenantID), mounts); err != nil {
 		return model.Workload{}, err
 	}
 	var locked struct {
@@ -75,6 +79,9 @@ func (repo *WorkloadRepository) Update(ctx context.Context, id sharedmodel.Workl
 		if err := change(&changed); err != nil {
 			return err
 		}
+		if err := checkScale(tx, workload, changed); err != nil {
+			return err
+		}
 		if err := saveWorkload(tx, workload, changed); err != nil {
 			return err
 		}
@@ -85,6 +92,20 @@ func (repo *WorkloadRepository) Update(ctx context.Context, id sharedmodel.Workl
 		return model.Workload{}, err
 	}
 	return updated, nil
+}
+
+// checkScale は、台数を 2 以上に変えるときに、今の版が専有の Volume を使っていないかを確かめる。
+// Volume の共有かどうかは作った後で変わらず、使われている Volume は消せないので、Volume のロックは要らない。
+func checkScale(tx *gorm.DB, before, after model.Workload) error {
+	count := after.Count()
+	if count == nil || *count <= 1 || (before.Count() != nil && *before.Count() == *count) {
+		return nil
+	}
+	mounts, err := readMounts(tx, after.ID(), after.SpecVersion())
+	if err != nil {
+		return err
+	}
+	return checkMounts(tx, after, mounts)
 }
 
 // readSpecRecord は、Spec の1つの版の行を読む。無ければ nil。
@@ -100,16 +121,19 @@ func readSpecRecord(tx *gorm.DB, id sharedmodel.WorkloadID, version int) (*model
 	if err != nil {
 		return nil, err
 	}
+	if record.Mounts, err = readMounts(tx, id, version); err != nil {
+		return nil, err
+	}
 	return &record, nil
 }
 
 // Deploy は、ロックした Workload の今の版と一番大きい版を読んで plan に渡し、返された変更を、1つのトランザクションで保存する。
 // 新しい版の Spec の挿入と、Workload の版の切り替えを分けないので、版が重複したり、存在しない版を指したりしない。
 // 一番大きい版は、Workload をロックした後に読む。デプロイは必ず Workload をロックするので、同時に2つのデプロイが同じ番号を取ることは無い。
-func (repo *WorkloadRepository) Deploy(ctx context.Context, id sharedmodel.WorkloadID, plan func(state model.DeployState) (*model.DeployChange, error)) (model.Workload, error) {
+func (repo *WorkloadRepository) Deploy(ctx context.Context, id sharedmodel.WorkloadID, mounts []sharedmodel.MountRecord, plan func(state model.DeployState) (*model.DeployChange, error)) (model.Workload, error) {
 	var result model.Workload
 	err := repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		workload, err := lockWorkload(tx, id)
+		workload, err := lockWorkload(tx, id, mounts...)
 		if err != nil {
 			return err
 		}
@@ -132,12 +156,11 @@ func (repo *WorkloadRepository) Deploy(ctx context.Context, id sharedmodel.Workl
 		if change == nil {
 			return nil
 		}
-		specRow, err := newSpecRow(change.Spec)
-		if err != nil {
+		if err := checkMounts(tx, change.Workload, change.Spec.Mounts); err != nil {
 			return err
 		}
-		if err := tx.Create(&specRow).Error; err != nil {
-			return fmt.Errorf("specs の挿入: %w", err)
+		if err := insertSpec(tx, change.Spec); err != nil {
+			return err
 		}
 		if err := saveWorkload(tx, workload, change.Workload); err != nil {
 			return err

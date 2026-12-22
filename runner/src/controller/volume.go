@@ -43,21 +43,24 @@ type resizeVolumeRequest struct {
 
 // volumeResponse は Volume の応答(runner/docs/openapi.yaml の Volume)。
 type volumeResponse struct {
-	ID        string  `json:"id"`
-	TenantID  string  `json:"tenant_id"`
-	Name      string  `json:"name"`
-	SizeGiB   int     `json:"size_gib"`
-	Shared    bool    `json:"shared"`
-	Status    string  `json:"status"`
-	Reason    *string `json:"reason"`
-	CreatedAt string  `json:"created_at"`
+	ID        string   `json:"id"`
+	TenantID  string   `json:"tenant_id"`
+	Name      string   `json:"name"`
+	SizeGiB   int      `json:"size_gib"`
+	Shared    bool     `json:"shared"`
+	Status    string   `json:"status"`
+	Reason    *string  `json:"reason"`
+	CreatedAt string   `json:"created_at"`
+	MountedBy []string `json:"mounted_by"`
 }
 
 // newVolumeResponse は Volume を応答の形にする。
 func newVolumeResponse(volume model.Volume) volumeResponse {
 	record := volume.Record()
+	mountedBy := append([]string{}, record.MountedBy...)
 	return volumeResponse{
-		ID: record.ID.String(), TenantID: record.TenantID.String(), Name: record.Name, SizeGiB: record.SizeGiB, Shared: record.Shared,
+		MountedBy: mountedBy,
+		ID:        record.ID.String(), TenantID: record.TenantID.String(), Name: record.Name, SizeGiB: record.SizeGiB, Shared: record.Shared,
 		Status: string(volume.Status()), Reason: volume.Reason(), CreatedAt: record.CreatedAt.UTC().Format(time.RFC3339Nano),
 	}
 }
@@ -156,6 +159,8 @@ func volumeIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmode
 // writeVolumeError は、Volume に関わるエラーを HTTP の番号とエラーの形にする。それ以外は writeTenantError に任せる。
 func writeVolumeError(ctx context.Context, writer http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, model.ErrVolumeInUse):
+		writeError(writer, http.StatusConflict, codeVolumeInUse, "マウントしている Workload があるので削除できません")
 	case errors.Is(err, model.ErrVolumeNotFound):
 		writeError(writer, http.StatusNotFound, codeNotFound, "Volume が見つかりません")
 	case errors.Is(err, model.ErrVolumeDeleting):

@@ -74,7 +74,8 @@ type VolumeRecord struct {
 	Reason          *string
 	ObservedSizeGiB *int // 実際に使える容量
 
-	TenantDeleting bool // Tenant が削除中か(Tenant の表から補う値)
+	TenantDeleting bool     // Tenant が削除中か(Tenant の表から補う値)
+	MountedBy      []string // 今の版でマウントしている Workload の ID(終わった job を除く)
 }
 
 // Volume は、Workload を消しても残る、データの入れ物。
@@ -188,11 +189,16 @@ func (volume *Volume) Resize(raw *int, budget VolumeBudget, limits Limits, now t
 }
 
 // RequestDelete は、削除を受け付けた印を付ける。削除中にもう一度呼ばれても、最初の時刻を残す。
-func (volume *Volume) RequestDelete(now time.Time) {
+// マウントしている Workload があれば ErrVolumeInUse(Tenant が削除中なら、中身はまとめて消えるので断らない)。
+func (volume *Volume) RequestDelete(now time.Time) error {
 	if volume.record.DeleteRequestedAt != nil {
-		return
+		return nil
+	}
+	if len(volume.record.MountedBy) > 0 && !volume.record.TenantDeleting {
+		return ErrVolumeInUse
 	}
 	stamp := now.UTC().Truncate(time.Microsecond)
 	volume.record.DeleteRequestedAt = &stamp
 	volume.record.UpdatedAt = stamp
+	return nil
 }

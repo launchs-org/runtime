@@ -8,7 +8,7 @@ import (
 )
 
 // Deploy は、今の版と一番大きい版を plan に渡し、返された変更を保存する。nil なら何も書かず、writes も増やさない。
-func (fake *fakeWorkloadStore) Deploy(_ context.Context, id sharedmodel.WorkloadID, plan func(state model.DeployState) (*model.DeployChange, error)) (model.Workload, error) {
+func (fake *fakeWorkloadStore) Deploy(_ context.Context, id sharedmodel.WorkloadID, _ []sharedmodel.MountRecord, plan func(state model.DeployState) (*model.DeployChange, error)) (model.Workload, error) {
 	fake.calls = append(fake.calls, "deploy")
 	if fake.failWith != nil {
 		return model.Workload{}, fake.failWith

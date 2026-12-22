@@ -32,6 +32,13 @@ type portBody struct {
 	Protocol string `json:"protocol"`
 }
 
+// mountBody は、要求と応答で共通の mounts の1項目。
+type mountBody struct {
+	Volume   string `json:"volume"`
+	Path     string `json:"path"`
+	ReadOnly bool   `json:"read_only"`
+}
+
 // resourcesRequest は、要求の資源。省いた項目は nil。
 type resourcesRequest struct {
 	CPUMillis           *int `json:"cpu_millis"`
@@ -77,7 +84,7 @@ func (body *probeRequest) input() *model.ProbeInput {
 }
 
 // specRequest は、要求の Spec。
-// まだ使えない項目(mounts など)は、中身を読まずに受け取り、model が 400 にする。
+// まだ使えない項目(api_permissions など)は、中身を読まずに受け取り、model が 400 にする。
 // 知らない項目として断ると「そんな項目は無い」になり、まだ使えないことが伝わらないため。
 type specRequest struct {
 	Image                string              `json:"image"`
@@ -93,7 +100,7 @@ type specRequest struct {
 	TimeoutSeconds       *int                `json:"timeout_seconds"`
 	ImagePullAuth        *json.RawMessage    `json:"image_pull_auth"`
 	HealthCheck          *healthCheckRequest `json:"health_check"`
-	Mounts               json.RawMessage     `json:"mounts"`
+	Mounts               []mountBody         `json:"mounts"`
 	APIPermissions       json.RawMessage     `json:"api_permissions"`
 }
 
@@ -117,12 +124,15 @@ func (body specRequest) input() model.SpecInput {
 		StopGraceSeconds: body.StopGraceSeconds, DeployTimeoutSeconds: body.DeployTimeoutSeconds,
 		Retries: body.Retries, TimeoutSeconds: body.TimeoutSeconds,
 		HealthCheck: body.HealthCheck.input(), ImagePullAuthGiven: body.ImagePullAuth != nil,
-		MountsGiven: listGiven(body.Mounts), APIPermissionsGiven: listGiven(body.APIPermissions),
+		APIPermissionsGiven: listGiven(body.APIPermissions),
 	}
 	if body.Resources != nil {
 		input.Resources = model.ResourcesInput{
 			CPUMillis: body.Resources.CPUMillis, MemoryMiB: body.Resources.MemoryMiB, EphemeralStorageMiB: body.Resources.EphemeralStorageMiB,
 		}
+	}
+	for _, mount := range body.Mounts {
+		input.Mounts = append(input.Mounts, model.MountInput{Volume: mount.Volume, Path: mount.Path, ReadOnly: mount.ReadOnly})
 	}
 	for _, env := range body.Env {
 		input.Env = append(input.Env, model.EnvInput{Name: env.Name, Value: env.Value, Secret: env.Secret})

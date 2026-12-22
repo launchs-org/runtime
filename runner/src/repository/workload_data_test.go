@@ -74,7 +74,7 @@ func TestWorkloadRepository_NoWatcherWrites(test *testing.T) {
 		test.Fatal(err)
 	}
 	// デプロイと巻き戻し(別の列を書き換える更新)も、watcher の列を書かない
-	if _, err := repo.Deploy(test.Context(), workload.ID(), fixture.deployPlan(test, "v2", nil)); err != nil {
+	if _, err := repo.Deploy(test.Context(), workload.ID(), nil, fixture.deployPlan(test, "v2", nil)); err != nil {
 		test.Fatal(err)
 	}
 	if _, err := repo.Rollback(test.Context(), workload.ID(), 1, func(target *model.Workload, spec *model.SpecRecord) error {

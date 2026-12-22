@@ -42,14 +42,22 @@ type workloadView struct {
 	Retries              *int       `gorm:"column:retries"`
 	TimeoutSeconds       *int       `gorm:"column:timeout_seconds"`
 	JobStartedAt         *time.Time `gorm:"column:job_started_at"`
+	Mounts               []byte     `gorm:"column:mounts"`
 	FinishedAt           *time.Time `gorm:"column:finished_at"`
 	SpecCreatedAt        *time.Time `gorm:"column:spec_created_at"`
 }
 
+// mountsColumn は、今の版の mounts(JSON)。指している Volume が共有かも一緒に読む。
+// Volume の行が無ければ専有とみなす(更新を Recreate にする安全な側)。
+const mountsColumn = `(SELECT COALESCE(json_agg(json_build_object('volume', m.volume_name, 'path', m.path, 'read_only', m.read_only,
+	'shared', COALESCE(vol.shared, false)) ORDER BY m.path), '[]') FROM spec_mounts m
+	LEFT JOIN volumes vol ON vol.tenant_id = w.tenant_id AND vol.name = m.volume_name
+	WHERE m.workload_id = w.id AND m.version = w.spec_version) AS mounts`
+
 // workloadColumns は、workloadView に読む列。
 const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.restart_generation, w.generation, w.delete_requested_at, t.status AS tenant_status, " +
 	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, s.image_digest, s.command, s.args, s.env, s.files, s.ports, s.health_check, " +
-	"s.cpu_millis, s.memory_mib, s.ephemeral_storage_mib, s.stop_grace_seconds, s.deploy_timeout_seconds, s.retries, s.timeout_seconds, w.job_started_at, w.finished_at, s.created_at AS spec_created_at"
+	"s.cpu_millis, s.memory_mib, s.ephemeral_storage_mib, s.stop_grace_seconds, s.deploy_timeout_seconds, s.retries, s.timeout_seconds, w.job_started_at, w.finished_at, s.created_at AS spec_created_at, " + mountsColumn
 
 // WorkloadRepository は、反映するべき Workload を DB から読む。reconciler は workloads の列を書かない。
 type WorkloadRepository struct {
@@ -125,6 +133,7 @@ func (view workloadView) record() model.WorkloadRecord {
 		{"command", view.Command, &spec.Command}, {"args", view.Args, &spec.Args},
 		{"env", view.Env, &spec.Env}, {"files", view.Files, &spec.Files}, {"ports", view.Ports, &spec.Ports},
 		{"health_check", view.HealthCheck, &spec.HealthCheck},
+		{"mounts", view.Mounts, &spec.Mounts},
 	}
 	for _, item := range targets {
 		if len(item.raw) == 0 {

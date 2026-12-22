@@ -138,6 +138,7 @@
 - 2026-12-23: 段階 5(Volume)の仕様書を承認。共有の Volume は受け付ける(本番は Longhorn の予定)。
 - 2026-12-23: 段階 5a(Volume の API と DB)を runner/volume で実装した。watcher が実際の容量を `observed_size_gib` に書き、要求より小さい間は API で `resizing`(増やした直後に `ready` と返さないため)。
 - 2026-12-23: 段階 5b(PVC の反映と状態)を reconciler/volume で実装した。容量を増やすのを断られた理由は PVC の注釈に置く(reconciler は DB の状態の列を書かないため)。
+- 2026-12-23: 段階 5c(Spec の mounts)を runner/mounts で実装した。これで段階 5 は終わり。専有の決まりは Volume の行をロックして確かめる。
 
 ## まだ無いもの
 

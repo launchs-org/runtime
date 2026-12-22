@@ -43,6 +43,9 @@ func (repo *WorkloadRepository) GetSpec(ctx context.Context, id sharedmodel.Work
 	if err != nil {
 		return model.Spec{}, err
 	}
+	if record.Mounts, err = readMounts(db, id, version); err != nil {
+		return model.Spec{}, err
+	}
 	return model.RestoreSpec(record), nil
 }
 
@@ -90,6 +93,9 @@ func (repo *WorkloadRepository) ListSpecs(ctx context.Context, id sharedmodel.Wo
 	for _, row := range rows {
 		record, err := row.record()
 		if err != nil {
+			return nil, false, err
+		}
+		if record.Mounts, err = readMounts(db, id, record.Version); err != nil {
 			return nil, false, err
 		}
 		specs = append(specs, model.RestoreSpec(record))
