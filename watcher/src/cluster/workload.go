@@ -18,6 +18,10 @@ import (
 // ErrNotOwned は、同じ名前のものがあるが、この Workload のものではないことを表す。
 var ErrNotOwned = errors.New("この Workload のものではありません")
 
+// activePodsSelector は、終わった Pod(失敗、成功)を、API サーバーの側で除く条件。
+// 終わった Pod が溜まっても、読む量が増えないようにする。手元でも、同じ条件で数えない(下の ObserveWorkload)。
+const activePodsSelector = "status.phase!=Failed,status.phase!=Succeeded"
+
 // ObserveWorkload は、Workload の Deployment と Pod を読んで、様子を返す(読むだけ)。
 // ConfigMap、Secret、Service は読まない。消え終わったかは、持ち主の Deployment で分かる(dev-docs/rbac.md)。
 func (client *Client) ObserveWorkload(ctx context.Context, workload model.Workload) (model.WorkloadObservation, error) {
@@ -37,7 +41,7 @@ func (client *Client) ObserveWorkload(ctx context.Context, workload model.Worklo
 	}
 	// Pod は Deployment の後に読む。Deployment の status が示す数より、Pod が古いことが無いようにするため
 	selector := sharedmodel.LabelWorkloadID + "=" + workload.ID.String()
-	pods, err := client.Clientset().CoreV1().Pods(workload.Namespace()).List(ctx, metav1.ListOptions{LabelSelector: selector})
+	pods, err := client.Clientset().CoreV1().Pods(workload.Namespace()).List(ctx, metav1.ListOptions{LabelSelector: selector, FieldSelector: activePodsSelector})
 	if err != nil {
 		return observation, fmt.Errorf("Pod の一覧の取得: %w", err)
 	}

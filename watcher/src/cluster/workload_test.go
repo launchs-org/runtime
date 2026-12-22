@@ -145,3 +145,20 @@ func TestClient_ObserveWorkloadErrors(test *testing.T) {
 		})
 	}
 }
+
+// TestClient_ObserveWorkloadFieldSelector は、Pod の一覧に、終わった Pod を除く条件(FieldSelector)を付けて送ることを確かめる。
+// 偽の clientset は条件を見ないので、送った条件を reactor で確かめる。
+func TestClient_ObserveWorkloadFieldSelector(test *testing.T) {
+	client, clientset := newTestClient()
+	var sent string
+	clientset.PrependReactor("list", "pods", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		sent = action.(clienttesting.ListAction).GetListRestrictions().Fields.String()
+		return false, nil, nil
+	})
+	if _, err := client.ObserveWorkload(test.Context(), testWorkload()); err != nil {
+		test.Fatal(err)
+	}
+	if sent != "status.phase!=Failed,status.phase!=Succeeded" {
+		test.Errorf("終わった Pod を除く条件のはずが %q でした", sent)
+	}
+}
