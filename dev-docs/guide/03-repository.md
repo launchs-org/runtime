@@ -1,6 +1,6 @@
 # 3. ファイルの場所
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 18:48 JST
 
 [← 環境を作る](02-setup.md) | [目次](README.md) | [次: アーキテクチャ →](04-architecture.md)
 
@@ -27,6 +27,8 @@
 │   └── docs/                 openapi.yaml(API の仕様)、api.http(手で試すリクエスト)
 ├── reconciler/               DB → Kubernetes
 ├── watcher/                  Kubernetes → DB
+├── logger/                   ログを受け取って DB に書く
+├── fluent-bit/               各ノードでログを集める Fluent Bit の設定と manifest
 ├── shared/                   2 つ以上のサービスで使うもの
 │
 ├── e2e/                      E2E テスト(検証環境に対して動く)
@@ -60,10 +62,10 @@ runner/
     ├── healthcheck.go   コンテナのヘルスチェック(migrate には無い)
     ├── config/          環境変数を読む。os.Getenv はここだけ
     ├── model/           1 つのオブジェクトの中で決まる規則と判断
-    ├── controller/      HTTP の受け口(runner だけ)
+    ├── controller/      HTTP の受け口(runner と logger)
     ├── service/         手順の組み立て
     ├── repository/      DB だけを扱う
-    ├── cluster/         Kubernetes だけを扱う
+    ├── cluster/         Kubernetes だけを扱う(logger には無い)
     └── registry/        コンテナレジストリへの問い合わせ(runner だけ)
 ```
 
@@ -78,6 +80,7 @@ runner/
 | `shared/kube` | Kubernetes への接続 |
 | `shared/secret` | 秘密の値の型(ログに出ない)と暗号化 |
 | `shared/service` | reconciler と watcher の、仕事の繰り返し(`Loop` と `Step`) |
+| `shared/httpauth`、`shared/httpobserve`、`shared/health` | HTTP の鍵の確認、呼び出しの計測、ヘルスチェック |
 | `shared/telemetry` | トレース、メトリクス、ログの初期化 |
 
 ## これを直したいときはここ
@@ -95,6 +98,8 @@ runner/
 | Tenant の通信の制限 | `reconciler/src/cluster/tenant_manifest.go`、`reconciler/src/model/tenant.go` |
 | `running` や `degraded` の判断 | `watcher/src/model/judge.go` |
 | 失敗の理由 | `watcher/src/model/reasons.go`(判断)、`watcher/src/cluster/workload_pod.go`(Pod からの読み取り) |
+| ログの集め方 | `fluent-bit/fluent-bit.yaml` |
+| ログの受け取りと片付け | `logger/src/controller/ingest.go`、`logger/src/service/maintenance.go` |
 | テーブル | `migrate/migration/` に SQL を足す |
 | 環境変数 | 各サービスの `src/config/config.go` |
 | lint の規則 | `.golangci.yml`、`tools/checks/`(変える前に相談する) |
@@ -102,4 +107,4 @@ runner/
 
 ## 関数の一覧
 
-すべてのファイルの、すべての型と関数の説明が [コードの索引](code/README.md)にある: [migrate](code/migrate.md) / [runner](code/runner.md) / [reconciler](code/reconciler.md) / [watcher](code/watcher.md) / [shared](code/shared.md) / [tools](code/tools.md)
+すべてのファイルの、すべての型と関数の説明が [コードの索引](code/README.md)にある: [migrate](code/migrate.md) / [runner](code/runner.md) / [reconciler](code/reconciler.md) / [watcher](code/watcher.md) / [logger](code/logger.md) / [shared](code/shared.md) / [tools](code/tools.md)

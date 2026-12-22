@@ -1,4 +1,6 @@
-package controller
+// Package httpobserve は、HTTP の呼び出しの計測(区間、数、応答時間、エラーの数)を持つ。
+// runner と logger が同じ計測を使えるよう、shared に置く。
+package httpobserve
 
 import (
 	"context"
@@ -33,9 +35,9 @@ type Observer struct {
 	now      func() time.Time // 応答時間を測る時計(テストで決められるように外から渡す)
 }
 
-// NewObserver は Observer を作る。now は応答時間を測る時計。
-func NewObserver(tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, now func() time.Time) (*Observer, error) {
-	meter := meterProvider.Meter("launchs.runner.api")
+// NewObserver は Observer を作る。scope は計測の範囲の名前(サービスごと)、now は応答時間を測る時計。
+func NewObserver(scope string, tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, now func() time.Time) (*Observer, error) {
+	meter := meterProvider.Meter(scope)
 	requests, err := meter.Int64Counter("launchs.api.requests",
 		metric.WithDescription("API の呼び出しの数(パスのひな形と HTTP の番号ごと)"))
 	if err != nil {
@@ -52,7 +54,7 @@ func NewObserver(tracerProvider trace.TracerProvider, meterProvider metric.Meter
 		return nil, fmt.Errorf("応答時間のメトリクスの作成: %w", err)
 	}
 	return &Observer{
-		tracer:   tracerProvider.Tracer("launchs.runner.api"),
+		tracer:   tracerProvider.Tracer(scope),
 		requests: requests,
 		errors:   errorCount,
 		duration: duration,

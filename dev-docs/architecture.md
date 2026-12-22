@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 19:02 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -14,7 +14,7 @@
 | runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
 | reconciler | DB → Kubernetes(作る、変える、消す) | 段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
 | watcher | Kubernetes → DB(状態の書き戻し) | 段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
-| logger | ログを受け取って DB に書く | 段階 7 で作る |
+| logger | Fluent Bit からログを受け取って DB に書く(Kubernetes は使わない)。リーダーの1台が、パーティションの作成と古いログの片付けも行う | 段階 7a(受け取りと片付け。取得の API は 7b) |
 | backend | PaaS | 未着手 |
 
 ## ディレクトリ
@@ -28,7 +28,9 @@ shared/
   kube/               Kubernetes への接続
   secret/             秘密の値の型(値が出力に出ない)と、AES-GCM の暗号化(runner が暗号化、reconciler が復号)
   database/           PostgreSQL への接続、リーダーの選出、クラスタの確認(ClusterRepository)
-  service/            reconciler と watcher が共通で使う、リーダーの間の仕事の繰り返し(Loop)
+  service/            reconciler、watcher、logger が共通で使う、リーダーの間の仕事の繰り返し(Loop)
+  httpauth/           Authorization: Bearer の読み方(runner と logger)
+  health/             コンテナのヘルスチェックが自分の /healthz を呼ぶ処理(runner と logger)
   telemetry/          監視(OTel のトレース、メトリクス、ログ)の初期化。全サービスが使う
 migrate/
   Dockerfile / docs/
@@ -46,7 +48,11 @@ reconciler/
 watcher/
   Dockerfile / docs/
   src/                main.go / wire.go / healthcheck.go / config / model(Tenant と Workload の状態の判断) / service(Step) / repository(状態の書き込み) / cluster(読むだけ)
+logger/
+  Dockerfile / docs/
+  src/                main.go / wire.go / healthcheck.go / config / model(受け取った1件の検証、切り詰め、日ごとのパーティション) / controller(POST /ingest、/healthz) / service(書き込み、片付けの Step) / repository(まとめて挿入、パーティション、片付け)
 otel/collector.yaml    検証用の OTel Collector の設定(受け取ったものを標準出力に出す)
+fluent-bit/           各ノードでログを集める Fluent Bit の設定(fluent-bit.yaml)と、検証用の k3s に置く manifest。task k3s:up が置く
 e2e/                  E2E テスト(task e2e)
 tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)
 tools/service_new.py  task service:new の本体(新しいサービスの骨組みと登録)
@@ -86,15 +92,16 @@ dev-docs/             開発者向けドキュメント
 - reconciler と watcher は複数台で動かしてよい。`shared/database` の `Leader` が、PostgreSQL の `pg_try_advisory_lock` でリーダーを1台だけ選ぶ。
 - ロックは専用の接続に結び付けて持ち、5 秒ごとにその接続が生きているかを確かめる。切れていたら仕事を止め、もう一度リーダーになるのを試す。
 - 使い終わった接続はプールに戻さずに捨てる。ロックを持ったままの接続が使い回されないようにするため。
+- DB の接続の数には上限を付ける(`database.WithMaxOpenConns`。logger 12、runner 40、reconciler と watcher 10)。
 - DB の接続には、切断に早く気づくための設定(`idle_in_transaction_session_timeout`、TCP の keepalive)を付ける(`shared/database`)。
 
 ## 監視
 
-- migrate、runner、reconciler、watcher は、起動の最初に `shared/telemetry` の `Setup` で、トレース、メトリクス、ログの提供者を作る。止めるときに、溜まったものを送り切る(上限 5 秒)。
+- migrate、runner、reconciler、watcher、logger は、起動の最初に `shared/telemetry` の `Setup` で、トレース、メトリクス、ログの提供者を作る。止めるときに、溜まったものを送り切る(上限 5 秒)。
 - 送り先は OTel の標準の環境変数(`OTEL_EXPORTER_OTLP_ENDPOINT` など)。1つも無ければ OTLP では送らず、ログは標準出力の JSON だけ。送り先が落ちていても、サービスは起動できる。
 - ログは `log/slog`。標準出力の JSON に、区間の中なら `trace_id` と `span_id` が付く。
 - トレース: runner は API の呼び出し1回(`/healthz` を除く)、reconciler と watcher は仕事(Step)1回ごとに区間を作る。DB(GORM。SQL の値は属性に入れない)と Kubernetes(HTTP の呼び出し)は、その中の区間になる。
-- メトリクス: runner は API の呼び出しの数、応答時間、エラーの数(パスのひな形と HTTP の番号ごと。ID の入ったパスは入れない)。reconciler と watcher はリーダーかどうか(`launchs.leader.active`)。全サービスは DB の接続の数と待ちの回数と時間。
+- メトリクス: runner と logger は API の呼び出しの数、応答時間、エラーの数(パスのひな形と HTTP の番号ごと。ID の入ったパスは入れない)。reconciler と watcher はリーダーかどうか(`launchs.leader.active`)。全サービスは DB の接続の数と待ちの回数と時間。
 - 検証用の環境(`compose.k3s.yaml`)には OTel Collector を置き、受け取ったものを標準出力に出す。E2E はそのログを読んで確かめる。
 
 ## Workload の API(段階 2)
@@ -138,6 +145,16 @@ dev-docs/             開発者向けドキュメント
 - watcher の Step `workload` は Deployment と Pod だけを読む。`status`、`reasons`(空の配列)、`ready_count`、`observed_spec_version`、`observed_generation` を1回の更新で書き、`observed_generation` が新しい行は古い判断で上書きしない。`observed_generation` は、判断に使った行を読んだときの `generation`。`running` は、Deployment の世代、Pod のひな形の版、replicas、更新済みと使える数が、すべて今のものと count のとき。`stopped` は count が 0 で、動いている Instance(失敗と成功の Pod を除く。消えている途中は含む)が無く、Deployment があれば replicas も 0 で、controller が世代に追いついているとき。削除を受け付けた行は、Deployment も動いている Instance も無いことを確かめてから消す(読めなければ残す)。
 - reconciler は秘密の値を `SECRET_ENCRYPTION_KEY` で復号し、Secret を作るときだけ平文にする(`secret.Value` で包み、ログとエラーに出さない)。
 - `shared/kube` は、Kubernetes への呼び出しの QPS を 100、バーストを 200 にする(読み方を informer にするのは段階 9)。
+
+## ログの収集と保存(段階 7a)
+
+- 各ノードの Fluent Bit(`fluent-bit/`)が `/var/log/containers` を読み、Pod のラベルを付けて(組み込みのフィルタだけ。Lua は使わない)、logger の `POST /ingest` に JSON の配列で送る。読むのは Tenant の namespace(`*_t-*_*.log`)のファイルだけ。行は CRI の形(時刻、stream、P か F、本文)を1行ずつ読み、つなぎ直さない(つなぐと、改行なしで出し続けるコンテナ 1 つで Fluent Bit が落ちる)。続きがある行には `partial` の印を付けて保存し、つなぐのは使う側にする。ラベルを取れなかったものも Fluent Bit では捨てず、logger が実行基盤の印(`app.kubernetes.io/managed-by=runner`)とラベルを確かめて、捨てた数に入れる。
+- logger は全台で受け取る。鍵(`LOGGER_INGEST_KEY`、32 文字以上)を一定時間で比べ、1件ずつ検証して(ラベル、UUID、stream、時刻、行の長さ)、通ったものを、列ごとの配列を渡す1つの `INSERT ... SELECT ... FROM unnest(...)`(行の数で SQL の文が変わらない)でまとめて書いてから 200 を返す。1件の不正で、同じ本文の他の行は巻き込まない。鍵が違えば 401、JSON の書き方の誤りは 400、16MiB を超えたら 413。本文の受信が途中で切れた、時間切れ、DB に書けない、同時に処理する本文(8 つ)を超えたときは 503。配列は1件ずつ読む。断った 401、400、413、503 は、1 分に 1 回、その間の数をまとめた警告に出し、呼び出しの数と応答時間は `shared/httpobserve`(runner と共通)が記録する。Fluent Bit は 5xx と 408 と 429 を送り直し、それ以外の 4xx は送り直さずに捨てる。
+- 日ごと(UTC)のパーティション `logs_YYYYMMDD` は、logger が作る。名前と範囲は `model.Day` が日付から組み立て、外からの文字列は SQL に入れない。リーダーの logger が、起動時と 10 分ごとに、今日から 2 日先までを作る。受け取りで、行の日のパーティションが無ければ(保存期間の中の日だけ)その場で作る。同時に作っても、`pg_advisory_xact_lock` で順番にするので壊れない。
+- リーダーの logger は、保存期間(`LOG_RETENTION_DAYS`)を過ぎた日のパーティションを丸ごと捨てる(`lock_timeout` で、ロックを取れなければ次の回に回す。捨てる前に DB の時計と比べ、5 分より違えば捨てずに警告する)。`tenants` に無い Tenant のログは、索引の飛ばし読み(再帰 CTE)で Tenant の ID を集め、Tenant ごとに小さく分けて、消し終わるまで(1 回の仕事の時間の上限まで)続けて消す。リーダーの選出は reconciler、watcher と同じ(`shared/database` の `Leader`)。
+- 受け取った中身(利用者のログ)は、logger 自身のログ、エラー、トレースに出さない。
+- メトリクス: `launchs.logger.lines.received`、`.dropped`(理由ごと)、`.truncated`、`launchs.logger.write.failures`、`.write.duration`、`.write.lag`。
+- 検証用の環境では、logger は Docker のネットワークの固定のアドレス(スロット 0 は 172.28.0.50。`K3S_SLOT` で変わる)で、ホストの `127.0.0.1:18081`(スロット 1 は 18083)にも出す。Fluent Bit は `task k3s:up` が置く。
 
 ## API の認証
 

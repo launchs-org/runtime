@@ -1,6 +1,6 @@
 # 2. 環境を作る
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 18:48 JST
 
 [← 全体像](01-overview.md) | [目次](README.md) | [次: ファイルの場所 →](03-repository.md)
 
@@ -51,4 +51,4 @@ task k3s:down  # 片付け
 
 - 保存のときに gofmt と goimports を当てる。まとめて当てるなら `task fmt`。
 - DB を使うテストには `dbtest` の build タグが付いている。VS Code なら、`gopls` の `build.buildFlags` に `-tags=dbtest` を足すと、補完と定義への移動が効く。
-- Go のモジュールが 8 つに分かれている(`go.work` は無い)。リポジトリの根ではなく、各モジュールのディレクトリで `go test` を実行する。
+- Go のモジュールが 9 つに分かれている(`go.work` は無い)。リポジトリの根ではなく、各モジュールのディレクトリで `go test` を実行する。

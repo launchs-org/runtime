@@ -1,6 +1,6 @@
 # 1. 全体像
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 18:48 JST
 
 [← 目次](README.md) | [次: 環境を作る →](02-setup.md)
 
@@ -26,6 +26,9 @@ flowchart LR
     reconciler -->|作る、変える、消す| k8s[Kubernetes]
     k8s -->|読む| watcher
     watcher -->|実際の状態を書く| db
+    k8s -->|コンテナの出力| fluent[Fluent Bit]
+    fluent -->|送る| logger
+    logger -->|ログを書く| db
 ```
 
 大事な考え方は 3 つ。
@@ -42,8 +45,9 @@ flowchart LR
 | `runner` | API サーバー。入力を確かめて DB に書く | 動き続ける |
 | `reconciler` | DB → Kubernetes | 動き続ける。複数台でも働くのは 1 台(リーダー)だけ |
 | `watcher` | Kubernetes → DB | 同上 |
+| `logger` | Fluent Bit から届いたコンテナのログを DB に書く。古いログの片付けはリーダーの 1 台が行う | 動き続ける。Kubernetes には触らない |
 
-`logger`(ログの保存)と `backend`(PaaS)は、まだこのブランチには無い。
+`backend`(PaaS)はまだ無い。
 
 ## 覚えておく用語
 
@@ -66,6 +70,7 @@ Kubernetes の言葉は `cluster` パッケージの中だけで使う。全部�
 | 1 | Tenant | 済み |
 | 2 | Workload の作成、台数の変更、削除 | 済み |
 | 3 | デプロイ、巻き戻し、再起動、ヘルスチェック、失敗の判断 | 済み |
-| 4〜10 | job、Volume、Route、ログ、Workload の鍵、クラスタの中で動かす など | これから |
+| 7a | ログを集めて保存する | 済み(API で取るのは 7b) |
+| 4〜6、7b〜10 | job、Volume、Route、ログの取得、Workload の鍵、クラスタの中で動かす など | これから |
 
 [concepts.md](../concepts.md) は完成形を書いた文書なので、**まだ無い機能も載っている**。今のコードの形は [architecture.md](../architecture.md)、残りの順番は [plan.md](../plan.md) を見る。

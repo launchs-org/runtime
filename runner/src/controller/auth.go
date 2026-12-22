@@ -3,9 +3,9 @@ package controller
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/shared/httpauth"
 )
 
 // Authenticator は送られた鍵を確かめる(service.AuthService)。
@@ -22,7 +22,7 @@ type principalContextKey struct{}
 // 鍵が無いか正しくなければ 401 を返す。
 func requireAuth(authenticator Authenticator, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		token, found := bearerToken(request.Header.Get("Authorization"))
+		token, found := httpauth.BearerToken(request.Header.Get("Authorization"))
 		if !found {
 			unauthorized(writer)
 			return
@@ -35,17 +35,6 @@ func requireAuth(authenticator Authenticator, next http.Handler) http.Handler {
 		ctx := context.WithValue(request.Context(), principalContextKey{}, principal)
 		next.ServeHTTP(writer, request.WithContext(ctx))
 	})
-}
-
-// bearerToken は Authorization ヘッダーから鍵を取り出す。形が違えば found が false。
-func bearerToken(header string) (token string, found bool) {
-	scheme, value, ok := strings.Cut(header, " ")
-	// 方式の名前は大文字と小文字を区別しない(RFC 9110)
-	if !ok || !strings.EqualFold(scheme, "Bearer") {
-		return "", false
-	}
-	value = strings.TrimSpace(value)
-	return value, value != ""
 }
 
 // unauthorized は 401 を返す。鍵が無いのか違うのかは、手がかりを与えないよう区別しない。

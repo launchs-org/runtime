@@ -102,6 +102,6 @@ watcher を写した骨組みができ、`services.txt`、compose、Taskfile、`
 
 ## 依存や Go の版を上げる
 
-- 依存: 使っているモジュールのディレクトリで `go get` と `go mod tidy`。モジュールは 8 つあり、それぞれに `go.mod` がある。
-- Go: `go.mod`、`Taskfile.yml` の `GO_TOOLCHAIN`、4 つの `Dockerfile`(タグと digest の両方)、`.github/workflows/ci.yml` をそろえる。ずれは `tools/checks` が止める。
+- 依存: 使っているモジュールのディレクトリで `go get` と `go mod tidy`。モジュールは 9 つあり、それぞれに `go.mod` がある。
+- Go: `go.mod`、`Taskfile.yml` の `GO_TOOLCHAIN`、各サービスの `Dockerfile`(タグと digest の両方)、`.github/workflows/ci.yml` をそろえる。ずれは `tools/checks` が止める。
 - 上げたら `task vuln` で脆弱性を確かめる。

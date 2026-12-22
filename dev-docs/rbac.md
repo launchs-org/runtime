@@ -1,6 +1,6 @@
 # Kubernetes の権限(RBAC)
 
-最終更新: 2026-12-22 15:13 JST
+最終更新: 2026-12-22 18:48 JST
 
 実行基盤の各サービスに許す、Kubernetes の種類と操作。設計は `dev-docs/concepts.md` にある。2026-12-19 時点の設計で、クラスタ内で動かすための manifest はまだ無い。
 
@@ -75,14 +75,16 @@
 - 3 秒ごとに読み直す今の作りではなく、watch で変化を受け取る(Kubernetes の informer)。API サーバーへの負荷を減らすため。
 - ConfigMap、Secret、Service は読まない。消え終わったかは、持ち主の Deployment か Job で判断する。
 
-### Fluent Bit(読むだけ)
+### Fluent Bit(Kubernetes は読むだけ)
 
 | 種類 | API グループ | 操作 | 使うところ |
 |---|---|---|---|
 | pods | `""` | get, list, watch | ログに Pod のラベル(`launchs.org/tenant-id` など)を付ける |
 | namespaces | `""` | get, list, watch | 同上 |
 
-- 各ノードのログファイル(`/var/log/containers`)を読むため、ホストのディレクトリを読み取り専用でマウントする。`launchs-system` の中だけで動かし、Tenant の namespace には置かない。
+- 各ノードのログファイルを読むため、ホストのディレクトリ `/var/log/containers` と `/var/log/pods`(前者のファイルは後者へのシンボリックリンク)だけを、読み取り専用でマウントする。`/var/log` ごとは渡さない。
+- ホストへ書くのは、読んだ位置(`tail.db`)と、送れない間に溜めるファイルを置く `/var/lib/fluent-bit`(hostPath、書き込み)だけ。ここは Fluent Bit だけが使う。
+- root(`runAsUser: 0`)で動かすのは、ログのファイルを root が所有していて、ホストの `/var/lib/fluent-bit` に書くため。`allowPrivilegeEscalation: false`、`readOnlyRootFilesystem: true`、capabilities をすべて外すことで、他の権限は与えない。`launchs-system` の中だけで動かし、Tenant の namespace には置かない。
 
 ### logger(権限なし)
 

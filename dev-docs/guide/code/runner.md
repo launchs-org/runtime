@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 18:49 JST
 
 [← コードの索引](README.md)
 
@@ -96,7 +96,6 @@ HTTP の入出力を担当する
 | `Authenticator` | interface | 送られた鍵を確かめる(service.AuthService) |
 | `principalContextKey` | 構造体 | context に呼び出し元を入れるときの鍵 |
 | `requireAuth` | 関数 | Authorization: Bearer &lt;鍵&gt; を確かめ、通れば呼び出し元を context に入れて next を呼ぶ |
-| `bearerToken` | 関数 | Authorization ヘッダーから鍵を取り出す |
 | `unauthorized` | 関数 | 401 を返す |
 
 ### [deploy.go](../../../runner/src/controller/deploy.go)
@@ -135,21 +134,6 @@ HTTP の入出力を担当する
 | `InstanceController.list` | メソッド | GET /api/v1/workloads/{workload_id}/instances |
 | `instanceResponse` | 構造体 | Instance の応答(runner/docs/openapi.yaml の Instance) |
 | `newInstanceResponse` | 関数 | Instance を応答の形にする |
-
-### [observe.go](../../../runner/src/controller/observe.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `Observer` | 構造体 | API の呼び出しを計測する |
-| `NewObserver` | 関数 | Observer を作る |
-| `Observer.Wrap` | メソッド | next を計測つきの handler にして返す |
-| `apiCall` | 構造体 | 計測する1回の API の呼び出しの結果 |
-| `Observer.record` | メソッド | 1回の呼び出しの結果を、区間、メトリクス、ログに残す |
-| `normalizeMethod` | 関数 | HTTP のメソッドを、知っているものだけにそろえる |
-| `routeOf` | 関数 | 当たったパスのひな形を返す |
-| `statusRecorder` | 構造体 | 応答の HTTP の番号を覚えておく |
-| `statusRecorder.WriteHeader` | メソッド | 番号を覚えてから、元の ResponseWriter に渡す |
-| `statusRecorder.Unwrap` | メソッド | 元の ResponseWriter を返す(http.ResponseController が Flush などを使えるようにするため) |
 
 ### [request.go](../../../runner/src/controller/request.go)
 
@@ -652,14 +636,6 @@ runner だけが使うモデルを持つ
 ## runner/src/repository
 
 runner が使う DB の操作を持つ
-
-### [database.go](../../../runner/src/repository/database.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `DatabaseHealth` | 構造体 | DB に接続できるかを確かめる(GET /healthz) |
-| `NewDatabaseHealth` | 関数 | DatabaseHealth を作る |
-| `DatabaseHealth.Ping` | メソッド | DB に問い合わせて、応答があるかを確かめる |
 
 ### [spec.go](../../../runner/src/repository/spec.go)
 

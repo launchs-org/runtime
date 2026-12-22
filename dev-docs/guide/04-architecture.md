@@ -1,6 +1,6 @@
 # 4. アーキテクチャ
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 18:48 JST
 
 [← ファイルの場所](03-repository.md) | [目次](README.md) | [次: コーディング規約 →](05-coding.md)
 
@@ -8,6 +8,7 @@
 - [起動の順番](#起動の順番)
 - [デプロイが Kubernetes に届くまで](#デプロイが-kubernetes-に届くまで)
 - [状態が戻ってくるまで](#状態が戻ってくるまで)
+- [ログが保存されるまで](#ログが保存されるまで)
 - [状態の決まり方](#状態の決まり方)
 - [壊れないための工夫](#壊れないための工夫)
 - [もっと詳しく](#もっと詳しく)
@@ -42,7 +43,7 @@ flowchart TD
 
 1. PostgreSQL
 2. `migrate`: Kubernetes のバージョンが範囲内か → マイグレーション → クラスタの ID を DB に記録(記録があれば、同じかを確かめる)
-3. `runner`、`reconciler`、`watcher`: DB に記録したクラスタと、つないだ先が同じかを確かめてから働く。違えば止まる
+3. `logger` と、`runner`、`reconciler`、`watcher`。後の 3 つは、DB に記録したクラスタと、つないだ先が同じかを確かめてから働く。違えば止まる
 
 `migrate` が失敗すると、他は起動しない。
 
@@ -74,6 +75,15 @@ flowchart TD
 | 4 | `watcher/src/repository/workload.go` | 変わったときだけ、状態の列を書く |
 
 `reconciler` と `watcher` の繰り返しは `shared/service/loop.go` の `Loop` で、仕事は `Step` として足す。
+
+## ログが保存されるまで
+
+1. 各ノードの Fluent Bit が、コンテナの標準出力と標準エラーを読み、Tenant などのラベルを付けて logger に送る(`fluent-bit/fluent-bit.yaml`)
+2. `logger/src/controller/ingest.go` が鍵を確かめ、本文を読む。送り直せば直る失敗は 503、直らないものは 4xx を返す(Fluent Bit は 4xx を捨てる)
+3. `logger/src/service/ingest.go` と `logger/src/repository/log.go` が、日ごとのパーティションに書く
+4. リーダーの 1 台が、先の日の表を作り、古い日の表と、消した Tenant のログを消す(`logger/src/service/maintenance.go`)
+
+16KiB を超える行は、分かれたまま `partial` の印を付けて保存する。
 
 ## 状態の決まり方
 

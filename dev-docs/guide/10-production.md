@@ -1,6 +1,6 @@
 # 10. 本番に出す
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 18:48 JST
 
 [← 環境と設定](09-environments.md) | [目次](README.md) | [次: 困ったとき →](11-troubleshooting.md)
 
@@ -47,6 +47,7 @@
 | `SECRET_ENCRYPTION_KEY` | runner と reconciler で同じ値。**別の安全な場所にも控える** |
 | `DATABASE_URL` | `sslmode=disable` を使わない |
 | `EGRESS_BLOCKED_CIDRS` | そのクラスタの Pod、Service、ノードの範囲を全部入れる。抜けると、利用者のコンテナから内部に届く |
+| `LOGGER_INGEST_KEY` | logger と Fluent Bit で同じ値。違うと、**ログが捨てられ続ける**。入れ替えの順番は [operations.md](../operations.md) |
 | `RUNTIME_CLASS_NAME` | 必ず設定する。空だと警告だけで、隔離されずに動く |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 同じノードの Agent か `https://` |
 
@@ -56,17 +57,17 @@
 
 manifest ができた後も、この順番は変わらない。
 
-1. main の CI が通ったコミットから、4 つのイメージを作る。Dockerfile の中でもテストが動く
+1. main の CI が通ったコミットから、サービスごとのイメージを作る。Dockerfile の中でもテストが動く
 
    ```sh
    docker build -f runner/Dockerfile -t <レジストリ>/launchs-runner:<コミットの ID> .
    ```
 
-   ビルドの基準はリポジトリの根。`migrate`、`reconciler`、`watcher` も同じ。
+   ビルドの基準はリポジトリの根。ほかのサービスも同じ。
 2. イメージの脆弱性を確かめ(CI の `task image:scan` と同じ trivy)、レジストリに送る。使うときは digest で指定する
 3. PostgreSQL のバックアップを取る
 4. **`migrate` を 1 回動かし、成功を待つ。** 失敗したら、ここで止める
-5. `runner`、`reconciler`、`watcher` を出す。複数台でもよい
+5. `logger`、`runner`、`reconciler`、`watcher` を出す。複数台でもよい。その後で Fluent Bit を各ノードに置く
 6. [出した後に見るもの](#出した後に見るもの)を確かめる
 
 ## 新しい版に上げる

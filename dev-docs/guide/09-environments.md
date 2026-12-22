@@ -18,6 +18,7 @@
 | つながるクラスタ | 使い捨ての k3s | **手元の kubeconfig の current-context** | 使い捨ての k3s |
 | 設定 | `compose.yaml` + `compose.k3s.yaml` | `compose.yaml` + `.env` | 検証環境と同じ |
 | API | `127.0.0.1:18080` | `127.0.0.1:8080` | - |
+| logger | `127.0.0.1:18081` | `127.0.0.1:8081` | - |
 | PostgreSQL | `127.0.0.1:15433` | `127.0.0.1:5433` | - |
 | 止める | `task k3s:down`(データも消える) | `task down`(データは残る) | - |
 
@@ -33,13 +34,15 @@ kubectl --kubeconfig "${KUBECONFIG_PATH:-$HOME/.kube/config}" config current-con
 
 `task up` が使うのは `KUBECONFIG_PATH`(無ければ `~/.kube/config`)で、シェルの `KUBECONFIG` は見ない。`.env` に `KUBECONFIG_PATH` や `KUBE_CONTEXT` を書いたときは、そちらが優先されるので、その値も確かめる。
 
-リポジトリの根に `.env` を作る(Git には入らない)。次の 3 つは既定値が無く、書かないと runner か reconciler が起動しない。
+リポジトリの根に `.env` を作る(Git には入らない)。次の 4 つは既定値が無く、書かないと、使うサービスが起動しない。
 
 ```sh
 # openssl rand -base64 32 の結果
 SECRET_ENCRYPTION_KEY=
 # Pod、Service、ノードの範囲。例: 10.42.0.0/16,10.43.0.0/16
 EGRESS_BLOCKED_CIDRS=
+# openssl rand -hex 32 の結果
+LOGGER_INGEST_KEY=
 # Ingress コントローラーの namespace
 INGRESS_NAMESPACE=
 # 任意。使うコンテキストを固定するときだけ、行頭の # を外す
@@ -108,6 +111,16 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 |---|---|---|
 | `WATCH_INTERVAL` | `3s` | 繰り返しの間隔 |
 
+### logger
+
+| 名前 | 既定 | 内容 |
+|---|---|---|
+| `ADDR` | `127.0.0.1:8081` | 待ち受ける場所 |
+| `LOGGER_INGEST_KEY` | 必須 | 受け取りの鍵(32 文字以上)。Fluent Bit と同じ値 |
+| `LOG_MAX_LINE_BYTES` | 65536 | 1 行の長さの上限。超えたら切って印を付ける |
+| `LOG_RETENTION_DAYS` | 7 | ログの保存期間(日) |
+| `LOGGER_MAINTENANCE_INTERVAL` | `10m` | 片付けの間隔 |
+
 ### 手元の compose だけ
 
 | 名前 | 既定 | 内容 |
@@ -115,6 +128,7 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | `KUBECONFIG_PATH` | `~/.kube/config` | コンテナに渡す kubeconfig |
 | `POSTGRES_PORT` | 5433 | PostgreSQL を公開するポート |
 | `RUNNER_PORT` | 8080 | runner を公開するポート |
+| `LOGGER_PORT` | 8081 | logger を公開するポート |
 
 ## 監視のデータを見る
 

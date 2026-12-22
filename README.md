@@ -1,10 +1,10 @@
 # launchs
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 18:48 JST
 
 Kubernetes を隠して、コンテナを簡単に動かすための実行基盤です。Tenant の中に Workload、Volume、Route を宣言すると、実行基盤がそのとおりに動かし続けます。将来は、この上に PaaS(backend)を作ります。
 
-今は、Tenant と Workload(作成、台数の変更、デプロイ、巻き戻し、再起動、状態の判断)まで動きます。job、Volume、Route、ログはこれからです([実装の順番](dev-docs/plan.md))。
+今は、Tenant と Workload(作成、台数の変更、デプロイ、巻き戻し、再起動、状態の判断)まで動きます。job、Volume、Route、ログの取得の API はこれからです([実装の順番](dev-docs/plan.md))。
 
 - [開発に加わる人へ](#開発に加わる人へ)
 - [必要なもの](#必要なもの)
@@ -43,6 +43,7 @@ Kubernetes を隠して、コンテナを簡単に動かすための実行基盤
 | runner | 実行基盤の API |
 | reconciler | DB の内容を Kubernetes に反映する |
 | watcher | Kubernetes の状態を DB に書き戻す |
+| logger | Fluent Bit から届いたコンテナのログを DB に書く(Kubernetes は使わない) |
 
 ## 必要なもの
 
@@ -80,7 +81,7 @@ task up            # PostgreSQL と実行基盤を Docker で起動
 task down          # 停止
 ```
 
-**kubeconfig の current-context のクラスタにつながります。** 起動ログの「Kubernetes 接続先」を確認してください。切り替える場合は `.env` に書きます。`SECRET_ENCRYPTION_KEY`、`EGRESS_BLOCKED_CIDRS`、`INGRESS_NAMESPACE` は必須です([書き方](dev-docs/guide/09-environments.md#普段の環境を使う))。
+**kubeconfig の current-context のクラスタにつながります。** 起動ログの「Kubernetes 接続先」を確認してください。切り替える場合は `.env` に書きます。`SECRET_ENCRYPTION_KEY`、`EGRESS_BLOCKED_CIDRS`、`INGRESS_NAMESPACE`、`LOGGER_INGEST_KEY` は必須です([書き方](dev-docs/guide/09-environments.md#普段の環境を使う))。
 
 ## 認証
 
@@ -106,5 +107,9 @@ task down          # 停止
 | `KUBE_CONTEXT` | current-context | 使用するコンテキスト(全サービスで同じにする) |
 | `RECONCILE_INTERVAL` | `3s` | reconciler の間隔 |
 | `WATCH_INTERVAL` | `3s` | watcher の間隔 |
+| `LOGGER_INGEST_KEY` | なし(必須) | logger がログを受け取るときの鍵(32 文字以上)。Fluent Bit が `Authorization: Bearer` で送る。`.env` に書く(検証用の環境は `task k3s:up` が作る) |
+| `LOG_MAX_LINE_BYTES` | `65536` | ログの1行の長さの上限(logger)。超えたら切って印を付ける |
+| `LOG_RETENTION_DAYS` | `7` | ログの保存期間(logger) |
+| `LOGGER_PORT` | `8081` | ホストの `127.0.0.1` に出す logger のポート |
 
 API の仕様(新しい設計の全体)は [openapi.yaml](runner/docs/openapi.yaml) にあります。

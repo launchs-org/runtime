@@ -2,12 +2,15 @@
 
 # shared のコード
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 18:49 JST
 
 [← コードの索引](README.md)
 
 - [shared](#shared)
 - [shared/database](#shareddatabase)
+- [shared/health](#sharedhealth)
+- [shared/httpauth](#sharedhttpauth)
+- [shared/httpobserve](#sharedhttpobserve)
 - [shared/kube](#sharedkube)
 - [shared/model](#sharedmodel)
 - [shared/secret](#sharedsecret)
@@ -46,8 +49,18 @@ PostgreSQL への接続と、サービスで共通の DB の処理(リーダー�
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `sessionParameters` | 関数 | 接続ごとに PostgreSQL に設定する値 |
+| `Option` | 型 | Open の追加の設定 |
+| `WithMaxOpenConns` | 関数 | 同時につなぐ接続の数の上限を決める |
 | `Open` | 関数 | GORM で PostgreSQL に接続する |
 | `addSessionParameters` | 関数 | 接続文字列(URL の形)に、接続ごとの設定を足す |
+
+### [health.go](../../../shared/database/health.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Health` | 構造体 | DB に接続できるかを確かめる(GET /healthz) |
+| `NewHealth` | 関数 | Health を作る |
+| `Health.Ping` | メソッド | DB に問い合わせて、応答があるかを確かめる |
 
 ### [instrument.go](../../../shared/database/instrument.go)
 
@@ -69,6 +82,45 @@ PostgreSQL への接続と、サービスで共通の DB の処理(リーダー�
 | `Leader.runOnce` | メソッド | リーダーになるのを1回試し、なれたら、リーダーでなくなるまで work を動かす |
 | `Leader.monitor` | メソッド | ロックを持つ接続に、間隔を空けて問い合わせる |
 | `discardConn` | 関数 | 接続をプールに戻さずに閉じる |
+
+## shared/health
+
+コンテナのヘルスチェックの、サービスで共通の部品を持つ
+
+### [http.go](../../../shared/health/http.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `CheckHTTP` | 関数 | 動いている自分自身(待ち受けアドレス addr)の GET /healthz を呼び、200 が返るかを確かめる |
+
+## shared/httpauth
+
+HTTP の認証の、サービスで共通の部品を持つ
+
+### [bearer.go](../../../shared/httpauth/bearer.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `BearerToken` | 関数 | Authorization ヘッダーから鍵を取り出す |
+
+## shared/httpobserve
+
+HTTP の呼び出しの計測(区間、数、応答時間、エラーの数)を持つ
+
+### [observer.go](../../../shared/httpobserve/observer.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Observer` | 構造体 | API の呼び出しを計測する |
+| `NewObserver` | 関数 | Observer を作る |
+| `Observer.Wrap` | メソッド | next を計測つきの handler にして返す |
+| `apiCall` | 構造体 | 計測する1回の API の呼び出しの結果 |
+| `Observer.record` | メソッド | 1回の呼び出しの結果を、区間、メトリクス、ログに残す |
+| `normalizeMethod` | 関数 | HTTP のメソッドを、知っているものだけにそろえる |
+| `routeOf` | 関数 | 当たったパスのひな形を返す |
+| `statusRecorder` | 構造体 | 応答の HTTP の番号を覚えておく |
+| `statusRecorder.WriteHeader` | メソッド | 番号を覚えてから、元の ResponseWriter に渡す |
+| `statusRecorder.Unwrap` | メソッド | 元の ResponseWriter を返す(http.ResponseController が Flush などを使えるようにするため) |
 
 ## shared/kube
 
@@ -110,6 +162,14 @@ Kubernetes への接続を担当する
 ### [labels.go](../../../shared/model/labels.go)
 
 型と関数は無い(定数、変数、パッケージの説明だけ)。
+
+### [shared_key.go](../../../shared/model/shared_key.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `SharedKey` | 構造体 | 機械どうしの認証に使う、環境変数で1つ渡される鍵(PaaS の鍵、logger の受け取りの鍵) |
+| `NewSharedKey` | 関数 | 共有の鍵を作る |
+| `SharedKey.Matches` | メソッド | 送られた鍵が同じかを返す |
 
 ### [spec_record.go](../../../shared/model/spec_record.go)
 

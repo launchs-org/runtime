@@ -74,9 +74,9 @@ def register(root, name):
 
     path = os.path.join(root, "Taskfile.yml")
     text = read(path)
-    text = text.replace("reconciler/src watcher/src tools/checks", f"reconciler/src watcher/src {name}/src tools/checks", 1)
-    text = text.replace("[migrate, runner, reconciler, watcher]", f"[migrate, runner, reconciler, watcher, {name}]")
-    text = text.replace("reconciler watcher\"", f"reconciler watcher {name}\"")
+    text = text.replace("watcher/src logger/src tools/checks", f"watcher/src logger/src {name}/src tools/checks", 1)
+    text = text.replace("[migrate, runner, reconciler, watcher, logger]", f"[migrate, runner, reconciler, watcher, logger, {name}]")
+    text = text.replace("reconciler watcher logger\"", f"reconciler watcher logger {name}\"")
     run_task = (
         f"\n  {name}:run:\n    desc: {name} をホスト上で直接実行(開発用)\n    deps: [migrate:run]\n    dir: {name}/src\n"
         '    env:\n      DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"\n    cmds:\n      - go run .\n'
