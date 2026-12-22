@@ -23,11 +23,12 @@ type APIKeyStore interface {
 type AuthService struct {
 	paasKey model.PaaSKey
 	keys    APIKeyStore
+	token   func(id string) secret.Value // 鍵の ID から、正しい鍵を作る(shared/secret の Cipher.APIToken)
 }
 
 // NewAuthService は AuthService を作る。
-func NewAuthService(paasKey model.PaaSKey, keys APIKeyStore) *AuthService {
-	return &AuthService{paasKey: paasKey, keys: keys}
+func NewAuthService(paasKey model.PaaSKey, keys APIKeyStore, token func(id string) secret.Value) *AuthService {
+	return &AuthService{paasKey: paasKey, keys: keys, token: token}
 }
 
 // Authenticate は鍵を確かめる。正しくなければ model.ErrUnauthorized を返す(DB を読めなければ、その失敗を返す)。
@@ -36,7 +37,9 @@ func (svc *AuthService) Authenticate(ctx context.Context, token string) (model.P
 		return model.NewPaaSPrincipal(), nil
 	}
 	id, ok := secret.ParseAPIToken(token)
-	if !ok {
+	// 形だけ正しい偽の鍵で、呼び出しのたびに DB へ問い合わせさせられないよう、先に鍵の値を確かめる
+	// (回数の制限は、認証を通った後にしか数えないため)
+	if !ok || !secret.MatchesAPIToken(token, secret.HashAPIToken(svc.token(id).Reveal())) {
 		return model.Principal{}, model.ErrUnauthorized
 	}
 	record, err := svc.keys.Find(ctx, id)

@@ -37,6 +37,10 @@ func TestCipher_APIToken(test *testing.T) {
 	if printed := fmt.Sprintf("%v %+v", value, value); strings.Contains(printed, token) {
 		test.Error("出力に鍵が出ています")
 	}
+	if printed := fmt.Sprintf("%v %+v", cipher, *cipher); strings.Contains(printed, cipher.tokenKey.Reveal()) ||
+		strings.Contains(printed, fmt.Sprintf("%d", []byte(cipher.tokenKey.Reveal()))) {
+		test.Error("Cipher の出力に、鍵を作るための鍵が出ています")
+	}
 	if id, ok := ParseAPIToken(token); !ok || id != testKeyID {
 		test.Errorf("鍵の ID を取り出せるはずが %q、%v でした", id, ok)
 	}

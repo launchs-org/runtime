@@ -37,7 +37,7 @@ type Sealed struct {
 type Cipher struct {
 	aead     stdcipher.AEAD
 	keyID    string
-	tokenKey []byte    // Workload の鍵(APIToken)を作るための鍵
+	tokenKey Value     // Workload の鍵(APIToken)を作るための鍵。Cipher を出力しても見えないよう、秘密の値の型で持つ
 	random   io.Reader // nonce の元になる乱数。本番は crypto/rand
 }
 

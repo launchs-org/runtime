@@ -35,7 +35,10 @@
 
 ## レビューの指摘と対応
 
-(PR のレビューの後に書く)
+8a の `/code-review`(medium)は 2 件。どちらも軽いもので、直した。
+
+- 形だけ正しい偽の鍵でも、呼び出しのたびに DB へ問い合わせていた(回数の制限は認証の後)。鍵の値を先に確かめるようにした(`TestAuthService_AuthenticateWorkloadKey`)。
+- `Cipher` を出力すると、Workload の鍵を作るための鍵が見える形だった(出力している所は無い)。秘密の値の型で持つようにした(`TestCipher_APIToken`)。
 
 ## 確かめていないこと
 

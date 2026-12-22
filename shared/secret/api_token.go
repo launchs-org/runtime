@@ -23,16 +23,16 @@ const (
 // 同じ ID なら、いつも同じ鍵になる。reconciler は Kubernetes の Secret を読めないので、乱数にすると、Secret を作れなかったときや
 // 消されたときに、同じ鍵を渡し直せないため。暗号化の鍵を知らなければ、鍵の ID が分かっても作れない。
 func (cipher *Cipher) APIToken(id string) Value {
-	mac := hmac.New(sha256.New, cipher.tokenKey)
+	mac := hmac.New(sha256.New, []byte(cipher.tokenKey.Reveal()))
 	mac.Write([]byte(id)) // hash への書き込みは失敗しない
 	return NewValue(strings.Join([]string{apiTokenPrefix, id, base64.RawURLEncoding.EncodeToString(mac.Sum(nil))}, "_"))
 }
 
 // deriveTokenKey は、暗号化の鍵から、Workload の鍵を作るための鍵を導く。
-func deriveTokenKey(key []byte) []byte {
+func deriveTokenKey(key []byte) Value {
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(derivationPurpose)) // hash への書き込みは失敗しない
-	return mac.Sum(nil)
+	return NewValue(string(mac.Sum(nil)))
 }
 
 // ParseAPIToken は、送られた文字列から鍵の ID を取り出す。Workload の鍵の形でなければ false。
