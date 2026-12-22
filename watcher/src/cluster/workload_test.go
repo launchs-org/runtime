@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -64,12 +65,12 @@ func TestClient_ObserveWorkload(test *testing.T) {
 		{"Deployment の数と、版を読む。Pod は準備できたものと、消えている途中のものを分ける",
 			[]runtime.Object{deployment("w-1", 2, "1"), pod("a", "w-1", true, false), pod("b", "w-1", false, false), pod("c", "w-1", true, true)},
 			model.WorkloadObservation{
-				DeploymentFound: true, Generation: 4, ObservedGeneration: 3, SpecReplicas: 2, TemplateSpecVersion: 1,
+				DeploymentFound: true, Generation: 4, ObservedGeneration: 3, SpecReplicas: 2, TemplateSpecVersion: 1, TemplateRestartGeneration: -1,
 				Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 1, InstanceCount: 3, ReadyInstanceCount: 1,
 			}},
 		{"別の Workload の Pod は数えない", []runtime.Object{pod("a", "other", true, false)}, model.WorkloadObservation{}},
 		{"版のラベルが読めなければ 0", []runtime.Object{deployment("w-1", 0, "x")},
-			model.WorkloadObservation{DeploymentFound: true, Generation: 4, ObservedGeneration: 3, Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 1}},
+			model.WorkloadObservation{DeploymentFound: true, Generation: 4, ObservedGeneration: 3, TemplateRestartGeneration: -1, Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 1}},
 		{"終わった Pod(失敗、成功)は数えない", []runtime.Object{finished("a", corev1.PodFailed), finished("b", corev1.PodSucceeded), pod("c", "w-1", true, false)},
 			model.WorkloadObservation{InstanceCount: 1, ReadyInstanceCount: 1}},
 		{"managed-by の無い Pod は数えない", []runtime.Object{unmarked("a")}, model.WorkloadObservation{}},
@@ -81,7 +82,8 @@ func TestClient_ObserveWorkload(test *testing.T) {
 			if err != nil {
 				test.Fatal(err)
 			}
-			if got != testCase.want {
+			got.Pods = nil // Pod の中身は、別のテストで確かめる
+			if !reflect.DeepEqual(got, testCase.want) {
 				test.Errorf("%+v のはずが %+v でした", testCase.want, got)
 			}
 			for _, action := range clientset.Actions() {

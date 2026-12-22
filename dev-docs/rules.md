@@ -1,5 +1,7 @@
 # 決まり事
 
+最終更新: 2026-12-22 19:30 JST
+
 ## コード
 
 - 1文字の変数名は禁止。レシーバー、ハンドラーの引数、テストの引数も同じ。
@@ -27,14 +29,14 @@
 ## Git
 
 - ブランチ名は `サービス名/機能名` にする(例: `runner/run-container`)。サービス全体ではなく、機能の単位で切る。サービスに属さない開発の仕組みは `dev/機能名` にする。
-- main には直接コミット、マージ、push しない。ブランチを push して PR を作り、CI が通ったら利用者がマージする(Claude はマージしない)。
+- main には直接コミット、マージ、push しない。ブランチを push して PR を作る。レビューと CI が通った PR は、Claude がマージしてよい(`dev-docs/review.md` の「レビューの通し方」)。
 - 確認(git の hooks、CI)を飛ばさない(`--no-verify` を使わない)。流れとチェック項目は `dev-docs/review.md` にある。
 
 ## 品質
 
 - 段階を作る前に、仕様書(`dev-docs/specs/`)を書いて利用者の承認を受ける。
 - コードは実装規約(`dev-docs/conventions.md`)に従う。機械で確かめられるものは lint と hooks が止める。
-- コミットの前に `task check:commit`(git の pre-commit)、PR の前に `task check` と `task e2e` と段階の終わりのレビューを通す。
+- コミットの前に `task check:commit`(git の pre-commit)、PR の前に `task check` と `task e2e` を通し、コードの PR はレビュー(`dev-docs/review.md`)を通す。
 
 ## 起動
 

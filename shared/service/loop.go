@@ -43,6 +43,7 @@ type Loop struct {
 }
 
 // NewLoop は Loop を作る。name はログに出すサービスの名前、interval は仕事を繰り返す間隔。
+// identifier と verifier が nil なら、クラスタの確認をしない(logger のように、Kubernetes を使わないサービスのため)。
 func NewLoop(name string, identifier ClusterIdentifier, verifier ClusterVerifier, steps []Step, interval time.Duration) *Loop {
 	return &Loop{
 		name: name, identifier: identifier, verifier: verifier, steps: steps, interval: interval,
@@ -81,6 +82,9 @@ func (loop *Loop) Run(leaderCtx context.Context) error {
 
 // verifyCluster は DB とクラスタの組み合わせを確かめる。
 func (loop *Loop) verifyCluster(ctx context.Context) error {
+	if loop.identifier == nil || loop.verifier == nil {
+		return nil
+	}
 	clusterUID, err := loop.identifier.ClusterUID(ctx)
 	if err != nil {
 		return fmt.Errorf("クラスタの ID の取得: %w", err)

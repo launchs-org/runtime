@@ -21,6 +21,7 @@ type workloadView struct {
 	Name              string     `gorm:"column:name"`
 	Count             *int       `gorm:"column:count"`
 	SpecVersion       int        `gorm:"column:spec_version"`
+	RestartGeneration *int       `gorm:"column:restart_generation"`
 	Generation        int64      `gorm:"column:generation"`
 	DeleteRequestedAt *time.Time `gorm:"column:delete_requested_at"`
 	TenantStatus      *string    `gorm:"column:tenant_status"`
@@ -32,6 +33,7 @@ type workloadView struct {
 	Env                  []byte     `gorm:"column:env"`
 	Files                []byte     `gorm:"column:files"`
 	Ports                []byte     `gorm:"column:ports"`
+	HealthCheck          []byte     `gorm:"column:health_check"`
 	CPUMillis            *int       `gorm:"column:cpu_millis"`
 	MemoryMiB            *int       `gorm:"column:memory_mib"`
 	EphemeralStorageMiB  *int       `gorm:"column:ephemeral_storage_mib"`
@@ -41,8 +43,8 @@ type workloadView struct {
 }
 
 // workloadColumns は、workloadView に読む列。
-const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.generation, w.delete_requested_at, t.status AS tenant_status, " +
-	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, s.image_digest, s.command, s.args, s.env, s.files, s.ports, " +
+const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.restart_generation, w.generation, w.delete_requested_at, t.status AS tenant_status, " +
+	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, s.image_digest, s.command, s.args, s.env, s.files, s.ports, s.health_check, " +
 	"s.cpu_millis, s.memory_mib, s.ephemeral_storage_mib, s.stop_grace_seconds, s.deploy_timeout_seconds, s.created_at AS spec_created_at"
 
 // WorkloadRepository は、反映するべき Workload を DB から読む。reconciler は workloads の列を書かない。
@@ -99,6 +101,9 @@ func (view workloadView) record() model.WorkloadRecord {
 	if view.Count != nil {
 		record.Count = *view.Count
 	}
+	if view.RestartGeneration != nil {
+		record.RestartGen = *view.RestartGeneration
+	}
 	if view.ImageDigest == nil || view.CPUMillis == nil || view.MemoryMiB == nil || view.EphemeralStorageMiB == nil ||
 		view.StopGraceSeconds == nil || view.DeployTimeoutSeconds == nil || view.SpecCreatedAt == nil {
 		return record
@@ -115,6 +120,7 @@ func (view workloadView) record() model.WorkloadRecord {
 	}{
 		{"command", view.Command, &spec.Command}, {"args", view.Args, &spec.Args},
 		{"env", view.Env, &spec.Env}, {"files", view.Files, &spec.Files}, {"ports", view.Ports, &spec.Ports},
+		{"health_check", view.HealthCheck, &spec.HealthCheck},
 	}
 	for _, item := range targets {
 		if len(item.raw) == 0 {

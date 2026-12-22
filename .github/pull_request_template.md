@@ -16,7 +16,7 @@
 - [ ] `task check` が通る(lint、テストとカバレッジ、脆弱性、秘密の値)
 - [ ] `task e2e` が通る
 - [ ] コミットの前のチェック項目を確かめた
-- [ ] 段階の終わりのレビュー(review-conventions、review-design、review-security、review-tests、/code-review)を通した
+- [ ] レビュー(`/code-review`。危ない所は敵対的レビューも)を通した。文書だけの PR は不要
 - [ ] 行ったテストとレビューを、報告書(`dev-docs/reports/`)に書いた
 - [ ] ドキュメントを直した(openapi.yaml、api.http、architecture.md、memory.md など、必要なもの)
 

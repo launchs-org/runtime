@@ -206,7 +206,7 @@ func assertNetworkPolicy(test *testing.T, id string) {
 			}
 		}
 	}
-	for _, want := range []string{"10.42.0.0/16", "10.43.0.0/16", "172.28.0.0/16", "169.254.169.254/32"} {
+	for _, want := range []string{"10.42.0.0/16", "10.43.0.0/16", env.dockerCIDR, "169.254.169.254/32"} {
 		if !excepted[want] {
 			test.Errorf("NetworkPolicy が %s を塞ぐはずが %v でした", want, excepted)
 		}

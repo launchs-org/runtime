@@ -1,4 +1,4 @@
-package controller
+package httpobserve
 
 import (
 	"bytes"
@@ -36,7 +36,7 @@ func newObservedRouter(test *testing.T, next http.Handler) *observedRouter {
 		current = current.Add(25 * time.Millisecond)
 		return current
 	}
-	observer, err := NewObserver(tracerProvider, meterProvider, clock)
+	observer, err := NewObserver("launchs.test.api", tracerProvider, meterProvider, clock)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -311,4 +311,23 @@ func TestObserver_Log(test *testing.T) {
 	if strings.Contains(output.String(), testToken) || strings.Contains(output.String(), "123e4567") {
 		test.Errorf("鍵と実際のパスがログに入りました: %s", output.String())
 	}
+}
+
+// testToken は、テスト用の router が通す鍵。
+const testToken = "test-token-0000000000000000000000"
+
+// newTestRouter は、認証つきの API(/api/ の下)と、認証なしの /healthz を持つ、テスト用の router を返す。
+// 鍵が無ければ 401、あれば 404 を返す。引数は、計測の対象を差し替えるためのもの(使わない)。
+func newTestRouter(_, _ any) http.Handler {
+	root := http.NewServeMux()
+	root.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) })
+	root.HandleFunc("/api/", func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "Bearer "+testToken {
+			writer.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		writer.WriteHeader(http.StatusNotFound)
+	})
+	root.HandleFunc("/", func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNotFound) })
+	return root
 }

@@ -3,6 +3,7 @@
 package database
 
 import (
+	"database/sql"
 	"fmt"
 	"net/url"
 
@@ -28,19 +29,41 @@ func sessionParameters() map[string]string {
 	}
 }
 
+// Option は、Open の追加の設定。
+type Option func(*sql.DB)
+
+// WithMaxOpenConns は、同時につなぐ接続の数の上限を決める。
+// 上限が無いと、サービスを何台も動かしたときや、止まった後の一斉の送り直しで、共用の PostgreSQL の接続(max_connections)を使い切るため。
+func WithMaxOpenConns(limit int) Option {
+	return func(pool *sql.DB) { pool.SetMaxOpenConns(limit) }
+}
+
 // Open は GORM で PostgreSQL に接続する。
 // テーブルの作成はここでは行わない(migrate が番号付きの SQL で行う)。
-func Open(databaseURL string) (*gorm.DB, error) {
+func Open(databaseURL string, options ...Option) (*gorm.DB, error) {
 	withParameters, err := addSessionParameters(databaseURL)
 	if err != nil {
 		return nil, err
 	}
-	return gorm.Open(postgres.Open(withParameters), &gorm.Config{
+	db, err := gorm.Open(postgres.Open(withParameters), &gorm.Config{
 		// 一意制約違反などを gorm.ErrDuplicatedKey のような共通のエラーに変換する
 		TranslateError: true,
 		// エラーは呼び出し元でログに出すので、GORM 自体のログは止める
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
+	if err != nil {
+		return nil, err
+	}
+	if len(options) > 0 {
+		pool, err := db.DB()
+		if err != nil {
+			return nil, fmt.Errorf("コネクションプールの取得: %w", err)
+		}
+		for _, option := range options {
+			option(pool)
+		}
+	}
+	return db, nil
 }
 
 // addSessionParameters は接続文字列(URL の形)に、接続ごとの設定を足す。

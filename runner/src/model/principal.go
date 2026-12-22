@@ -2,15 +2,10 @@
 package model
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
 	"errors"
-	"fmt"
-)
 
-// minPaaSKeyLength は PaaS の鍵の最小の長さ。
-// 推測や総当たりで当てられないよう、ランダムな 32 文字以上を求める。
-const minPaaSKeyLength = 32
+	"github.com/launchs-org/shared/model"
+)
 
 // ErrUnauthorized は、鍵が無いか正しくないことを表す(API では 401)。
 var ErrUnauthorized = errors.New("鍵が無いか、正しくありません")
@@ -41,27 +36,21 @@ func (principal Principal) IsPaaS() bool {
 }
 
 // PaaSKey は PaaS の鍵。環境変数で1つ設定する。
-// 比べるときに時間の差から中身を推測されないよう、値はハッシュにして持ち、一定時間で比べる。
+// 鍵の決まり(長さ、ハッシュ、一定時間の比較)は logger の鍵と同じなので、shared/model の SharedKey に任せる。
 type PaaSKey struct {
-	digest [sha256.Size]byte
+	key model.SharedKey
 }
 
 // NewPaaSKey は PaaS の鍵を作る。短すぎる鍵は、当てられやすいので断る。
 func NewPaaSKey(value string) (PaaSKey, error) {
-	if len(value) < minPaaSKeyLength {
-		// 鍵そのものはエラーに入れない(ログに出さないため)
-		return PaaSKey{}, fmt.Errorf("PAAS_API_KEY は %d 文字以上にしてください(今は %d 文字)", minPaaSKeyLength, len(value))
+	key, err := model.NewSharedKey("PAAS_API_KEY", value)
+	if err != nil {
+		return PaaSKey{}, err
 	}
-	return PaaSKey{digest: sha256.Sum256([]byte(value))}, nil
+	return PaaSKey{key: key}, nil
 }
 
-// Matches は送られた鍵が PaaS の鍵と同じかを返す。
-// 長さが違っても比べる時間が変わらないよう、ハッシュどうしを一定時間で比べる。
-// 空の鍵は、鍵が送られていないということなので、常に一致しない。
+// Matches は送られた鍵が PaaS の鍵と同じかを返す。空の鍵は常に一致しない。
 func (key PaaSKey) Matches(token string) bool {
-	if token == "" {
-		return false
-	}
-	tokenDigest := sha256.Sum256([]byte(token))
-	return subtle.ConstantTimeCompare(key.digest[:], tokenDigest[:]) == 1
+	return key.key.Matches(token)
 }

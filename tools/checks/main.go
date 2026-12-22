@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 )
 
 // isSkippedDir は、Go のコードを探さないディレクトリかを返す。
@@ -37,10 +38,10 @@ type finding struct {
 	message  string // 何が決まりに合わないか
 }
 
-// main は、引数のコマンド(rules か coverage)を動かし、指摘があれば場所と理由を出して 1 で終わる。
+// main は、引数のコマンド(rules、coverage、codeindex)を動かし、指摘があれば場所と理由を出して 1 で終わる。
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "使い方: checks rules <リポジトリの根> | checks coverage")
+		fmt.Fprintln(os.Stderr, "使い方: checks rules <リポジトリの根> | checks coverage | checks codeindex <リポジトリの根>")
 		os.Exit(2)
 	}
 	var findings []finding
@@ -52,6 +53,15 @@ func main() {
 			root = os.Args[2]
 		}
 		findings, err = run(root)
+	case "codeindex":
+		root := "."
+		if len(os.Args) > 2 {
+			root = os.Args[2]
+		}
+		var services []string
+		if services, err = readServices(root); err == nil {
+			err = writeCodeIndex(root, services, time.Now())
+		}
 	case "coverage":
 		findings, err = checkCoverage(os.Stdin, minimumCoverage)
 	default:

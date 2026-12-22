@@ -36,3 +36,41 @@ const (
 func (id WorkloadID) OwnedBy(labels map[string]string) bool {
 	return labels[LabelManagedBy] == ManagedByValue && labels[LabelWorkloadID] == id.String()
 }
+
+// Workload の reasons の code(runner の API と同じ文字列。watcher が書き、runner が返す)。
+// 大事な順(待っても直らない理由 → 上限超過や空きノードが無い → イメージが取れない → すぐ落ちる)に並べてある。
+const (
+	// ReasonInvalidImageName は、イメージの名前が正しくない。
+	ReasonInvalidImageName = "invalid_image_name"
+	// ReasonCreateContainerConfigError は、コンテナの設定を作れない(ConfigMap や Secret が読めないなど)。
+	ReasonCreateContainerConfigError = "create_container_config_error"
+	// ReasonOOMKilled は、メモリの上限を超えて終了した。
+	ReasonOOMKilled = "oom_killed"
+	// ReasonQuotaExceeded は、Tenant の上限を超えて Instance を作れない。
+	ReasonQuotaExceeded = "quota_exceeded"
+	// ReasonUnschedulable は、置けるノードが無い。
+	ReasonUnschedulable = "unschedulable"
+	// ReasonCreateFailed は、上限超過以外の理由で Instance を作れない。
+	ReasonCreateFailed = "create_failed"
+	// ReasonEvicted は、一時的なディスクの超過などで追い出された。
+	ReasonEvicted = "evicted"
+	// ReasonImagePullFailed は、イメージを取れない。
+	ReasonImagePullFailed = "image_pull_failed"
+	// ReasonCrashLoop は、起動してすぐ落ちる。
+	ReasonCrashLoop = "crash_loop"
+	// ReasonReadinessFailed は、起動しているが、readiness が通らない。
+	ReasonReadinessFailed = "readiness_failed"
+	// ReasonDeployTimeout は、deploy_timeout_seconds の間に、反映が終わらなかった。
+	ReasonDeployTimeout = "deploy_timeout"
+	// ReasonInstancesUnavailable は、反映の後に、使える Instance が count に足りない状態が 60 秒続いた。
+	ReasonInstancesUnavailable = "instances_unavailable"
+)
+
+// ReasonOrder は、reasons の並び順(大事な順)。watcher が並べ、同じ code を1つにまとめるときに使う。
+func ReasonOrder() []string {
+	return []string{
+		ReasonInvalidImageName, ReasonCreateContainerConfigError, ReasonOOMKilled, ReasonQuotaExceeded, ReasonUnschedulable,
+		ReasonCreateFailed, ReasonEvicted, ReasonImagePullFailed, ReasonCrashLoop, ReasonReadinessFailed,
+		ReasonDeployTimeout, ReasonInstancesUnavailable,
+	}
+}

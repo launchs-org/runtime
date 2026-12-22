@@ -1,0 +1,231 @@
+<!-- task docs:code がコードのコメントから作る。手で直さず、コードのコメントを直して作り直す。 -->
+
+# watcher のコード
+
+最終更新: 2026-12-22 18:43 JST
+
+[← コードの索引](README.md)
+
+- [watcher/src](#watchersrc)
+- [watcher/src/cluster](#watchersrccluster)
+- [watcher/src/config](#watchersrcconfig)
+- [watcher/src/model](#watchersrcmodel)
+- [watcher/src/repository](#watchersrcrepository)
+- [watcher/src/service](#watchersrcservice)
+
+## watcher/src
+
+watcher のエントリーポイント
+
+### [healthcheck.go](../../../watcher/src/healthcheck.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `isHealthcheck` | 関数 | コンテナのヘルスチェック(`watcher healthcheck`)として起動されたかを返す |
+| `withoutTelemetryForHealthcheck` | 関数 | ヘルスチェックのときは、監視のデータを送らない設定にして返す |
+
+### [main.go](../../../watcher/src/main.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `main` | 関数 | プログラムの開始地点 |
+| `run` | 関数 | 起動処理の本体 |
+
+### [wire.go](../../../watcher/src/wire.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `application` | 構造体 | 組み立てた部品一式 |
+| `wire` | 関数 | 設定から部品を下の層から順に組み立てる |
+| `wireWithTelemetry` | 関数 | 監視ができた後の部品を組み立てる |
+| `wireWithDatabase` | 関数 | DB に接続した後の部品(クラスタの接続、リーダー、仕事の繰り返し)を組み立てる |
+| `verifyCluster` | 関数 | DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる |
+| `application.close` | メソッド | 組み立てた部品が持つ接続を閉じる |
+
+## watcher/src/cluster
+
+watcher が使う Kubernetes の操作を持つ
+
+### [client.go](../../../watcher/src/cluster/client.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Client` | 構造体 | watcher の Kubernetes クライアント |
+| `NewClient` | 関数 | Client を作る(この時点ではまだクラスタと通信しない) |
+
+### [tenant.go](../../../watcher/src/cluster/tenant.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Client.Observe` | メソッド | Tenant の namespace、ResourceQuota、NetworkPolicy があるかを読む(読むだけ) |
+| `foundOrNot` | 関数 | 取得のエラーから、「あった」「無かった」「失敗した」を分ける |
+
+### [workload.go](../../../watcher/src/cluster/workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Client.ObserveWorkload` | メソッド | Workload の Deployment と Pod を読んで、様子を返す(読むだけ) |
+| `Client.ObserveFailedPods` | メソッド | 失敗で終わった Pod(追い出されたものなど)を、理由が分かる形で返す(読むだけ) |
+| `Client.listPods` | メソッド | Workload の Pod を、条件(FieldSelector)つきで読む |
+| `deploymentObservation` | 関数 | Deployment から、様子の数を取り出す |
+| `restartGeneration` | 関数 | 注釈の再起動の回数を返す |
+| `deploymentProblem` | 関数 | Deployment の条件から、理由の code を決める |
+| `podReady` | 関数 | Pod が通信を受けられる状態で、消えている途中でないかを返す |
+
+### [workload_pod.go](../../../watcher/src/cluster/workload_pod.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `podObservation` | 関数 | Pod から、版、再起動の回数、準備の時刻、問題を取り出す |
+| `lastTransition` | 関数 | Pod の条件が最後に変わった時刻を返す |
+| `containerProblems` | 関数 | コンテナの今の待ち(waiting)と、今と前回の終了(terminated)から、問題を取り出す |
+| `killedMeansOOM` | 関数 | 終了コード 137(強制終了)で理由が Error のコンテナを、メモリ不足とみなしてよいかを返す |
+| `waitingCode` | 関数 | コンテナが待っている理由(Kubernetes の言葉)を、実行基盤の理由の code にする |
+
+## watcher/src/config
+
+環境変数から watcher の設定を読み込む
+
+### [config.go](../../../watcher/src/config/config.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Config` | 構造体 | watcher の設定値をまとめた構造体 |
+| `Load` | 関数 | 環境変数を読み込んで Config を返す |
+| `getEnv` | 関数 | 環境変数の値を返す |
+
+## watcher/src/model
+
+watcher が使うモデルを持つ(Kubernetes の様子から、Tenant の状態を判断する決まり)
+
+### [judge.go](../../../watcher/src/model/judge.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadObservation.Judge` | メソッド | 様子から Workload の状態を判断する |
+| `WorkloadObservation.done` | メソッド | 全台への反映が終わったかを返す(count が 0 なら、止まり終わったか) |
+| `WorkloadObservation.stopped` | メソッド | 止まり終わっているかを返す |
+| `WorkloadObservation.running` | メソッド | 全台が今の版と再起動の回数で使える状態かを返す |
+| `WorkloadObservation.templateMatches` | メソッド | Pod のひな形が、今の版と再起動の回数かを返す |
+| `WorkloadObservation.judgeRollout` | メソッド | 反映の途中の判断 |
+| `Workload.withCarried` | メソッド | DB にある前の理由を、見つかった理由に足す |
+| `WorkloadObservation.justBecameReady` | メソッド | count 台がすべて Ready で、そろってから間もない(続くのを待つ 10 秒と、Deployment の数に出るまでの遅れの間)かを返す |
+| `rolloutStart` | 関数 | 反映の途中の、時間を測り始めた時刻を返す |
+| `WorkloadObservation.replacing` | メソッド | 本当に入れ替えの途中かを返す(古いひな形の Instance が残っている、または Deployment の controller が最新の世代をまだ見ていない) |
+| `WorkloadObservation.judgeSettled` | メソッド | 反映が終わった後の判断 |
+
+### [observation.go](../../../watcher/src/model/observation.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `PodProblem` | 構造体 | Pod に見つかった問題 |
+| `PodObservation` | 構造体 | Kubernetes にある1つの Pod(Instance)の様子 |
+| `WorkloadObservation` | 構造体 | Kubernetes にある Workload のものの様子(Deployment と Instance から読んだもの) |
+
+### [reasons.go](../../../watcher/src/model/reasons.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `reasonMessage` | 関数 | reasonMessages は、理由の code ごとの、決まった日本語の文 |
+| `fatal` | 関数 | 待っても直らない理由かを返す |
+| `orderReasons` | 関数 | code を、重複をまとめて、大事な順に並べた理由にする |
+| `PodObservation.isCurrent` | メソッド | この Pod が、今のあるべき状態(版と再起動の回数)の Instance かを返す |
+| `PodObservation.usable` | メソッド | 準備ができて 10 秒続いていて、消えている途中でないかを返す |
+| `WorkloadObservation.usableCount` | メソッド | 使える Instance の数を返す |
+| `WorkloadObservation.problemCodes` | メソッド | Instance に見つかった問題と、Deployment の問題の code を集める |
+| `Workload.readinessFailing` | メソッド | 動き始めたのに、readiness が通らない状態が、起動の途中とは言えない長さ続いているかを返す |
+| `Workload.carriedCodes` | メソッド | DB にある前の理由のうち、判断で付けた理由(deploy_timeout、instances_unavailable)を除いた code を返す |
+| `Workload.wasDegraded` | メソッド | DB にある状態が、今の generation を見て判断した degraded かを返す |
+| `Workload.deployTimeout` | メソッド | 反映を待つ時間を返す |
+
+### [tenant.go](../../../watcher/src/model/tenant.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Tenant` | 構造体 | DB に書かれた Tenant のうち、watcher が状態を判断するのに要るもの |
+| `Tenant.Namespace` | メソッド | Tenant の namespace 名を返す |
+| `TenantState` | 構造体 | Kubernetes を見て判断した Tenant の状態 |
+| `Tenant.Matches` | メソッド | DB にある状態が、判断した状態と同じかを返す |
+| `TenantObservation` | 構造体 | Kubernetes にある Tenant のものの様子 |
+| `TenantObservation.Judge` | メソッド | 様子から状態を判断する |
+| `creating` | 関数 | 理由つきの creating の状態を作る |
+
+### [workload.go](../../../watcher/src/model/workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadAction` | 型 | 1つの Workload に対して、この回に行うこと |
+| `Reason` | 構造体 | 状態の理由(workloads.reasons の1項目) |
+| `ReadinessCheck` | 構造体 | 実際に使う readiness の、起動の遅れを判断するための項目 |
+| `Workload` | 構造体 | DB に書かれた Workload のうち、watcher が状態を判断するのに要るもの |
+| `Workload.Namespace` | メソッド | Workload がある namespace 名を返す |
+| `Workload.Action` | メソッド | この Workload にこの回に行うことを決める |
+| `Workload.settled` | メソッド | 反映が終わった後(settled_generation が generation と同じ)かを返す |
+| `Workload.sameGeneration` | メソッド | DB にある状態が、今の generation を見て判断したものかを返す |
+
+### [workload_state.go](../../../watcher/src/model/workload_state.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadState` | 構造体 | Kubernetes を見て判断した Workload の状態 |
+| `Workload.Matches` | メソッド | DB にある状態が、判断した状態と同じかを返す |
+| `sameInt` | 関数 | 2つの int のポインターが、どちらも nil か、同じ値かを返す |
+| `sameInt64` | 関数 | 2つの int64 のポインターが、どちらも nil か、同じ値かを返す |
+| `sameTime` | 関数 | 2つの時刻のポインターが、どちらも nil か、同じ時刻かを返す |
+| `sameReasons` | 関数 | 2つの理由の並びが、順番まで同じかを返す |
+
+## watcher/src/repository
+
+watcher が使う DB の操作を持つ
+
+### [tenant.go](../../../watcher/src/repository/tenant.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `tenantView` | 構造体 | watcher が読む tenants の列 |
+| `TenantRepository` | 構造体 | Tenant の状態の読み書き |
+| `NewTenantRepository` | 関数 | TenantRepository を作る |
+| `TenantRepository.List` | メソッド | DB にあるすべての Tenant を作った順に返す |
+| `TenantRepository.UpdateStatus` | メソッド | 状態と理由だけを書く |
+| `TenantRepository.Delete` | メソッド | 消え終わった Tenant の行を消す |
+
+### [workload.go](../../../watcher/src/repository/workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `workloadView` | 構造体 | watcher が読む workloads の列と、Tenant が削除中かどうか |
+| `WorkloadRepository` | 構造体 | Workload の状態の読み書き |
+| `NewWorkloadRepository` | 関数 | WorkloadRepository を作る |
+| `WorkloadRepository.List` | メソッド | DB にあるすべての long_running の Workload を作った順に返す(job は段階 4) |
+| `workloadView.workload` | メソッド | 読んだ行を model の値にする |
+| `workloadView.readiness` | メソッド | 実際に使う readiness(省いたときの、ポートへの TCP 接続を含む)の、起動の遅れの判断に使う項目を返す |
+| `WorkloadRepository.UpdateState` | メソッド | 判断した状態を1回の更新で書く |
+| `WorkloadRepository.Delete` | メソッド | 消え終わった Workload の行を消す |
+
+## watcher/src/service
+
+watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
+
+### [tenant.go](../../../watcher/src/service/tenant.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantStore` | interface | Tenant の読み書き(repository が満たす) |
+| `TenantObserver` | interface | Kubernetes にある Tenant のものの様子を読む(cluster が満たす。読むだけ) |
+| `TenantStep` | 構造体 | Tenant の状態を DB に書き戻す仕事(shared/service の Step) |
+| `NewTenantStep` | 関数 | TenantStep を作る |
+| `TenantStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `TenantStep.Run` | メソッド | すべての Tenant の状態を確かめて書き戻す |
+| `TenantStep.observe` | メソッド | 1つの Tenant の様子を見て、必要なら DB に書く |
+
+### [workload.go](../../../watcher/src/service/workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadStore` | interface | Workload の読み書き(repository が満たす) |
+| `WorkloadObserver` | interface | Kubernetes にある Workload のものの様子を読む(cluster が満たす。読むだけ) |
+| `WorkloadStep` | 構造体 | Workload の状態を DB に書き戻す仕事(shared/service の Step) |
+| `NewWorkloadStep` | 関数 | WorkloadStep を作る |
+| `WorkloadStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `WorkloadStep.Run` | メソッド | すべての Workload の状態を確かめて書き戻す |
+| `WorkloadStep.observe` | メソッド | 1つの Workload の様子を見て、必要なら DB に書く |

@@ -1,4 +1,4 @@
-# ローカル開発用の構成(backend や logger はここにサービスを追加する)
+# ローカル開発用の構成(backend はここにサービスを追加する)
 name: launchs
 
 # 実行基盤のサービスで共通の設定(YAML のアンカーで使い回す)
@@ -115,6 +115,30 @@ services:
     environment:
       <<: *platform-environment
       WATCH_INTERVAL: ${WATCH_INTERVAL:-3s}
+
+  # 各ノードの Fluent Bit からコンテナのログを受け取って DB に書く(dev-docs/concepts.md の「ログ」)。
+  # Kubernetes は使わないので、kubeconfig は渡さない(x-platform を使わない)
+  logger:
+    build:
+      context: .
+      dockerfile: logger/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://runner:runner@postgres:5432/runner?sslmode=disable
+      ADDR: 0.0.0.0:8080
+      # Fluent Bit が Authorization で送る鍵(32 文字以上)。秘密の値なので既定値を持たせない(.env に書かないと起動しない)
+      LOGGER_INGEST_KEY: ${LOGGER_INGEST_KEY:-}
+      # 1行の長さの上限(バイト)と、ログの保存期間(日)。空なら既定値
+      LOG_MAX_LINE_BYTES: ${LOG_MAX_LINE_BYTES:-}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-}
+    ports:
+      # ホストの外には公開しない(受け取りは鍵で守るが、Fluent Bit とホストからだけ届けばよい)
+      - "127.0.0.1:${LOGGER_PORT:-8081}:8080"
 
 # DB のデータはコンテナを消しても残る
 volumes:

@@ -103,6 +103,37 @@ func TestWorkloadRepository_List(test *testing.T) {
 	}
 }
 
+// TestWorkloadRepository_ListHealthCheck は、health_check と restart_generation を読めることと、省いたヘルスチェック(NULL)が nil になることを確かめる。
+func TestWorkloadRepository_ListHealthCheck(test *testing.T) {
+	db, err := database.Open(testdb.Create(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	insertTenant(test, db, readyTenantID, "ready", nil)
+	const env = `[]`
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000b1", readyTenantID, "plain", "long_running", env, nil)
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000b2", readyTenantID, "checked", "long_running", env, nil)
+	if err := db.Exec(`UPDATE specs SET health_check = '{"readiness":{"type":"http","port":"http","path":"/r","initial_delay_seconds":1,"period_seconds":2,"timeout_seconds":3,"failure_threshold":4}}'::jsonb WHERE workload_id = ?`,
+		"0190a1b2-0000-7000-8000-0000000000b2").Error; err != nil {
+		test.Fatal(err)
+	}
+	if err := db.Exec(`UPDATE workloads SET restart_generation = 7 WHERE id = ?`, "0190a1b2-0000-7000-8000-0000000000b2").Error; err != nil {
+		test.Fatal(err)
+	}
+	records, err := NewWorkloadRepository(db).List(test.Context())
+	if err != nil || len(records) != 2 {
+		test.Fatalf("2 件のはずが %d 件、%v でした", len(records), err)
+	}
+	byName := map[string]model.WorkloadRecord{records[0].Name: records[0], records[1].Name: records[1]}
+	if byName["plain"].Spec.HealthCheck != nil || byName["plain"].RestartGen != 0 {
+		test.Errorf("省いたヘルスチェックは nil、再起動 0 のはずが %+v でした", byName["plain"])
+	}
+	probe := byName["checked"].Spec.HealthCheck
+	if probe == nil || probe.Readiness == nil || probe.Readiness.Path != "/r" || probe.Readiness.FailureThreshold != 4 || probe.Liveness != nil || byName["checked"].RestartGen != 7 {
+		test.Errorf("readiness と再起動 7 が読めるはずが %+v でした", byName["checked"])
+	}
+}
+
 // TestWorkloadRepository_Wanted は、作る前と置き換える前の確認が、行の消去、Workload と Tenant の削除の受け付け、generation の違いで false になることを確かめる。
 func TestWorkloadRepository_Wanted(test *testing.T) {
 	db, err := database.Open(testdb.Create(test))

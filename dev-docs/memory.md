@@ -1,5 +1,7 @@
 # メモ
 
+最終更新: 2026-12-22 19:02 JST
+
 決まったことと、残っている課題を書く。状況が変わったら更新する。
 
 ## 決まったこと
@@ -112,6 +114,8 @@
 
 - 2026-12-22: 段階 2b のレビューの指摘を直した。ConfigMap と Secret の名前に持ち主の UID の先頭 8 文字を入れ、置き換えの前に読み直して UID と世代を確かめる。差の検出は注釈のハッシュ(台数を除く)と DeepDerivative と、0 値の別の比較。復号は作る直前だけ。台数がそろうまで ConfigMap と Secret を毎回作ろうとする。所有の判定は `WorkloadID.OwnedBy` の1つ。Tenant の反映が失敗した回は、その Tenant の Workload を反映しない(削除は行う。`TenantResults`)。watcher は終わった Pod を数えず、持ち主の違うものは失敗にし、新しい世代の判断を古い判断で上書きしない。ResourceQuota に pods、NET_RAW を外す、QPS 100。runner は files の path 合計 1024 バイト、memory_mib 16 以上(`MAX_MEMORY_MIB` が 16 未満なら起動しない)。k3s は `task k3s:ip6tables` でノードの IPv6 を塞ぐ。informer への移行は段階 9。
 - 2026-12-22(決めたこと): ハッシュは台数を除いた中身で作り、台数は replicas そのもので比べる(台数だけを変える回と、新しい中身を作る回を区別し、0 台や台数を減らす回が復号に頼らないため)。
+- 2026-12-22: 段階 7a(ログの収集と保存)を logger/ingest で実装した。Fluent Bit 4.0.14(タグと digest で固定)が `/var/log/containers` を CRI で読み、組み込みのフィルタ(nest、modify、grep、record_modifier)で実行基盤のラベルの無い Pod を捨てて logger の形にし(Lua のフィルタは、起動直後の数千件で stack overflow になり、全件が失敗して素通りしたので使わない。原因は未確認)、HTTP で送る。HTTP 出力は 5xx と 408 と 429 と通信の失敗を送り直し、それ以外の 4xx(401、413 を含む)は捨てる(ソースで確認)ので、logger の 400 と 401 は送り直されない。再送の間隔は最大 10 秒、送れない間はノードのディスクに 256MB まで溜める。
+- 2026-12-22: logger は Kubernetes を使わず、受け取りは全台、片付け(パーティションの作成と削除、消した Tenant のログの削除)はリーダーだけ。パーティションの名前と範囲は `model.Day` が日付から作る(外の文字列は SQL に入れない)。鍵の確認は `shared/model.SharedKey`、Bearer の読み方は `shared/httpauth`、DB のヘルスとヘルスチェックの呼び出しは shared に移した(runner と共有)。検証用の環境の鍵は `task k3s:up` が毎回作り(`.k3s/logger-ingest-key`)、logger には環境変数、Fluent Bit には Secret で渡す。
 
 - 2026-12-22: 段階 3a のレビューの指摘を直した。ポートの名前は通信の種類と番号(`t80`、`u53`)にし、入れ替えが終わるまで Service に今のポートを残す(合計 100 個まで、`targetPort` は今のまま)。ConfigMap と Secret の名前に Spec の行の指紋を足す。`minReadySeconds: 10`。置き換える直前に `generation` を確かめる。watcher の `stopped` に Pod のひな形の版の条件を足す。`restart_generation` を書く列に足した。今の版の行が無いのは 500。Spec の一覧は 8MiB で切る。秘密でない項目が違えば復号しない。
 - 2026-12-22: 段階 3a(デプロイと巻き戻し)を runner/deploy で実装した。比較は model の純粋なメソッド(`Spec.SameContent`)で、復号は service が渡す関数。デプロイの保存は、Tenant を FOR SHARE、Workload を FOR UPDATE でロックした後に、別の文で今の版と一番大きい版を読む。同じ中身のデプロイ、今の版への巻き戻し、同じ台数への変更は何も書かない。コンテナのポートに name から作る短い名前を付け、Service の targetPort をその名前にし、ポートの無い版では Service を消す。
@@ -119,6 +123,13 @@
 - 2026-12-22(決めたこと): 3a の /code-review の指摘を直した。0 台から増やすときは、増やす前に ConfigMap と Secret を作り、作れなければ増やさない。古い版のポートは今の Service から読まず、Deployment の注釈 `launchs.org/serving-ports` に、最後に入れ替えが終わった版のものを持つ(終わっていない版のポートは次のデプロイで届かなくなる)。ConfigMap と Secret の名前の指紋は、版、作った時刻、env、files だけから作り、符号化に失敗したらエラーにする。
 - 2026-12-22(決めたこと): 終わった版のポートの注釈は、置き換えの時だけでなく、入れ替えが終わったのを見た回に注釈だけ更新して記録する(Pod が一時的に足りない間に次の版が来ても、動いている版のポートを忘れないため)。空の値の注釈は「ポートの無い版が終わった」を表す。
 - 2026-12-22: レビューの進め方を変えた。コードの PR ごとに敵対的レビューと /code-review、4 観点は段階の最後に 1 回。確認とレビューは並べて進める。行ったテストとレビューは、段階ごとの報告書(dev-docs/reports/)にまとめて PR に含める。
+- 2026-12-22: 使う量を抑えるため、レビューの進め方をもう一度変えた(上の形はやめた)。コードの PR は /code-review を 1 回(low。認証、秘密の値、削除は medium)、敵対的レビューは危ない所だけ、4 観点は頼まれたときだけ、agent は並べない。レビューと CI が通った PR は Claude がマージしてよい(dev-docs/review.md の「レビューの通し方」)。
+- 2026-12-22: 段階 7a のレビューの指摘を直した。長い行は Fluent Bit でつながず、CRI を1行ずつ読んで続きの印(`logs.partial`)を付け、つなぐのは使う側にする(つなぐと、改行なしで出し続けるコンテナ 1 つで Fluent Bit が落ちたため)。書き込みは `unnest` の1つの INSERT。応答は、受信の途切れと時間切れと同時 8 本の超過が 503、JSON の書き方の誤りだけ 400(Fluent Bit は 4xx を捨てるため)。消した Tenant のログは索引の飛ばし読みで Tenant を集め、Tenant ごとに小さく分けて消し終わるまで続ける。古いパーティションを捨てる前に DB の時計と比べる(5 分)。DB の接続の上限は logger 12、runner 40、reconciler と watcher 10。runner の呼び出しの計測は `shared/httpobserve` に移した。断ったことは 1 分に 1 回の警告にする。Fluent Bit は Tenant の namespace のファイルだけを読み、ラベルを取れなかったものは捨てずに logger が数える。
+- 2026-12-22: 検証用の k3s は、`K3S_SLOT`(0 か 1)で 2 つ同時に立てられる。スロット 1 の runner は 18082、logger は 18083(スロット 0 の logger の 18081 とぶつからないため)。
+
+- 2026-12-22: 段階 3b を watcher/judge で実装した。状態の判断は watcher の model の純粋な関数(時計は引数)。反映の途中か後かは `settled_generation` と `generation` だけで決め、`unready_since` は一度入れたら動かさず、変わらない判断は書かない。時間切れは `progressDeadlineSeconds` ではなく watcher が測る(下限 30 秒)。理由は決まった日本語だけで、Kubernetes の文は DB にも応答にも出さない。readiness を省いたときは、番号が一番小さい http か tcp のポートへの TCP 接続。Event は読まない(段階 5 で要るかを決める)。
+
+- 2026-12-22: 初めて加わる人向けの開発ガイドを dev-docs/guide に作った。関数の一覧は手で書かず、コードのコメントから `task docs:code` で作る(手で書くと古くなるため)。細かい決まりは今までの文書を正とし、ガイドは入口にする。
 
 ## まだ無いもの
 
