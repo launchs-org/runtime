@@ -106,6 +106,8 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | `EGRESS_BLOCKED_CIDRS` | 必須 | 利用者のコンテナから塞ぐ範囲。カンマ区切り |
 | `INGRESS_NAMESPACE` | 必須 | Ingress コントローラーの namespace |
 | `RUNTIME_CLASS_NAME` | 空(隔離しない。警告が出る) | 隔離したランタイムの名前 |
+| `STORAGE_CLASS_NAME` | (クラスタの既定) | 専有の Volume のストレージクラス(reconciler) |
+| `SHARED_STORAGE_CLASS_NAME` | (クラスタの既定) | 共有の Volume のストレージクラス。本番は Longhorn を想定 |
 | `MAX_PODS_PER_TENANT` | 50 | Tenant の Pod の数の上限 |
 | `RECONCILE_INTERVAL` | `3s` | 繰り返しの間隔 |
 

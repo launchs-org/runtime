@@ -174,6 +174,12 @@ dev-docs/             開発者向けドキュメント
 - reconciler の Step `job`: Job を `suspend: true` で作る → その UID を持ち主に ConfigMap と Secret を作る → `workloads.job_started_at` を書く → `suspend: false`。Job の Pod のひな形は後から変えられないので、設定の名前は UID ではなく Spec の指紋で決める。`job_started_at` があるのに Job が無ければ作り直さない。`finished_at` から 30 秒たったら Job を消す。
 - watcher の Step `job`: Job の条件 `Complete` と `Failed` で結果を記録する。`InvalidImageName` と `CreateContainerConfigError` は条件を待たずに `failed`。始めた後で Job が無ければ `failed`。記録した行は変えない。
 
+## Volume(段階 5)
+
+- runner は `volumes` を DB に書く。容量の合計は Tenant を `FOR UPDATE` でロックして確かめる(削除中も数える)。
+- reconciler の Step `volume`(Tenant の後、Workload の前): PVC を作り、容量は増やすだけ。専有は ReadWriteOnce、共有は ReadWriteMany。容量の変更は PVC が `Bound` になってから。ストレージクラスは `STORAGE_CLASS_NAME` と `SHARED_STORAGE_CLASS_NAME`(空ならクラスタの既定)。増やすのを断られたら、PVC の注釈 `launchs.org/resize-error` に理由を書く。
+- watcher の Step `volume`: PVC が `Bound` か `Pending` なら `ready`。実際の容量を `observed_size_gib` に書き、`size_gib` より小さい間は `resizing`。削除を受け付けた行は、PVC が無くなってから消す。
+
 ## API の認証
 
 - `/api/` の下は、すべて `Authorization: Bearer <鍵>` を確かめる。今は PaaS の鍵(環境変数 `PAAS_API_KEY`、32 文字以上)だけ。

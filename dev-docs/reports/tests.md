@@ -2,10 +2,10 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 596 本。うち E2E(検証用の k3s)が 49 本、本物の PostgreSQL を使うものが 100 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 608 本。うち E2E(検証用の k3s)が 50 本、本物の PostgreSQL を使うものが 102 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
-## e2e(49 本)
+## e2e(50 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -50,6 +50,7 @@ Go のテストの関数は 596 本。うち E2E(検証用の k3s)が 49 本、�
 | `TestTenant_ListAndGet` | 一覧と取得が同じ内容で、limit と cursor で区切れることを確かめる。 |  |
 | `TestTenant_Delete` | 削除すると deleting になり、namespace が消えた後で 404 になることと、削除中の変更が 409 になることを確かめる。 |  |
 | `TestTenant_RestoresNamespaceLabels` | Tenant の namespace から Pod Security のラベルを手で外されても、 reconciler が戻すことを確かめる。外されたままだと、特権コンテナや hostPath を Kubernetes が拒否しなくなる。 |  |
+| `TestVolume_Lifecycle` | 作ると ready になり、減らせず、上限を超えられず、削除すると PVC と行が消えることを確かめる。 |  |
 | `TestWorkload_EnvAndFiles` | env と files が、秘密の値も含めてコンテナに届き、$(NAME) を含む args がそのまま届くことと、 秘密の値が API の応答と DB に平文で無く、Kubernetes では Secret にだけ入っていることを確かめる。 |  |
 | `TestWorkload_ScaleUpFromZeroContent` | env と files を持つ Workload を 0 台で作り、台数を増やすと、 設定の無い Pod が起動に失敗せず(増やす前に ConfigMap と Secret を作る)、中身が、秘密の値も含めて届くことを確かめる。 |  |
 | `TestWorkload_SelfHeal` | Deployment を手で消されても(Background で消す。Pod は後から消える)、 reconciler が同じ中身で作り直し、running に戻ることを確かめる。 作り直した Deployment は UID が違うので、ConfigMap と Secret の名前も新しくなり、古いものとぶつからない。 |  |
@@ -195,7 +196,7 @@ Go のテストの関数は 596 本。うち E2E(検証用の k3s)が 49 本、�
 | `TestIsHealthcheck_Args` | healthcheck の引数のときだけ true になることを確かめる。 |  |
 | `TestHealthcheck_WithoutTelemetry` | ヘルスチェックのときだけ、監視のデータを送らない設定になることを確かめる。 ヘルスチェックのプロセスが、動いているリーダーと同じ名前で gauge の 0 を送り、値を乱さないため。 |  |
 
-## reconciler/src/cluster(65 本)
+## reconciler/src/cluster(68 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -215,6 +216,9 @@ Go のテストの関数は 596 本。うち E2E(検証用の k3s)が 49 本、�
 | `TestClient_ApplyErrors` | 失敗の扱いを確かめる。 |  |
 | `TestClient_Delete` | namespace の削除の安全策を確かめる。 |  |
 | `TestClient_ApplyRestoresLabelsWithSameHash` | 注釈のハッシュが同じままでも、namespace のラベル(Pod Security)が 手で外されたり変えられたりしたら、戻すことを確かめる。ハッシュだけを見ると、注釈を触らない変更に気づけないため。 |  |
+| `TestVolumeClient_ApplyVolume` | PVC の形(専有と共有、ストレージクラス)、増やすだけであることを確かめる。 |  |
+| `TestVolumeClient_ApplyVolumeRefused` | 増やすのを断られたら、理由を注釈に残すことを確かめる。 |  |
+| `TestVolumeClient_Guards` | 行が無いとき、他のものがあるとき、削除を確かめる。 |  |
 | `TestClient_ApplyWorkloadRestoresTamper` | 手で変えられた項目を、注釈のハッシュが同じでも元に戻すことを確かめる。 |  |
 | `TestClient_ApplyWorkloadNoSpuriousUpdate` | Kubernetes が埋める項目(既定値、status)があっても、更新し続けないことを確かめる。 |  |
 | `TestClient_ApplyWorkloadRestoresService` | 手で変えられた Service(type、持ち主、externalIPs、nodePort)を戻すことを確かめる。 |  |
@@ -290,25 +294,27 @@ Go のテストの関数は 596 本。うち E2E(検証用の k3s)が 49 本、�
 | `TestWorkload_OpenSecrets` | 復号した Workload が返ることと、失敗の扱い、元の Workload を変えないことを確かめる。 |  |
 | `TestWorkloadRecord_RestoreFailures` | Spec が無いとき、読めなかったとき、値が無いときに失敗することを確かめる。 |  |
 
-## reconciler/src/repository(7 本)
+## reconciler/src/repository(8 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
 | `TestWorkloadRepository_Jobs` | job の読み込みと、始めた記録(最初の時刻を残す。削除中と記録済みは始めない)を確かめる。 | 使う |
 | `TestTenantRepository_List` | 行を、上限と削除の受け付けごと読めることと、何も書かないことを確かめる。 | 使う |
+| `TestVolumeRepository_List` | Tenant の状態つきで読むことと、削除中は作らないことを確かめる。 | 使う |
 | `TestWorkloadRepository_List` | Spec と Tenant の状態を結合して読めることと、job を読まないこと、壊れた Spec が他を巻き込まないことを確かめる。 | 使う |
 | `TestWorkloadRepository_ListHealthCheck` | health_check と restart_generation を読めることと、省いたヘルスチェック(NULL)が nil になることを確かめる。 | 使う |
 | `TestWorkloadRepository_Wanted` | 作る前と置き換える前の確認が、行の消去、Workload と Tenant の削除の受け付け、generation の違いで false になることを確かめる。 | 使う |
 | `TestWorkloadRepository_ListTenantCreating` | status が creating の Tenant(と NULL)の Workload を、反映の対象にしないことを確かめる。 | 使う |
 | `TestWorkloadRepository_ListCurrentVersion` | 版が2つある Workload で、今の版(spec_version)の Spec を読むことを確かめる。 | 使う |
 
-## reconciler/src/service(7 本)
+## reconciler/src/service(8 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
 | `TestJobStep_Run` | 実行と片付けの呼び分けと、片付いた job を問い合わせ直さないことを確かめる。 |  |
 | `TestTenantStep_Run` | Tenant を作る・消す手順と、失敗の扱いを確かめる。 |  |
 | `TestTenantStep_RunRecordsFailures` | Tenant の失敗が、WorkloadStep に渡す記録に残ることを確かめる。 |  |
+| `TestVolumeStep_Run` | 状態ごとの呼び分けと、1つの失敗で他を止めないことを確かめる。 |  |
 | `TestWorkloadStep_Run` | 反映する・消す・飛ばす手順と、失敗の扱いを確かめる。 |  |
 | `TestWorkloadStep_RunDecryptFailure` | 復号の失敗が、その Workload だけの失敗になり、削除は復号に頼らないことを確かめる。 |  |
 | `TestWorkloadStep_RunTenantFailed` | 同じ回に Tenant の反映が失敗した Tenant の Workload を、反映も削除もしないことを確かめる。 |  |
@@ -738,13 +744,14 @@ Go のテストの関数は 596 本。うち E2E(検証用の k3s)が 49 本、�
 | `TestIsHealthcheck_Args` | healthcheck の引数のときだけ true になることを確かめる。 |  |
 | `TestHealthcheck_WithoutTelemetry` | ヘルスチェックのときだけ、監視のデータを送らない設定になることを確かめる。 ヘルスチェックのプロセスが、動いているリーダーと同じ名前で gauge の 0 を送り、値を乱さないため。 |  |
 
-## watcher/src/cluster(13 本)
+## watcher/src/cluster(14 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
 | `TestClient_ObserveJob` | Job の条件と、終わった Pod の終了コードを読むこと、持ち主の違うものは失敗にすることを確かめる。 |  |
 | `TestClient_Observe` | あるものと無いものを読み分けることと、読むだけであることを確かめる。 |  |
 | `TestClient_ObserveErrors` | 読み込みの失敗を、無いことにせず返すことを確かめる。 |  |
+| `TestClient_ObserveVolume` | PVC の容量と状態を読むこと、持ち主の違うものは失敗にすることを確かめる。 |  |
 | `TestPodObservation_Codes` | Kubernetes の理由が、実行基盤の理由の code になり、対応が無いものは入らないことを確かめる。 |  |
 | `TestPodObservation_Killed` | 終了コード 137 を、liveness が無く、消えている途中でも、追い出されたのでもないときだけ oom_killed とみなすことを確かめる。 |  |
 | `TestPodObservation_Fields` | 版、再起動の回数の注釈、準備の時刻、動き始めた時刻を読むことを確かめる。 |  |
@@ -762,7 +769,7 @@ Go のテストの関数は 596 本。うち E2E(検証用の k3s)が 49 本、�
 |---|---|---|
 | `TestConfig_LoadRequiresDatabaseURL` | 接続文字列が無ければ起動を止めることを確かめる。 秘密の値で既定値を持たせないため、無いまま動き出さないようにする(conventions.md の「設定」)。 |  |
 
-## watcher/src/model(21 本)
+## watcher/src/model(24 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -783,12 +790,15 @@ Go のテストの関数は 596 本。うち E2E(検証用の k3s)が 49 本、�
 | `TestWorkloadObservation_JudgeDegradedSticky` | 一度 degraded にしたら、全台が使えるか generation が変わるまで degraded のままで、 待っても直らない理由は別の理由が見つかった回でも残ることを確かめる。 |  |
 | `TestTenantObservation_Judge` | Kubernetes の様子から状態を判断する決まりを確かめる。 |  |
 | `TestTenant_Matches` | DB の状態と判断が同じかの比べ方を確かめる。 |  |
+| `TestClaimObservation_Judge` | ready、resizing、理由、失われた場合を確かめる。 |  |
+| `TestClaimObservation_JudgeGone` | 使えていた PVC が無くなったら creating に戻すことを確かめる。 |  |
+| `TestVolume_Matches` | 同じ判断は書かないことと、行うことの決め方を確かめる。 |  |
 | `TestWorkloadObservation_Judge` | 様子から status、ready_count、observed_spec_version、observed_generation が決まることを確かめる。 |  |
 | `TestWorkloadObservation_JudgeKeepsObservedVersion` | 反映が終わっていないとき、すでに DB にある反映済みの版を変えないことを確かめる。 |  |
 | `TestWorkload_Matches` | DB にある状態が判断と同じときだけ「書かない」と判断することを確かめる。 |  |
 | `TestWorkload_Action` | Tenant が削除中なら何もせず、削除を受け付けていれば消え終わりを見ることを確かめる。 |  |
 
-## watcher/src/repository(11 本)
+## watcher/src/repository(12 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -797,6 +807,7 @@ Go のテストの関数は 596 本。うち E2E(検証用の k3s)が 49 本、�
 | `TestTenantRepository_UpdateStatus` | 状態と理由だけを書き、runner の列に触れないことを確かめる。 | 使う |
 | `TestTenantRepository_UpdateStatusConstraint` | 決まっていない状態の値を DB が断ることを確かめる。 | 使う |
 | `TestTenantRepository_Delete` | 行を消せることを確かめる。 | 使う |
+| `TestVolumeRepository_Operations` | 状態の書き込みと、削除を受け付けた行だけを消すことを確かめる。 | 使う |
 | `TestWorkloadRepository_List` | 行を読めることを確かめる。まだ一度も見ていない状態は NULL のまま。 | 使う |
 | `TestWorkloadRepository_ListJudgementColumns` | 判断に使う列(再起動の回数、Tenant の ready、readiness、settled_generation、unready_since)を読むことを確かめる。 | 使う |
 | `TestWorkloadRepository_UpdateState` | 状態の列を1回の更新で書き、runner の列に触れないことを確かめる。 | 使う |
@@ -804,13 +815,14 @@ Go のテストの関数は 596 本。うち E2E(検証用の k3s)が 49 本、�
 | `TestWorkloadRepository_UpdateStateStale` | 新しい generation の判断が書かれた後は、古い generation の判断で上書きしないことを確かめる。 | 使う |
 | `TestWorkloadRepository_ListScope` | job を読まないことと、Tenant が削除中の行を、そう分かる形で読むことを確かめる。 | 使う |
 
-## watcher/src/service(7 本)
+## watcher/src/service(8 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
 | `TestJobStep_Run` | 記録、行の削除(Job も Pod も無いときだけ)、読めないときに残すことを確かめる。 |  |
 | `TestTenantStep_Run` | 状態の書き戻しと、行の削除の手順を確かめる。 |  |
 | `TestTenantStep_RunFailures` | 失敗しても他の Tenant を止めないことを確かめる。 |  |
+| `TestVolumeStep_Run` | 記録と、PVC が無くなってから行を消すこと、読めなければ残すことを確かめる。 |  |
 | `TestWorkloadStep_RunWritesJudgedState` | 判断した状態を、行を読んだときの generation つきで書くことと、同じなら書かないことを確かめる。 |  |
 | `TestWorkloadStep_RunDelete` | 削除を受け付けた行を、Deployment が無いときだけ消すことを確かめる。 |  |
 | `TestWorkloadStep_RunFailures` | 1つの失敗で他を止めないことと、一覧が読めなければ何もしないことを確かめる。 |  |
