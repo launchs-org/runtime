@@ -110,6 +110,15 @@ func (fake stubImages) Resolve(_ context.Context, image model.ImageRef) (model.I
 	return model.ImageDigest("docker.io/library/" + strings.SplitN(image.String(), ":", 2)[0] + "@sha256:abc"), nil
 }
 
+// swapImages は、問い合わせ先を後から差し替えられる service.ImageResolver。
+// 作成は成功させ、その後のデプロイだけレジストリの失敗にする、といったテストに使う。
+type swapImages struct{ inner service.ImageResolver }
+
+// Resolve は、今の問い合わせ先に任せる。
+func (fake *swapImages) Resolve(ctx context.Context, image model.ImageRef) (model.ImageDigest, error) {
+	return fake.inner.Resolve(ctx, image)
+}
+
 // failingSealer は、必ず失敗する service.SecretSealer の偽物。
 type failingSealer struct{}
 
@@ -129,6 +138,7 @@ type apiHarness struct {
 	router http.Handler
 	store  *memoryStore
 	logs   *bytes.Buffer
+	images *swapImages
 }
 
 // newAPIHarness は、API を組み立てる。ログは、このテストの間だけバッファーに集める。
@@ -144,8 +154,9 @@ func newAPIHarness(test *testing.T, images service.ImageResolver, sealer service
 		test.Fatal(err)
 	}
 	store := &memoryStore{}
+	swappable := &swapImages{inner: images}
 	workloads := service.NewWorkloadService(service.WorkloadDependencies{
-		Store: store, Tenants: readyTenants{}, Images: images, Sealer: sealer, NewID: model.NewWorkloadID,
+		Store: store, Tenants: readyTenants{}, Images: swappable, Sealer: sealer, Opener: newCipher(test), NewID: model.NewWorkloadID,
 		Now:    func() time.Time { return time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC) },
 		Limits: model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600},
 	})
@@ -153,7 +164,7 @@ func newAPIHarness(test *testing.T, images service.ImageResolver, sealer service
 		controller.NewHealthController(okPinger{}, okPinger{}), service.NewAuthService(key),
 		controller.NewTenantController(nil), controller.NewWorkloadController(workloads), controller.NewInstanceController(nil),
 	)
-	return &apiHarness{router: router, store: store, logs: logs}
+	return &apiHarness{router: router, store: store, logs: logs, images: swappable}
 }
 
 // call は、認証つきで API を呼び、応答の本文を返す。
@@ -278,4 +289,9 @@ func newCipher(test *testing.T) *secret.Cipher {
 		test.Fatal(err)
 	}
 	return cipher
+}
+
+// setImages は、以後の問い合わせ先を差し替える。
+func (harness *apiHarness) setImages(images service.ImageResolver) {
+	harness.images.inner = images
 }

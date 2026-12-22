@@ -19,6 +19,7 @@ type fakeWorkloadStore struct {
 	workloads []model.Workload
 	specs     []model.SpecRecord
 	calls     []string
+	writes    int // Deploy と Rollback が実際に書いた回数
 	lastLimit int
 	failWith  error // 設定すると、どの操作もこのエラーで失敗する
 }
@@ -145,9 +146,11 @@ func (fake *fakeImageResolver) Resolve(_ context.Context, image model.ImageRef) 
 
 // fakeSealer は、値を「暗号文」に置き換える SecretSealer の偽物。暗号化した値を記録する。
 type fakeSealer struct {
-	sealed []string
-	slots  []secret.Slot
-	err    error
+	sealed   []string
+	slots    []secret.Slot
+	values   map[string]string // 暗号文から、元の値への対応(Open で戻すため)
+	err      error
+	openFail error // 設定すると、Open がこのエラーで失敗する
 }
 
 // Seal は、値を記録して、暗号文の形を返す。
@@ -157,7 +160,24 @@ func (fake *fakeSealer) Seal(value secret.Value, slot secret.Slot) (secret.Seale
 	}
 	fake.sealed = append(fake.sealed, value.Reveal())
 	fake.slots = append(fake.slots, slot)
-	return secret.Sealed{Ciphertext: "cipher-" + fmt.Sprint(len(fake.sealed)), KeyID: "key-1"}, nil
+	ciphertext := "cipher-" + fmt.Sprint(len(fake.sealed))
+	if fake.values == nil {
+		fake.values = map[string]string{}
+	}
+	fake.values[ciphertext+"@"+fmt.Sprint(slot)] = value.Reveal()
+	return secret.Sealed{Ciphertext: ciphertext, KeyID: "key-1"}, nil
+}
+
+// Open は、Seal したときの置き場所と同じなら、元の値を返す。置き場所が違えば、本物と同じく復号に失敗する。
+func (fake *fakeSealer) Open(sealed secret.Sealed, slot secret.Slot) (secret.Value, error) {
+	if fake.openFail != nil {
+		return secret.Value{}, fake.openFail
+	}
+	plainText, found := fake.values[sealed.Ciphertext+"@"+fmt.Sprint(slot)]
+	if !found {
+		return secret.Value{}, secret.ErrDecrypt
+	}
+	return secret.NewValue(plainText), nil
 }
 
 // workloadFixture は、WorkloadService とその偽物の組。
@@ -182,7 +202,7 @@ func newWorkloadFixture(test *testing.T) *workloadFixture {
 	}
 	nextID := 0
 	fixture.svc = NewWorkloadService(WorkloadDependencies{
-		Store: fixture.store, Tenants: fixture.tenants, Images: fixture.images, Sealer: fixture.sealer,
+		Store: fixture.store, Tenants: fixture.tenants, Images: fixture.images, Sealer: fixture.sealer, Opener: fixture.sealer,
 		NewID: func() (sharedmodel.WorkloadID, error) {
 			nextID++
 			return sharedmodel.WorkloadID(fmt.Sprintf("0190a1b2-0000-7000-8000-%012d", nextID)), nil

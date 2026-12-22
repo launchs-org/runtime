@@ -24,6 +24,13 @@ type WorkloadStore interface {
 	// Update は、1つのトランザクションの中で Tenant と Workload の行をロックして読み、change を適用して保存する。
 	// 無ければ model.ErrWorkloadNotFound。change がエラーを返したら、何も保存しない。
 	Update(ctx context.Context, id sharedmodel.WorkloadID, change func(workload *model.Workload) error) (model.Workload, error)
+	// Deploy は、1つのトランザクションの中で、Tenant を FOR SHARE、Workload を FOR UPDATE でロックしてから、
+	// 今の版と一番大きい版を読んで plan に渡し、plan が返した変更(新しい版の Spec と切り替えた Workload)を保存する。
+	// plan が nil を返したら、何も書かない(updated_at も)。無ければ model.ErrWorkloadNotFound。
+	Deploy(ctx context.Context, id sharedmodel.WorkloadID, plan func(state model.DeployState) (*model.DeployChange, error)) (model.Workload, error)
+	// Rollback は、Update と同じロックの下で、指定した版の Spec の行(無ければ nil)を change に渡す。
+	// change が何も変えなかったときは、何も書かない。無ければ model.ErrWorkloadNotFound。
+	Rollback(ctx context.Context, id sharedmodel.WorkloadID, version int, change func(workload *model.Workload, target *model.SpecRecord) error) (model.Workload, error)
 	// GetSpec は Spec の1つの版を読む。無ければ model.ErrSpecNotFound(Workload が無ければ model.ErrWorkloadNotFound)。
 	GetSpec(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Spec, error)
 	// ListSpecs は、版の新しい順に、cursor の次から最大 limit 件返す。Workload が無ければ model.ErrWorkloadNotFound。
@@ -45,6 +52,13 @@ type ImageResolver interface {
 	Resolve(ctx context.Context, image model.ImageRef) (model.ImageDigest, error)
 }
 
+// SecretOpener は、暗号化した秘密の値を復号する操作(shared/secret の Cipher が満たす)。
+// 今の版と新しい版の中身を比べるために使う。
+type SecretOpener interface {
+	// Open は暗号文を、置き場所を確かめて復号する。
+	Open(sealed secret.Sealed, slot secret.Slot) (secret.Value, error)
+}
+
 // SecretSealer は、秘密の値を暗号化する操作(shared/secret の Cipher が満たす)。
 type SecretSealer interface {
 	// Seal は値を暗号化する。
@@ -58,6 +72,7 @@ type WorkloadService struct {
 	tenants TenantReader
 	images  ImageResolver
 	sealer  SecretSealer
+	opener  SecretOpener
 	newID   func() (sharedmodel.WorkloadID, error) // ID の発行(テストで決めた値にできるよう、外から受け取る)
 	now     func() time.Time                       // 時計(同上)
 	limits  model.Limits                           // 指定できる値の上限(環境変数)
@@ -69,6 +84,7 @@ type WorkloadDependencies struct {
 	Tenants TenantReader
 	Images  ImageResolver
 	Sealer  SecretSealer
+	Opener  SecretOpener
 	NewID   func() (sharedmodel.WorkloadID, error)
 	Now     func() time.Time
 	Limits  model.Limits
@@ -77,7 +93,7 @@ type WorkloadDependencies struct {
 // NewWorkloadService は WorkloadService を作る。
 func NewWorkloadService(deps WorkloadDependencies) *WorkloadService {
 	return &WorkloadService{
-		store: deps.Store, tenants: deps.Tenants, images: deps.Images, sealer: deps.Sealer,
+		store: deps.Store, tenants: deps.Tenants, images: deps.Images, sealer: deps.Sealer, opener: deps.Opener,
 		newID: deps.NewID, now: deps.Now, limits: deps.Limits,
 	}
 }
@@ -100,7 +116,7 @@ func (svc *WorkloadService) Create(ctx context.Context, tenantID sharedmodel.Ten
 	if err := tenant.CheckAcceptsWorkloads(); err != nil {
 		return model.Workload{}, err
 	}
-	digest, err := resolveImage(ctx, svc.images, request.Spec().Image())
+	digest, err := resolveImage(ctx, svc.images, request.Spec().Image(), "spec.image")
 	if err != nil {
 		return model.Workload{}, err
 	}

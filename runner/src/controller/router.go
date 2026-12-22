@@ -22,6 +22,8 @@ func NewRouter(health *HealthController, authenticator Authenticator, tenants *T
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}", workloads.get)
 	api.HandleFunc("PATCH /api/v1/workloads/{workload_id}", workloads.scale)
 	api.HandleFunc("DELETE /api/v1/workloads/{workload_id}", workloads.remove)
+	api.HandleFunc("POST /api/v1/workloads/{workload_id}/specs", workloads.deploy)
+	api.HandleFunc("POST /api/v1/workloads/{workload_id}/rollback", workloads.rollback)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/specs", workloads.listSpecs)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/specs/{version}", workloads.getSpec)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/instances", instances.list)

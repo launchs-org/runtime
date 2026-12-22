@@ -137,7 +137,7 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	tenantService := service.NewTenantService(tenantRepository, model.NewTenantID, input.now, cfg.DefaultQuota)
 	workloadRepository := repository.NewWorkloadRepository(db)
 	workloadService := service.NewWorkloadService(service.WorkloadDependencies{
-		Store: workloadRepository, Tenants: tenantRepository, Images: registry.NewClient(registryTimeout, registry.NewGuard(cfg.RegistryAllowedCIDRs)), Sealer: input.cipher,
+		Store: workloadRepository, Tenants: tenantRepository, Images: registry.NewClient(registryTimeout, registry.NewGuard(cfg.RegistryAllowedCIDRs)), Sealer: input.cipher, Opener: input.cipher,
 		NewID: model.NewWorkloadID, Now: input.now, Limits: cfg.Limits,
 	})
 	instanceService := service.NewInstanceService(workloadRepository, cluster.NewInstanceCluster(clusterClient), instanceTimeout)

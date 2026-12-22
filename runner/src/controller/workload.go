@@ -17,6 +17,8 @@ type WorkloadService interface {
 	List(ctx context.Context, tenantID sharedmodel.TenantID, limit int, cursor string) (model.WorkloadPage, error)
 	Scale(ctx context.Context, id sharedmodel.WorkloadID, count *int) (model.Workload, error)
 	Delete(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
+	Deploy(ctx context.Context, id sharedmodel.WorkloadID, input model.SpecInput) (model.Workload, error)
+	Rollback(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Workload, error)
 	GetSpec(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Spec, error)
 	ListSpecs(ctx context.Context, id sharedmodel.WorkloadID, limit int, cursor string) (model.SpecPage, error)
 }

@@ -1,0 +1,94 @@
+package model
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+// deployTarget は、デプロイと巻き戻しのテストに使う、ポートの無い Workload を作る。
+func deployTarget(test *testing.T) Workload {
+	test.Helper()
+	request := newTestRequest(test, "api", 2, nil)
+	return NewWorkload("wl-1", "tenant-1", request, testNow())
+}
+
+// TestWorkload_Deploy は、デプロイが版と generation とポートの有無を変え、削除中なら断ることを確かめる。
+func TestWorkload_Deploy(test *testing.T) {
+	later := testNow().Add(time.Minute)
+	test.Run("版が切り替わり、generation が増え、ポートの有無と updated_at が変わる", func(test *testing.T) {
+		workload := deployTarget(test)
+		if err := workload.Deploy(4, true, later); err != nil {
+			test.Fatal(err)
+		}
+		record := workload.Record()
+		if record.SpecVersion != 4 || record.Generation != 2 || !record.UpdatedAt.Equal(later) || workload.InternalAddress() == nil {
+			test.Errorf("版 4、generation 2、ポートありのはずが %+v でした", record)
+		}
+	})
+	test.Run("ポートの無い版にすると、internal_address が無くなる", func(test *testing.T) {
+		workload := NewWorkload("wl-1", "tenant-1", newTestRequest(test, "api", 1, []PortInput{{Name: "http", Port: 80, Protocol: "http"}}), testNow())
+		if err := workload.Deploy(2, false, later); err != nil || workload.InternalAddress() != nil {
+			test.Errorf("アドレスが無くなるはずが %v、%v でした", err, workload.InternalAddress())
+		}
+	})
+	test.Run("削除中の Workload は断り、何も変えない", func(test *testing.T) {
+		workload := deployTarget(test)
+		workload.RequestDelete(testNow())
+		before := workload.Record().Generation
+		if err := workload.Deploy(2, false, later); !errors.Is(err, ErrWorkloadDeleting) || workload.Record().Generation != before || workload.SpecVersion() != 1 {
+			test.Errorf("ErrWorkloadDeleting で変わらないはずが %v でした", err)
+		}
+	})
+	test.Run("削除中の Tenant の中の Workload は断る", func(test *testing.T) {
+		record := deployTarget(test).Record()
+		record.TenantDeleting = true
+		workload := RestoreWorkload(record)
+		if err := workload.Deploy(2, false, later); !errors.Is(err, ErrTenantDeleting) {
+			test.Errorf("ErrTenantDeleting のはずが %v でした", err)
+		}
+	})
+}
+
+// TestWorkload_Rollback は、巻き戻しが版だけを切り替え、同じ版なら何も変えず、無い版と削除中を断ることを確かめる。
+func TestWorkload_Rollback(test *testing.T) {
+	later := testNow().Add(time.Minute)
+	withPorts := &SpecRecord{Version: 1, Ports: []PortRecord{{Name: "http", Port: 80, Protocol: "http"}}}
+	test.Run("今と違う版なら切り替わる", func(test *testing.T) {
+		workload := deployTarget(test)
+		if err := workload.Deploy(2, false, later); err != nil {
+			test.Fatal(err)
+		}
+		if err := workload.Rollback(1, withPorts, later.Add(time.Minute)); err != nil {
+			test.Fatal(err)
+		}
+		record := workload.Record()
+		if record.SpecVersion != 1 || record.Generation != 3 || workload.InternalAddress() == nil {
+			test.Errorf("版 1、generation 3、ポートありのはずが %+v でした", record)
+		}
+	})
+	test.Run("今の版を指すと、何も変えない(generation も updated_at も)", func(test *testing.T) {
+		workload := deployTarget(test)
+		before := workload.Record()
+		if err := workload.Rollback(1, withPorts, later); err != nil {
+			test.Fatal(err)
+		}
+		after := workload.Record()
+		if after.Generation != before.Generation || !after.UpdatedAt.Equal(before.UpdatedAt) || after.SpecVersion != 1 {
+			test.Errorf("変わらないはずが %+v でした", after)
+		}
+	})
+	test.Run("版が無ければ ErrSpecNotFound", func(test *testing.T) {
+		workload := deployTarget(test)
+		if err := workload.Rollback(9, nil, later); !errors.Is(err, ErrSpecNotFound) {
+			test.Errorf("ErrSpecNotFound のはずが %v でした", err)
+		}
+	})
+	test.Run("削除中は、版が無くても削除中として断る", func(test *testing.T) {
+		workload := deployTarget(test)
+		workload.RequestDelete(testNow())
+		if err := workload.Rollback(9, nil, later); !errors.Is(err, ErrWorkloadDeleting) {
+			test.Errorf("ErrWorkloadDeleting のはずが %v でした", err)
+		}
+	})
+}
