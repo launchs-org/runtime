@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-23 05:15 JST
+最終更新: 2026-12-23 05:23 JST
 
 [← コードの索引](README.md)
 
@@ -146,6 +146,7 @@ Kubernetes への接続を担当する
 | `objectCache.ready` | メソッド | 写しを読んでよいとき(ctx に印があり、最初の一覧を読み終わっている)だけ、その種類の写しを返す |
 | `copier` | interface | 写しの中のもの |
 | `cachedGet` | 関数 | 写しにあればその複製を、無ければ live(API の読み込み)の結果を返す |
+| `listScope` | 構造体 | 一覧を読む種類と namespace |
 | `cachedList` | 関数 | 写しの中の、条件に合うものの複製を返す |
 | `readOnlyTransport` | 構造体 | 写しを読んだ判断のまま Kubernetes に書くのを、通信の直前で止める(model.ErrNeedLive) |
 | `readOnlyTransport.RoundTrip` | メソッド | 写しを読んでよい context の、読む以外の呼び出しを断る |
