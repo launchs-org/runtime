@@ -73,6 +73,15 @@ func TestWorkloadRepository_NoWatcherWrites(test *testing.T) {
 	if _, err := repo.Update(test.Context(), workload.ID(), func(target *model.Workload) error { return target.Scale(model.Count(7), time.Now()) }); err != nil {
 		test.Fatal(err)
 	}
+	// デプロイと巻き戻し(別の列を書き換える更新)も、watcher の列を書かない
+	if _, err := repo.Deploy(test.Context(), workload.ID(), fixture.deployPlan(test, "v2", nil)); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := repo.Rollback(test.Context(), workload.ID(), 1, func(target *model.Workload, spec *model.SpecRecord) error {
+		return target.Rollback(1, spec, time.Now())
+	}); err != nil {
+		test.Fatal(err)
+	}
 	if _, err := repo.Update(test.Context(), workload.ID(), func(target *model.Workload) error {
 		target.RequestDelete(time.Now())
 		return nil
@@ -80,9 +89,18 @@ func TestWorkloadRepository_NoWatcherWrites(test *testing.T) {
 		test.Fatal(err)
 	}
 	writes := recorder.writes()
-	// workloads の INSERT、specs の INSERT、workloads の UPDATE を 2 回
-	if len(writes) < 4 {
-		test.Fatalf("書き込みの SQL が 4 つ以上あるはずが %d 個でした: %v", len(writes), writes)
+	// workloads の INSERT、specs の INSERT、workloads の UPDATE を 2 回、デプロイ(specs の INSERT と workloads の UPDATE)、巻き戻し(UPDATE)
+	if len(writes) < 7 {
+		test.Fatalf("書き込みの SQL が 7 つ以上あるはずが %d 個でした: %v", len(writes), writes)
+	}
+	updates := 0
+	for _, statement := range writes {
+		if strings.Contains(statement, "UPDATE") && strings.Contains(statement, "spec_version") {
+			updates++
+		}
+	}
+	if updates < 2 {
+		test.Errorf("デプロイと巻き戻しの UPDATE(spec_version を書く)が 2 つ以上あるはずが %d 個でした", updates)
 	}
 	for _, statement := range writes {
 		if !strings.Contains(statement, "workloads") {
@@ -172,7 +190,8 @@ func TestWorkloadRepository_SpecRoundTrip(test *testing.T) {
 		test.Fatal(err)
 	}
 	now := time.Now()
-	spec, err := request.Spec().Publish(1, model.ImageDigest("ghcr.io/org/app@sha256:feed"), now).Record(id, fixture.cipher.Seal)
+	published := request.Spec().Publish(1, model.ImageDigest("ghcr.io/org/app@sha256:feed"), now)
+	spec, err := published.Record(id, fixture.cipher.Seal)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -185,6 +204,19 @@ func TestWorkloadRepository_SpecRoundTrip(test *testing.T) {
 	}
 	checkRoundTripPlain(test, got)
 	checkRoundTripSecrets(test, fixture, id.String())
+
+	// DB から読んだ行を、秘密の値まで復号して、送った中身と「同じ中身」と判断できる(同じ Spec の送り直しで、新しい版を作らない)
+	record, err := readSpecRecord(fixture.db, id, 1)
+	if err != nil || record == nil {
+		test.Fatalf("行を読めるはずが %v でした", err)
+	}
+	restored, err := model.RestoreSpecWithSecrets(*record, fixture.cipher.Open)
+	if err != nil || !restored.SameContent(published) {
+		test.Errorf("DB を通しても、同じ中身と判断できるはずが %v でした", err)
+	}
+	if !model.RestoreSpec(*record).SameNonSecret(published) {
+		test.Error("DB を通しても、秘密を除いた比較で同じになるはずです")
+	}
 }
 
 // checkRoundTripPlain は、読み戻した Spec の、秘密でない項目が、保存した値と同じことを確かめる。

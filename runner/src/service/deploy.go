@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"math"
 
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -42,7 +41,7 @@ func (svc *WorkloadService) Deploy(ctx context.Context, id sharedmodel.WorkloadI
 }
 
 // planDeploy は、ロックした後の今の状態から、デプロイで書く内容を決める。同じ中身なら nil(何も書かない)。
-// 新しい版の番号は、一番大きい版 + 1。秘密の値の暗号化は、版が決まってから行う(暗号文は版に結び付くので、
+// 新しい版の番号は、一番大きい版 + 1(NextVersion)。秘密の値の暗号化は、版が決まってから行う(暗号文は版に結び付くので、
 // 版が違う置き場所で暗号化すると、復号できなくなる)。
 func (svc *WorkloadService) planDeploy(ctx context.Context, state model.DeployState, spec model.Spec, digest model.ImageDigest) (*model.DeployChange, error) {
 	now := svc.now()
@@ -50,11 +49,11 @@ func (svc *WorkloadService) planDeploy(ctx context.Context, state model.DeploySt
 	if err := workload.CheckAcceptsChange(); err != nil {
 		return nil, err
 	}
-	published := spec.Publish(state.LatestVersion+1, digest, now)
+	published := spec.Publish(state.NextVersion(), digest, now)
 	if svc.sameAsCurrent(ctx, state, published) {
 		return nil, nil
 	}
-	if err := workload.Deploy(published.Version(), len(published.Ports()) > 0, now); err != nil {
+	if err := workload.Deploy(published, now); err != nil {
 		return nil, err
 	}
 	record, err := published.Record(workload.ID(), svc.sealer.Seal)
@@ -65,9 +64,13 @@ func (svc *WorkloadService) planDeploy(ctx context.Context, state model.DeploySt
 }
 
 // sameAsCurrent は、新しい Spec が、今の版と同じ中身かを返す。
-// 今の版の秘密の値を復号できないとき(暗号化の鍵を失ったときなど)は、違う中身とみなして新しい版を作る。
-// デプロイし直して復旧できるようにするため。警告には、Workload と版だけを出し、値も鍵も暗号文も出さない。
+// まず秘密の値を除いて比べ、違えば復号しない(違う中身と決まるので。鍵を失った版でも、警告なしに新しい版を作れる)。
+// 同じ形のときだけ、秘密の値を復号して比べる。復号できないとき(暗号化の鍵を失ったときなど)は、違う中身とみなして新しい版を作る。
+// デプロイし直して復旧できるようにするため。警告には、Workload と版と、復号に失敗した項目の名前(エラーの文)だけを出し、値も鍵も暗号文も出さない。
 func (svc *WorkloadService) sameAsCurrent(ctx context.Context, state model.DeployState, published model.Spec) bool {
+	if !model.RestoreSpec(state.Current).SameNonSecret(published) {
+		return false
+	}
 	current, err := model.RestoreSpecWithSecrets(state.Current, svc.opener.Open)
 	if err != nil {
 		slog.WarnContext(ctx, "今の版の秘密の値を復号できないので、違う中身とみなします",
@@ -75,24 +78,4 @@ func (svc *WorkloadService) sameAsCurrent(ctx context.Context, state model.Deplo
 		return false
 	}
 	return current.SameContent(published)
-}
-
-// Rollback は、動かす版を、これまでの版のどれかに向け直す。新しい版は作らない。
-// 今の版を指したときは、何も書かずに今の Workload を返す。版が無ければ model.ErrSpecNotFound。
-// 戻した先の中身は確かめ直さない(ポートを使う Route や Volume の確認は、それらを作る段階で足す)。
-func (svc *WorkloadService) Rollback(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Workload, error) {
-	if version < 1 {
-		return model.Workload{}, model.NewInputError("version", "1 以上にしてください")
-	}
-	// DB の版は int32 なので、超える値は「無い版」として扱う(DB への問い合わせが失敗して 500 になるのを防ぐ)
-	if version > math.MaxInt32 {
-		return model.Workload{}, model.ErrSpecNotFound
-	}
-	workload, err := svc.store.Rollback(ctx, id, version, func(workload *model.Workload, target *model.SpecRecord) error {
-		return workload.Rollback(version, target, svc.now())
-	})
-	if err != nil {
-		return model.Workload{}, fmt.Errorf("巻き戻しの保存: %w", err)
-	}
-	return workload, nil
 }

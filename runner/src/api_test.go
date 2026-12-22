@@ -81,14 +81,14 @@ func (fake *memoryStore) GetSpec(_ context.Context, id sharedmodel.WorkloadID, v
 }
 
 // ListSpecs は、保存した Spec を全部返す。
-func (fake *memoryStore) ListSpecs(_ context.Context, id sharedmodel.WorkloadID, _ *model.SpecCursor, _ int) ([]model.Spec, error) {
+func (fake *memoryStore) ListSpecs(_ context.Context, id sharedmodel.WorkloadID, _ *model.SpecCursor, _ int, _ int64) ([]model.Spec, bool, error) {
 	var specs []model.Spec
 	for _, record := range fake.specs {
 		if record.WorkloadID == id {
 			specs = append(specs, model.RestoreSpec(record))
 		}
 	}
-	return specs, nil
+	return specs, false, nil
 }
 
 // readyTenants は、いつも使える Tenant を返す service.TenantReader の偽物。
@@ -144,6 +144,13 @@ type apiHarness struct {
 // newAPIHarness は、API を組み立てる。ログは、このテストの間だけバッファーに集める。
 func newAPIHarness(test *testing.T, images service.ImageResolver, sealer service.SecretSealer) *apiHarness {
 	test.Helper()
+	return newAPIHarnessOpening(test, images, sealer, newCipher(test))
+}
+
+// newAPIHarnessOpening は、保存した秘密の値を復号する道具(opener)も指定して、API を組み立てる。
+// 暗号化と違う鍵で復号させ、復号の失敗を作るのに使う。
+func newAPIHarnessOpening(test *testing.T, images service.ImageResolver, sealer service.SecretSealer, opener service.SecretOpener) *apiHarness {
+	test.Helper()
 	logs := &bytes.Buffer{}
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
@@ -156,7 +163,7 @@ func newAPIHarness(test *testing.T, images service.ImageResolver, sealer service
 	store := &memoryStore{}
 	swappable := &swapImages{inner: images}
 	workloads := service.NewWorkloadService(service.WorkloadDependencies{
-		Store: store, Tenants: readyTenants{}, Images: swappable, Sealer: sealer, Opener: newCipher(test), NewID: model.NewWorkloadID,
+		Store: store, Tenants: readyTenants{}, Images: swappable, Sealer: sealer, Opener: opener, NewID: model.NewWorkloadID,
 		Now:    func() time.Time { return time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC) },
 		Limits: model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600},
 	})

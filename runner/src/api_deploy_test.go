@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"github.com/launchs-org/runner/model"
 	"github.com/launchs-org/runner/service"
 	sharedmodel "github.com/launchs-org/shared/model"
+	"github.com/launchs-org/shared/secret"
 )
 
 // Deploy は、今の版と一番大きい版を plan に渡し、返された変更を保存する(repository と同じ動き)。
@@ -89,24 +92,26 @@ func TestAPI_DeployRoundTrip(test *testing.T) {
 		test.Fatalf("作成は 202 のはずが %d、%s でした", status, body)
 	}
 	specsPath := "/api/v1/workloads/" + harness.store.workloads[0].ID().String() + "/specs"
-
-	status, body = harness.call(test, http.MethodPost, specsPath, deployBody("visible"))
-	if status != http.StatusAccepted || specVersionOf(test, body) != 1 || len(harness.store.specs) != 1 {
-		test.Errorf("同じ中身(秘密の値も)なら版 1 のままのはずが %d、%s でした", status, body)
+	bodies := []string{body}
+	deploy := func(what, request string, wantVersion, wantSpecs int) {
+		test.Helper()
+		status, body := harness.call(test, http.MethodPost, specsPath, request)
+		bodies = append(bodies, body)
+		if status != http.StatusAccepted || specVersionOf(test, body) != wantVersion || len(harness.store.specs) != wantSpecs {
+			test.Fatalf("%s: 版 %d、Spec %d 個のはずが %d、%s、%d 個でした", what, wantVersion, wantSpecs, status, body, len(harness.store.specs))
+		}
 	}
-	status, body = harness.call(test, http.MethodPost, specsPath, deployBody("changed"))
-	if status != http.StatusAccepted || specVersionOf(test, body) != 2 || len(harness.store.specs) != 2 {
-		test.Fatalf("秘密でない値が違えば版 2 のはずが %d、%s でした", status, body)
+	deploy("同じ中身(秘密の値も)なら版 1 のまま", deployBody("visible"), 1, 1)
+	deploy("秘密でない値が違えば版 2", deployBody("changed"), 2, 2)
+	deploy("版 2 と同じ中身なら版 2 のまま(新しい版の暗号文を復号して比べる)", deployBody("changed"), 2, 2)
+	deploy("秘密の値が違えば版 3", strings.Replace(deployBody("changed"), canaryValue()+`","secret":true}],"files"`, "other"+`","secret":true}],"files"`, 1), 3, 3)
+	bodies = append(bodies, harness.logs.String())
+	// 版の一覧と取得の応答にも、秘密の値は出ない
+	for _, path := range []string{specsPath, specsPath + "/1", specsPath + "/3"} {
+		_, listed := harness.call(test, http.MethodGet, path, "")
+		bodies = append(bodies, listed)
 	}
-	status, body = harness.call(test, http.MethodPost, specsPath, deployBody("changed"))
-	if status != http.StatusAccepted || specVersionOf(test, body) != 2 || len(harness.store.specs) != 2 {
-		test.Errorf("版 2 と同じ中身なら版 2 のままのはずが %d、%s でした(新しい版の暗号文を復号して比べられていません)", status, body)
-	}
-	status, body = harness.call(test, http.MethodPost, specsPath, strings.Replace(deployBody("changed"), canaryValue()+`","secret":true}],"files"`, "other"+`","secret":true}],"files"`, 1))
-	if status != http.StatusAccepted || specVersionOf(test, body) != 3 {
-		test.Errorf("秘密の値が違えば版 3 のはずが %d、%s でした", status, body)
-	}
-	for _, text := range []string{harness.logs.String(), body} {
+	for _, text := range bodies {
 		if strings.Contains(text, canaryValue()) {
 			test.Errorf("秘密の値が出ています: %s", text)
 		}
@@ -139,5 +144,70 @@ func TestAPI_DeploySecretsNeverLeak(test *testing.T) {
 				test.Errorf("%d で値が出ないはずが %d、%s、%s でした", testCase.wantStatus, status, body, harness.logs.String())
 			}
 		})
+	}
+}
+
+// TestAPI_DeployUndecryptable は、今の版の秘密の値を、暗号化したときと違う鍵でしか復号できないとき、
+// 同じ中身でも新しい版ができ、警告が出ても、応答にもログにも値が出ないことを確かめる。
+func TestAPI_DeployUndecryptable(test *testing.T) {
+	otherKey, err := secret.NewCipher(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
+	if err != nil {
+		test.Fatal(err)
+	}
+	harness := newAPIHarnessOpening(test, stubImages{}, newCipher(test), otherKey)
+	status, body := harness.call(test, http.MethodPost, "/api/v1/tenants/"+testTenant+"/workloads", secretBody("api", ""))
+	if status != http.StatusAccepted {
+		test.Fatalf("作成は 202 のはずが %d、%s でした", status, body)
+	}
+	specsPath := "/api/v1/workloads/" + harness.store.workloads[0].ID().String() + "/specs"
+	status, deployed := harness.call(test, http.MethodPost, specsPath, deployBody("visible"))
+	if status != http.StatusAccepted || specVersionOf(test, deployed) != 2 {
+		test.Fatalf("復号できなければ、同じ中身でも版 2 のはずが %d、%s でした", status, deployed)
+	}
+	if !strings.Contains(harness.logs.String(), "復号できない") {
+		test.Error("警告が出るはずです")
+	}
+	for _, text := range []string{harness.logs.String(), deployed, body} {
+		if strings.Contains(text, canaryValue()) {
+			test.Errorf("秘密の値が出ています: %s", text)
+		}
+	}
+}
+
+// internalAddressOf は、Workload の応答の internal_address を返す(null なら nil)。
+func internalAddressOf(test *testing.T, body string) any {
+	test.Helper()
+	var response map[string]any
+	if err := json.Unmarshal([]byte(body), &response); err != nil {
+		test.Fatalf("応答を読めません: %v: %s", err, body)
+	}
+	address, found := response["internal_address"]
+	if !found {
+		test.Fatalf("internal_address の項目がありません: %s", body)
+	}
+	return address
+}
+
+// TestAPI_RollbackInternalAddress は、巻き戻しの応答の internal_address が、戻した先の版のポートの有無になることを確かめる。
+// ポートの無い版に戻すと null、ポートのある版に戻すと値が入る。
+func TestAPI_RollbackInternalAddress(test *testing.T) {
+	harness := newAPIHarness(test, stubImages{}, newCipher(test))
+	status, body := harness.call(test, http.MethodPost, "/api/v1/tenants/"+testTenant+"/workloads", secretBody("api", ""))
+	if status != http.StatusAccepted || internalAddressOf(test, body) != nil {
+		test.Fatalf("ポートの無い版 1 で作られ、internal_address は null のはずが %d、%s でした", status, body)
+	}
+	base := "/api/v1/workloads/" + harness.store.workloads[0].ID().String()
+	withPorts := strings.Replace(deployBody("v"), `"image"`, `"ports":[{"name":"web","port":80,"protocol":"http"}],"image"`, 1)
+	status, body = harness.call(test, http.MethodPost, base+"/specs", withPorts)
+	if status != http.StatusAccepted || internalAddressOf(test, body) == nil {
+		test.Fatalf("ポートのある版 2 では値が入るはずが %d、%s でした", status, body)
+	}
+	status, body = harness.call(test, http.MethodPost, base+"/rollback", `{"version":1}`)
+	if status != http.StatusAccepted || internalAddressOf(test, body) != nil {
+		test.Errorf("ポートの無い版 1 に戻すと null のはずが %d、%s でした", status, body)
+	}
+	status, body = harness.call(test, http.MethodPost, base+"/rollback", `{"version":2}`)
+	if status != http.StatusAccepted || internalAddressOf(test, body) == nil {
+		test.Errorf("ポートのある版 2 に戻すと値が入るはずが %d、%s でした", status, body)
 	}
 }

@@ -68,6 +68,9 @@ func TestWorkloadService_DeployNewVersion(test *testing.T) {
 	if deployed.Record().Generation != workload.Record().Generation+1 || deployed.Status() != model.WorkloadProgressing {
 		test.Errorf("generation が増えて progressing のはずが %+v でした", deployed.Record())
 	}
+	if len(fixture.sealer.slots) == 0 {
+		test.Fatal("暗号化した値が1つも無く、置き場所の確認が空振りになります")
+	}
 	for _, slot := range fixture.sealer.slots {
 		if slot.Version != 2 || slot.WorkloadID != workload.ID().String() {
 			test.Errorf("暗号文は新しい版(2)の置き場所に結び付けるはずが %+v でした", slot)
@@ -157,6 +160,53 @@ func TestWorkloadService_DeployUndecryptable(test *testing.T) {
 	}
 }
 
+// TestWorkloadService_DeployDifferentSkipsDecrypt は、秘密でない項目がもう違うなら、秘密の値を復号しない(鍵を失っていても、
+// 警告なしに新しい版ができる)ことと、同じ形のときだけ復号することを確かめる。
+func TestWorkloadService_DeployDifferentSkipsDecrypt(test *testing.T) {
+	test.Run("秘密でない env が違えば、復号しない", func(test *testing.T) {
+		fixture := newWorkloadFixture(test)
+		workload := createDeployTarget(test, fixture)
+		fixture.sealer.openFail = secret.ErrUnknownKey
+		fixture.sealer.opens = 0
+		output := captureLog(test)
+		input := deployInput()
+		input.Env[0].Value = plain("changed")
+		deployed, err := fixture.svc.Deploy(test.Context(), workload.ID(), input)
+		if err != nil || deployed.SpecVersion() != 2 {
+			test.Fatalf("版 2 のはずが %v、%v でした", deployed.SpecVersion(), err)
+		}
+		if fixture.sealer.opens != 0 || strings.Contains(output.String(), "WARN") {
+			test.Errorf("復号も警告もしないはずが %d 回、%q でした", fixture.sealer.opens, output.String())
+		}
+	})
+	test.Run("形が同じなら、復号して比べる", func(test *testing.T) {
+		fixture := newWorkloadFixture(test)
+		workload := createDeployTarget(test, fixture)
+		fixture.sealer.opens = 0
+		if _, err := fixture.svc.Deploy(test.Context(), workload.ID(), deployInput()); err != nil || fixture.sealer.opens == 0 {
+			test.Errorf("復号して同じと判断するはずが %d 回、%v でした", fixture.sealer.opens, err)
+		}
+	})
+}
+
+// TestWorkloadService_DeployDeletedMeanwhile は、レジストリに問い合わせている間に削除が確定したら、同じ中身でも、
+// 何も変わらないと答えず、削除中として断ることを確かめる(保存の中で、もう一度確かめる)。
+func TestWorkloadService_DeployDeletedMeanwhile(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	workload := createDeployTarget(test, fixture)
+	fixture.images.onResolve = func() {
+		deleting := fixture.store.workloads[0]
+		deleting.RequestDelete(fixture.now)
+		fixture.store.workloads[0] = deleting
+	}
+	if _, err := fixture.svc.Deploy(test.Context(), workload.ID(), deployInput()); !errors.Is(err, model.ErrWorkloadDeleting) {
+		test.Errorf("同じ中身でも ErrWorkloadDeleting のはずが %v でした", err)
+	}
+	if fixture.store.writes != 0 {
+		test.Error("何も書かないはずです")
+	}
+}
+
 // TestWorkloadService_DeployVersionNumber は、巻き戻した後のデプロイが、一番大きい版 + 1 になることを確かめる。
 func TestWorkloadService_DeployVersionNumber(test *testing.T) {
 	fixture := newWorkloadFixture(test)
@@ -168,7 +218,7 @@ func TestWorkloadService_DeployVersionNumber(test *testing.T) {
 			test.Fatal(err)
 		}
 	}
-	rolled, err := fixture.svc.Rollback(test.Context(), workload.ID(), 1)
+	rolled, err := fixture.svc.Rollback(test.Context(), workload.ID(), model.SpecVersion(1))
 	if err != nil || rolled.SpecVersion() != 1 {
 		test.Fatalf("版 1 に戻るはずが %v、%v でした", rolled.SpecVersion(), err)
 	}
@@ -275,35 +325,21 @@ func TestWorkloadService_Rollback(test *testing.T) {
 	}
 	test.Run("前の版に戻り、新しい版は作らず、その版のポートの有無になる", func(test *testing.T) {
 		fixture, id := prepare(test)
-		rolled, err := fixture.svc.Rollback(test.Context(), id, 1)
+		rolled, err := fixture.svc.Rollback(test.Context(), id, model.SpecVersion(1))
 		if err != nil || rolled.SpecVersion() != 1 || len(fixture.store.specs) != 2 || rolled.InternalAddress() == nil {
 			test.Errorf("版 1 で版は増えず、アドレスがあるはずが %v、%v でした", rolled.Record(), err)
 		}
 	})
 	test.Run("今の版を指すと、何も書かない", func(test *testing.T) {
 		fixture, id := prepare(test)
-		if _, err := fixture.svc.Rollback(test.Context(), id, 2); err != nil || fixture.store.writes != 0 {
+		if _, err := fixture.svc.Rollback(test.Context(), id, model.SpecVersion(2)); err != nil || fixture.store.writes != 0 {
 			test.Errorf("何も書かないはずが %v、書き込み %d でした", err, fixture.store.writes)
 		}
 	})
 	test.Run("無い版は ErrSpecNotFound", func(test *testing.T) {
 		fixture, id := prepare(test)
-		if _, err := fixture.svc.Rollback(test.Context(), id, 9); !errors.Is(err, model.ErrSpecNotFound) {
+		if _, err := fixture.svc.Rollback(test.Context(), id, model.SpecVersion(9)); !errors.Is(err, model.ErrSpecNotFound) {
 			test.Errorf("ErrSpecNotFound のはずが %v でした", err)
-		}
-	})
-	test.Run("int32 を超える版は ErrSpecNotFound で、DB を呼ばない", func(test *testing.T) {
-		fixture, id := prepare(test)
-		fixture.store.calls = nil
-		if _, err := fixture.svc.Rollback(test.Context(), id, 1<<40); !errors.Is(err, model.ErrSpecNotFound) || len(fixture.store.calls) != 0 {
-			test.Errorf("DB を呼ばず ErrSpecNotFound のはずが %v、%v でした", err, fixture.store.calls)
-		}
-	})
-	test.Run("0 以下の版は入力の不正", func(test *testing.T) {
-		fixture, id := prepare(test)
-		var inputErr *model.InputError
-		if _, err := fixture.svc.Rollback(test.Context(), id, 0); !errors.As(err, &inputErr) {
-			test.Errorf("InputError のはずが %v でした", err)
 		}
 	})
 	test.Run("削除中は断る", func(test *testing.T) {
@@ -311,13 +347,13 @@ func TestWorkloadService_Rollback(test *testing.T) {
 		if _, err := fixture.svc.Delete(test.Context(), id); err != nil {
 			test.Fatal(err)
 		}
-		if _, err := fixture.svc.Rollback(test.Context(), id, 1); !errors.Is(err, model.ErrWorkloadDeleting) {
+		if _, err := fixture.svc.Rollback(test.Context(), id, model.SpecVersion(1)); !errors.Is(err, model.ErrWorkloadDeleting) {
 			test.Errorf("ErrWorkloadDeleting のはずが %v でした", err)
 		}
 	})
 	test.Run("Workload が無ければ ErrWorkloadNotFound", func(test *testing.T) {
 		fixture := newWorkloadFixture(test)
-		if _, err := fixture.svc.Rollback(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", 1); !errors.Is(err, model.ErrWorkloadNotFound) {
+		if _, err := fixture.svc.Rollback(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", model.SpecVersion(1)); !errors.Is(err, model.ErrWorkloadNotFound) {
 			test.Errorf("ErrWorkloadNotFound のはずが %v でした", err)
 		}
 	})

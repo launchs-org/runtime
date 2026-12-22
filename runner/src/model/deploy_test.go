@@ -13,12 +13,35 @@ func deployTarget(test *testing.T) Workload {
 	return NewWorkload("wl-1", "tenant-1", request, testNow())
 }
 
+// publishedWith は、ポートの有無を指定して、版 version として公開した Spec を作る。
+func publishedWith(test *testing.T, version int, hasPorts bool) Spec {
+	test.Helper()
+	input := validSpecInput()
+	input.Ports = nil
+	if hasPorts {
+		input.Ports = []PortInput{{Name: "http", Port: 80, Protocol: "http"}}
+	}
+	spec, err := NewSpec("", input, testLimits())
+	if err != nil {
+		test.Fatal(err)
+	}
+	return spec.Publish(version, "docker.io/library/nginx@sha256:abc", testNow())
+}
+
+// TestDeployState_NextVersion は、新しい版の番号が、一番大きい版 + 1 になる(今の版ではない)ことを確かめる。
+func TestDeployState_NextVersion(test *testing.T) {
+	state := DeployState{LatestVersion: 5}
+	if state.NextVersion() != 6 {
+		test.Errorf("6 のはずが %d でした", state.NextVersion())
+	}
+}
+
 // TestWorkload_Deploy は、デプロイが版と generation とポートの有無を変え、削除中なら断ることを確かめる。
 func TestWorkload_Deploy(test *testing.T) {
 	later := testNow().Add(time.Minute)
 	test.Run("版が切り替わり、generation が増え、ポートの有無と updated_at が変わる", func(test *testing.T) {
 		workload := deployTarget(test)
-		if err := workload.Deploy(4, true, later); err != nil {
+		if err := workload.Deploy(publishedWith(test, 4, true), later); err != nil {
 			test.Fatal(err)
 		}
 		record := workload.Record()
@@ -28,7 +51,7 @@ func TestWorkload_Deploy(test *testing.T) {
 	})
 	test.Run("ポートの無い版にすると、internal_address が無くなる", func(test *testing.T) {
 		workload := NewWorkload("wl-1", "tenant-1", newTestRequest(test, "api", 1, []PortInput{{Name: "http", Port: 80, Protocol: "http"}}), testNow())
-		if err := workload.Deploy(2, false, later); err != nil || workload.InternalAddress() != nil {
+		if err := workload.Deploy(publishedWith(test, 2, false), later); err != nil || workload.InternalAddress() != nil {
 			test.Errorf("アドレスが無くなるはずが %v、%v でした", err, workload.InternalAddress())
 		}
 	})
@@ -36,7 +59,7 @@ func TestWorkload_Deploy(test *testing.T) {
 		workload := deployTarget(test)
 		workload.RequestDelete(testNow())
 		before := workload.Record().Generation
-		if err := workload.Deploy(2, false, later); !errors.Is(err, ErrWorkloadDeleting) || workload.Record().Generation != before || workload.SpecVersion() != 1 {
+		if err := workload.Deploy(publishedWith(test, 2, false), later); !errors.Is(err, ErrWorkloadDeleting) || workload.Record().Generation != before || workload.SpecVersion() != 1 {
 			test.Errorf("ErrWorkloadDeleting で変わらないはずが %v でした", err)
 		}
 	})
@@ -44,7 +67,7 @@ func TestWorkload_Deploy(test *testing.T) {
 		record := deployTarget(test).Record()
 		record.TenantDeleting = true
 		workload := RestoreWorkload(record)
-		if err := workload.Deploy(2, false, later); !errors.Is(err, ErrTenantDeleting) {
+		if err := workload.Deploy(publishedWith(test, 2, false), later); !errors.Is(err, ErrTenantDeleting) {
 			test.Errorf("ErrTenantDeleting のはずが %v でした", err)
 		}
 	})
@@ -56,7 +79,7 @@ func TestWorkload_Rollback(test *testing.T) {
 	withPorts := &SpecRecord{Version: 1, Ports: []PortRecord{{Name: "http", Port: 80, Protocol: "http"}}}
 	test.Run("今と違う版なら切り替わる", func(test *testing.T) {
 		workload := deployTarget(test)
-		if err := workload.Deploy(2, false, later); err != nil {
+		if err := workload.Deploy(publishedWith(test, 2, false), later); err != nil {
 			test.Fatal(err)
 		}
 		if err := workload.Rollback(1, withPorts, later.Add(time.Minute)); err != nil {
@@ -82,6 +105,14 @@ func TestWorkload_Rollback(test *testing.T) {
 		workload := deployTarget(test)
 		if err := workload.Rollback(9, nil, later); !errors.Is(err, ErrSpecNotFound) {
 			test.Errorf("ErrSpecNotFound のはずが %v でした", err)
+		}
+	})
+	test.Run("削除中の Tenant の中の Workload は、巻き戻しを断り、版を変えない", func(test *testing.T) {
+		record := deployTarget(test).Record()
+		record.TenantDeleting = true
+		workload := RestoreWorkload(record)
+		if err := workload.Rollback(2, &SpecRecord{Version: 2}, later); !errors.Is(err, ErrTenantDeleting) || workload.SpecVersion() != 1 {
+			test.Errorf("ErrTenantDeleting で版が変わらないはずが %v、版 %d でした", err, workload.SpecVersion())
 		}
 	})
 	test.Run("削除中は、版が無くても削除中として断る", func(test *testing.T) {

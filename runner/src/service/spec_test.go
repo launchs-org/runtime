@@ -45,3 +45,28 @@ func checkSpecPaging(test *testing.T, fixture *workloadFixture, id sharedmodel.W
 		test.Errorf("残りは v1 のはずが %d、%v でした", len(next.Items), err)
 	}
 }
+
+// TestWorkloadService_ListSpecsCutBySize は、中身の大きさの上限を repository に渡し、大きさで切ったときも続きの cursor を返すことを確かめる。
+func TestWorkloadService_ListSpecsCutBySize(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	created, err := fixture.svc.Create(test.Context(), testTenantID, validInput())
+	if err != nil {
+		test.Fatal(err)
+	}
+	fixture.store.specs = append(fixture.store.specs, model.SpecRecord{WorkloadID: created.ID(), Version: 2})
+	fixture.store.cutBySize = true
+	page, err := fixture.svc.ListSpecs(test.Context(), created.ID(), 10, "")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if fixture.store.listedMaxBytes != 8<<20 {
+		test.Errorf("上限は 8MiB のはずが %d でした", fixture.store.listedMaxBytes)
+	}
+	if page.NextCursor == "" || page.Items[len(page.Items)-1].Version() != 1 {
+		test.Errorf("大きさで切ったら、最後に返した版(1)からの cursor を返すはずが %q でした", page.NextCursor)
+	}
+	next, err := model.DecodeSpecCursor(page.NextCursor)
+	if err != nil || next.Version != 1 {
+		test.Errorf("cursor は版 1 を指すはずが %v、%v でした", next, err)
+	}
+}

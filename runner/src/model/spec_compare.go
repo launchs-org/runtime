@@ -17,11 +17,24 @@ import (
 //
 // 秘密の値が復号してある Spec どうしで呼ぶ(RestoreSpecWithSecrets)。復号していない Spec の秘密の値は空なので、比べても意味が無い。
 func (spec Spec) SameContent(other Spec) bool {
+	return spec.sameWith(other, true)
+}
+
+// SameNonSecret は、秘密の値の中身を除いて、2つの Spec が同じかを返す(秘密の項目は、名前と secret の印だけを比べる)。
+// 復号していない Spec でも比べられる。これで違えば、秘密の値を復号しなくても「違う中身」と決まるので、
+// 復号できない(鍵を失った)今の版でも、違う中身のデプロイが、復号の失敗の警告なしに通るようにするため。
+func (spec Spec) SameNonSecret(other Spec) bool {
+	return spec.sameWith(other, false)
+}
+
+// sameWith は、SameContent と SameNonSecret の本体。secrets が true なら、秘密の値の中身も比べる。
+func (spec Spec) sameWith(other Spec, secrets bool) bool {
 	return spec.digest == other.digest &&
 		sameStrings(spec.command, other.command) && sameStrings(spec.args, other.args) &&
 		spec.resources == other.resources &&
 		spec.stopGraceSeconds == other.stopGraceSeconds && spec.deployTimeoutSeconds == other.deployTimeoutSeconds &&
-		sameEnv(spec.env, other.env) && sameFiles(spec.files, other.files) && samePorts(spec.ports, other.ports)
+		samePorts(spec.ports, other.ports) &&
+		sameEnv(spec.env, other.env, secrets) && sameFiles(spec.files, other.files, secrets)
 }
 
 // sameStrings は、順番まで同じかを返す。省いた(nil)と空の配列は、どちらも「指定なし」なので同じ。
@@ -35,7 +48,8 @@ func sameValue(left, right secret.Value) bool {
 }
 
 // sameEnv は、環境変数の一覧が、並び順を無視して同じかを返す。name は一覧の中で一意(作るときに確かめている)。
-func sameEnv(left, right []EnvVar) bool {
+// secrets が false なら、秘密の項目の値は比べない。
+func sameEnv(left, right []EnvVar, secrets bool) bool {
 	if len(left) != len(right) {
 		return false
 	}
@@ -45,15 +59,15 @@ func sameEnv(left, right []EnvVar) bool {
 	}
 	for _, env := range left {
 		found, ok := byName[env.name]
-		if !ok || found.secret != env.secret || !sameValue(found.value, env.value) {
+		if !ok || found.secret != env.secret || ((secrets || !env.secret) && !sameValue(found.value, env.value)) {
 			return false
 		}
 	}
 	return true
 }
 
-// sameFiles は、ファイルの一覧が、並び順を無視して同じかを返す。path は一覧の中で一意。
-func sameFiles(left, right []File) bool {
+// sameFiles は、ファイルの一覧が、並び順を無視して同じかを返す。path は一覧の中で一意。secrets の扱いは sameEnv と同じ。
+func sameFiles(left, right []File, secrets bool) bool {
 	if len(left) != len(right) {
 		return false
 	}
@@ -63,7 +77,7 @@ func sameFiles(left, right []File) bool {
 	}
 	for _, file := range left {
 		found, ok := byPath[file.path]
-		if !ok || found.secret != file.secret || !sameValue(found.content, file.content) {
+		if !ok || found.secret != file.secret || ((secrets || !file.secret) && !sameValue(found.content, file.content)) {
 			return false
 		}
 	}

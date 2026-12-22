@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/launchs-org/shared/secret"
 )
@@ -147,6 +149,101 @@ func TestSpec_RestoreWithSecrets(test *testing.T) {
 			}
 			if strings.Contains(err.Error(), "s3cr3t") {
 				test.Errorf("エラーの文に値が出ています: %v", err)
+			}
+		})
+	}
+}
+
+// TestSpec_SameNonSecret は、秘密の値を除いた比較が、秘密の値の中身だけを無視し、他の違いは見逃さないことを確かめる。
+func TestSpec_SameNonSecret(test *testing.T) {
+	base := publishedSpec(test, richSpecInput(), compareDigest)
+	cases := []struct {
+		name   string
+		mutate func(input *SpecInput)
+		same   bool
+	}{
+		{"秘密の env の値だけが違う", func(input *SpecInput) { input.Env[1].Value = plain("other") }, true},
+		{"秘密のファイルの中身だけが違う", func(input *SpecInput) { input.Files[1].Content = plain("other") }, true},
+		{"秘密でない env の値が違う", func(input *SpecInput) { input.Env[0].Value = plain("v2") }, false},
+		{"秘密でないファイルの中身が違う", func(input *SpecInput) { input.Files[0].Content = plain("B") }, false},
+		{"secret の印が違う", func(input *SpecInput) { input.Env[0].Secret = true }, false},
+		{"ポートが違う", func(input *SpecInput) { input.Ports[0].Port = 81 }, false},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			input := richSpecInput()
+			testCase.mutate(&input)
+			if got := base.SameNonSecret(publishedSpec(test, input, compareDigest)); got != testCase.same {
+				test.Errorf("同じかは %v のはずが %v でした", testCase.same, got)
+			}
+		})
+	}
+}
+
+// TestSpec_SameFilesAndPorts は、ファイルとポートの比べ方を、1つずつの違いで確かめる(env の比べ方の確認が、ここで抜けないように)。
+func TestSpec_SameFilesAndPorts(test *testing.T) {
+	file := func(path, content string, isSecret bool) File {
+		return File{path: path, content: secret.NewValue(content), secret: isSecret}
+	}
+	test.Run("ファイルは path だけが違えば違う", func(test *testing.T) {
+		if sameFiles([]File{file("/a", "x", false)}, []File{file("/b", "x", false)}, true) {
+			test.Error("path が違えば違うはずです")
+		}
+	})
+	test.Run("ファイルは秘密でない中身だけが違えば違う(secrets を比べなくても)", func(test *testing.T) {
+		if sameFiles([]File{file("/a", "x", false)}, []File{file("/a", "y", false)}, false) {
+			test.Error("秘密でない中身が違えば違うはずです")
+		}
+	})
+	test.Run("ファイルは秘密の中身だけが違えば、secrets を比べるときだけ違う", func(test *testing.T) {
+		left, right := []File{file("/a", "x", true)}, []File{file("/a", "y", true)}
+		if sameFiles(left, right, true) || !sameFiles(left, right, false) {
+			test.Error("秘密の中身は secrets を比べるときだけ見るはずです")
+		}
+	})
+	port := func(name string, number int) Port { return Port{name: Name(name), number: number, protocol: "http"} }
+	test.Run("ポートが1つ増えれば違う", func(test *testing.T) {
+		if samePorts([]Port{port("a", 1)}, []Port{port("a", 1), port("b", 2)}) {
+			test.Error("ポートが増えれば違うはずです")
+		}
+	})
+	test.Run("同じ数でも、1つが別のポートなら違う", func(test *testing.T) {
+		if samePorts([]Port{port("a", 1), port("b", 2)}, []Port{port("a", 1), port("c", 2)}) {
+			test.Error("name が違えば違うはずです")
+		}
+	})
+}
+
+// TestSpec_EveryFieldIsCompared は、Spec の項目を足したのに、比較に入れ忘れることを防ぐ。
+// すべての項目を1つずつ変えて、比較に効くか(効かないと決めたものだけが同じ)を確かめ、項目の数が表と合うかも見る。
+func TestSpec_EveryFieldIsCompared(test *testing.T) {
+	base := publishedSpec(test, richSpecInput(), compareDigest)
+	cases := map[string]struct {
+		mutate func(spec *Spec)
+		same   bool // 比べない項目なら true
+	}{
+		"version":              {func(spec *Spec) { spec.version = 9 }, true},
+		"image":                {func(spec *Spec) { spec.image = "other:1" }, true},
+		"digest":               {func(spec *Spec) { spec.digest = "docker.io/library/nginx@sha256:zzz" }, false},
+		"command":              {func(spec *Spec) { spec.command = []string{"other"} }, false},
+		"args":                 {func(spec *Spec) { spec.args = []string{"other"} }, false},
+		"env":                  {func(spec *Spec) { spec.env = spec.env[:1] }, false},
+		"files":                {func(spec *Spec) { spec.files = spec.files[:1] }, false},
+		"ports":                {func(spec *Spec) { spec.ports = spec.ports[:1] }, false},
+		"resources":            {func(spec *Spec) { spec.resources.CPUMillis++ }, false},
+		"stopGraceSeconds":     {func(spec *Spec) { spec.stopGraceSeconds++ }, false},
+		"deployTimeoutSeconds": {func(spec *Spec) { spec.deployTimeoutSeconds++ }, false},
+		"createdAt":            {func(spec *Spec) { spec.createdAt = spec.createdAt.Add(time.Hour) }, true},
+	}
+	if fields := reflect.TypeFor[Spec]().NumField(); len(cases) != fields {
+		test.Fatalf("Spec の項目は %d 個なのに、表は %d 個です。足した項目を比べるか、比べないと決めて表に足してください", fields, len(cases))
+	}
+	for name, testCase := range cases {
+		test.Run(name, func(test *testing.T) {
+			changed := base
+			testCase.mutate(&changed)
+			if got := base.SameContent(changed); got != testCase.same {
+				test.Errorf("%s を変えたときの「同じ」は %v のはずが %v でした", name, testCase.same, got)
 			}
 		})
 	}

@@ -17,20 +17,20 @@ type DeployChange struct {
 	Spec     SpecRecord
 }
 
-// CheckAcceptsChange は、変えてよい状態かを確かめる。削除中の Workload と、削除中の Tenant の中の Workload は変えられない
-// (ErrWorkloadDeleting、ErrTenantDeleting)。レジストリに問い合わせる前に断るために、service が使う。
-func (workload Workload) CheckAcceptsChange() error {
-	return workload.checkChangeable()
+// NextVersion は、新しい版の番号を返す(一番大きい版 + 1)。
+// 巻き戻した後でも、使った番号を使い回さないため、今の版ではなく一番大きい版から決める。
+func (state DeployState) NextVersion() int {
+	return state.LatestVersion + 1
 }
 
-// Deploy は、新しい版に切り替える。版は、呼ぶ側が決めた番号(一番大きい版 + 1)。
+// Deploy は、公開した Spec の版に切り替える。版は spec の番号(DeployState.NextVersion)。
 // ポートの有無も切り替わるので、応答の internal_address が新しい版のものになる。
 // あるべき状態が変わるので、generation を 1 増やす(watcher が見直すまで progressing になる)。
-func (workload *Workload) Deploy(version int, hasPorts bool, now time.Time) error {
-	if err := workload.checkChangeable(); err != nil {
+func (workload *Workload) Deploy(spec Spec, now time.Time) error {
+	if err := workload.CheckAcceptsChange(); err != nil {
 		return err
 	}
-	workload.switchSpec(version, hasPorts, now)
+	workload.switchSpec(spec.Version(), len(spec.Ports()) > 0, now)
 	return nil
 }
 
@@ -39,7 +39,7 @@ func (workload *Workload) Deploy(version int, hasPorts bool, now time.Time) erro
 // 今の版を指したときは何も変えない(PaaS が送り直しても、generation と updated_at が動かず、progressing に戻らないようにするため)。
 // 新しい版は作らない。
 func (workload *Workload) Rollback(version int, target *SpecRecord, now time.Time) error {
-	if err := workload.checkChangeable(); err != nil {
+	if err := workload.CheckAcceptsChange(); err != nil {
 		return err
 	}
 	if target == nil {

@@ -462,13 +462,13 @@ func TestWorkloadRepository_Specs(test *testing.T) {
 			test.Fatal(err)
 		}
 	}
-	first, err := fixture.repo.ListSpecs(test.Context(), workload.ID(), nil, 2)
-	if err != nil || len(first) != 2 || first[0].Version() != 3 || first[1].Version() != 2 {
-		test.Fatalf("新しい順に v3、v2 のはずが %v でした", err)
+	first, more, err := fixture.repo.ListSpecs(test.Context(), workload.ID(), nil, 2, 1<<20)
+	if err != nil || len(first) != 2 || first[0].Version() != 3 || first[1].Version() != 2 || !more {
+		test.Fatalf("新しい順に v3、v2 と続きのはずが %v、%v でした", more, err)
 	}
-	next, err := fixture.repo.ListSpecs(test.Context(), workload.ID(), &model.SpecCursor{Version: 2}, 2)
-	if err != nil || len(next) != 1 || next[0].Version() != 1 {
-		test.Errorf("続きは v1 のはずが %v でした", err)
+	next, more, err := fixture.repo.ListSpecs(test.Context(), workload.ID(), &model.SpecCursor{Version: 2}, 2, 1<<20)
+	if err != nil || len(next) != 1 || next[0].Version() != 1 || more {
+		test.Errorf("続きは v1 だけのはずが %v、%v でした", more, err)
 	}
 	if _, err := fixture.repo.GetSpec(test.Context(), workload.ID(), 9); !errors.Is(err, model.ErrSpecNotFound) {
 		test.Errorf("無い版は ErrSpecNotFound のはずが %v でした", err)
@@ -476,7 +476,7 @@ func TestWorkloadRepository_Specs(test *testing.T) {
 	if _, err := fixture.repo.GetSpec(test.Context(), "00000000-0000-7000-8000-000000000000", 1); !errors.Is(err, model.ErrWorkloadNotFound) {
 		test.Errorf("無い Workload は ErrWorkloadNotFound のはずが %v でした", err)
 	}
-	if _, err := fixture.repo.ListSpecs(test.Context(), "00000000-0000-7000-8000-000000000000", nil, 2); !errors.Is(err, model.ErrWorkloadNotFound) {
+	if _, _, err := fixture.repo.ListSpecs(test.Context(), "00000000-0000-7000-8000-000000000000", nil, 2, 1<<20); !errors.Is(err, model.ErrWorkloadNotFound) {
 		test.Errorf("無い Workload は ErrWorkloadNotFound のはずが %v でした", err)
 	}
 	spec, err := fixture.repo.GetSpec(test.Context(), workload.ID(), 1)

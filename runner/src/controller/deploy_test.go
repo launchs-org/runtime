@@ -19,8 +19,8 @@ func (fake *fakeWorkloadService) Deploy(_ context.Context, _ sharedmodel.Workloa
 }
 
 // Rollback は、受け取った版を記録する。
-func (fake *fakeWorkloadService) Rollback(_ context.Context, _ sharedmodel.WorkloadID, version int) (model.Workload, error) {
-	fake.called, fake.version = "rollback", version
+func (fake *fakeWorkloadService) Rollback(_ context.Context, _ sharedmodel.WorkloadID, version model.SpecVersion) (model.Workload, error) {
+	fake.called, fake.version = "rollback", version.Int()
 	return fake.workload, fake.err
 }
 
@@ -103,7 +103,8 @@ func TestWorkloadController_Rollback(test *testing.T) {
 		{"版が数でなければ 400", path, `{"version":"1"}`, nil, 400, codeInvalidRequest, false},
 		{"版が無ければ 404", path, `{"version":9}`, model.ErrSpecNotFound, 404, codeNotFound, true},
 		{"削除中なら 409 deleting", path, `{"version":1}`, model.ErrWorkloadDeleting, 409, codeDeleting, true},
-		{"service が断った入力は 400", path, `{"version":0}`, model.NewInputError("version", "1 以上にしてください"), 400, codeInvalidRequest, true},
+		{"0 以下の版は 400(service を呼ばない)", path, `{"version":0}`, nil, 400, codeInvalidRequest, false},
+		{"int32 を超える版は 404(service を呼ばない)", path, `{"version":4294967296}`, nil, 404, codeNotFound, false},
 		{"Workload の ID が UUID でなければ 404", "/api/v1/workloads/abc/rollback", `{"version":1}`, nil, 404, codeNotFound, false},
 	}
 	for _, testCase := range cases {

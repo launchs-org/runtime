@@ -34,7 +34,9 @@ type WorkloadStore interface {
 	// GetSpec は Spec の1つの版を読む。無ければ model.ErrSpecNotFound(Workload が無ければ model.ErrWorkloadNotFound)。
 	GetSpec(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Spec, error)
 	// ListSpecs は、版の新しい順に、cursor の次から最大 limit 件返す。Workload が無ければ model.ErrWorkloadNotFound。
-	ListSpecs(ctx context.Context, id sharedmodel.WorkloadID, after *model.SpecCursor, limit int) ([]model.Spec, error)
+	// 中身(env の値と files の中身)の合計が maxContentBytes を超える手前で切る(最低 1 件は返す)。
+	// 続きがあれば 2つ目の戻り値が true。
+	ListSpecs(ctx context.Context, id sharedmodel.WorkloadID, after *model.SpecCursor, limit int, maxContentBytes int64) ([]model.Spec, bool, error)
 }
 
 // TenantReader は、Workload の作成の前に Tenant があるかを確かめる操作(TenantStore の一部)。
@@ -66,7 +68,7 @@ type SecretSealer interface {
 	Seal(value secret.Value, slot secret.Slot) (secret.Sealed, error)
 }
 
-// WorkloadService は Workload と Spec の作成、取得、一覧、台数の変更、削除の手順を組み立てる。
+// WorkloadService は Workload と Spec の作成、取得、一覧、台数の変更、デプロイ、巻き戻し、削除の手順を組み立てる。
 type WorkloadService struct {
 	store   WorkloadStore
 	tenants TenantReader

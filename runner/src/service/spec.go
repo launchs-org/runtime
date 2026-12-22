@@ -8,6 +8,10 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
+// specListContentBytes は、Spec の一覧の1ページに入れる、env の値と files の中身の合計の上限(8MiB)。
+// 1つの Spec は 1MiB までなので、件数の上限(limit)だけでは、応答が数十 MiB になり得る。超える手前で切り、next_cursor で続けさせる。
+const specListContentBytes = 8 << 20
+
 // GetSpec は、Spec の1つの版を返す。
 func (svc *WorkloadService) GetSpec(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Spec, error) {
 	spec, err := svc.store.GetSpec(ctx, id, version)
@@ -30,14 +34,13 @@ func (svc *WorkloadService) ListSpecs(ctx context.Context, id sharedmodel.Worklo
 		}
 		after = &decoded
 	}
-	specs, err := svc.store.ListSpecs(ctx, id, after, limit+1)
+	specs, more, err := svc.store.ListSpecs(ctx, id, after, limit, specListContentBytes)
 	if err != nil {
 		return model.SpecPage{}, fmt.Errorf("Spec の一覧の取得: %w", err)
 	}
 	page := model.SpecPage{Items: specs}
-	if len(specs) > limit {
-		page.Items = specs[:limit]
-		page.NextCursor = model.SpecCursor{Version: page.Items[limit-1].Version()}.Encode()
+	if more && len(specs) > 0 {
+		page.NextCursor = model.SpecCursor{Version: specs[len(specs)-1].Version()}.Encode()
 	}
 	return page, nil
 }

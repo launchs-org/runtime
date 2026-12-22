@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"reflect"
 
 	"gorm.io/gorm"
@@ -16,9 +17,10 @@ import (
 // ロックの順番は Tenant → Workload。Tenant の削除の受け付け(Tenant を FOR UPDATE でロックする)と同時に走っても、
 // 削除中の Tenant の中を変えてしまわない(dev-docs/database.md の「同時の要求の扱い」)。
 //
-// ロックと読み込みは、別の文にする。1つの文で JOIN と FOR UPDATE を使うと、ロックを待った後の読み直しで、
-// 結合した表(今の版の Spec)の行が、待つ前の古いものになることがある。
-// 別の文なら、ロックを取った後の最新の行を読めるので、デプロイで版が変わった後でも、ポートの有無が正しい。
+// ロックと読み込みは、別の文にする。1つの文で JOIN と FOR UPDATE を使うと、PostgreSQL は、ロックを待った後に
+// ロックした表の行だけを読み直し、結合した表(今の版の Spec)の行は、待つ前のものを使うことがあるため。
+// 別の文なら、ロックを取った後の最新の行を、結合も含めて読めるので、デプロイで版が変わった後でも、ポートの有無が正しい。
+// (この環境では、1つの文にしても、古い行を読む症状を再現できていない。決まりとして、別の文を保つ)
 func lockWorkload(tx *gorm.DB, id sharedmodel.WorkloadID) (model.Workload, error) {
 	// ロックの順番を守るため、Tenant の ID を、ロックせずに先に読む(Workload の Tenant は変わらない)
 	var owner struct {
@@ -44,7 +46,7 @@ func lockWorkload(tx *gorm.DB, id sharedmodel.WorkloadID) (model.Workload, error
 
 // runnerWriteColumns は、runner が変える列を返す。status などの watcher の列には触れない。
 func runnerWriteColumns() []string {
-	return []string{"count", "spec_version", "generation", "delete_requested_at", "updated_at"}
+	return []string{"count", "spec_version", "restart_generation", "generation", "delete_requested_at", "updated_at"}
 }
 
 // saveWorkload は、変えた Workload を書く。何も変わっていなければ書かない(updated_at も動かさない)。
@@ -112,8 +114,11 @@ func (repo *WorkloadRepository) Deploy(ctx context.Context, id sharedmodel.Workl
 			return err
 		}
 		current, err := readSpecRecord(tx, id, workload.SpecVersion())
-		if err != nil || current == nil {
-			return fmt.Errorf("今の版の Spec の読み込み: %w", orMissing(err))
+		if err != nil {
+			return fmt.Errorf("今の版の Spec の読み込み: %w", err)
+		}
+		if current == nil {
+			return specRowMissing(ctx, id, workload.SpecVersion())
 		}
 		var latest int
 		if err := tx.Table("specs").Select("COALESCE(MAX(version), 0)").Where("workload_id = ?", id.String()).Scan(&latest).Error; err != nil {
@@ -146,38 +151,9 @@ func (repo *WorkloadRepository) Deploy(ctx context.Context, id sharedmodel.Workl
 	return result, nil
 }
 
-// orMissing は、今の版の行が無いとき(外部キーがあるので起きないはずの不整合)に、原因の無いエラーにならないようにする。
-func orMissing(err error) error {
-	if err != nil {
-		return err
-	}
-	return model.ErrSpecNotFound
-}
-
-// Rollback は、Update と同じロックの下で、指定した版の Spec の行を読んで change に渡し、変わったときだけ保存する。
-func (repo *WorkloadRepository) Rollback(ctx context.Context, id sharedmodel.WorkloadID, version int, change func(workload *model.Workload, target *model.SpecRecord) error) (model.Workload, error) {
-	var result model.Workload
-	err := repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		workload, err := lockWorkload(tx, id)
-		if err != nil {
-			return err
-		}
-		target, err := readSpecRecord(tx, id, version)
-		if err != nil {
-			return err
-		}
-		changed := workload
-		if err := change(&changed, target); err != nil {
-			return err
-		}
-		if err := saveWorkload(tx, workload, changed); err != nil {
-			return err
-		}
-		result = changed
-		return nil
-	})
-	if err != nil {
-		return model.Workload{}, err
-	}
-	return result, nil
+// specRowMissing は、今の版の Spec の行が無いこと(外部キーがあるので起きないはずの不整合)を、内部のエラーとして返す。
+// 「版が見つからない」(404)にはしない。PaaS の入力の誤りではなく、DB の壊れなので、500 にして、ログに残す。
+func specRowMissing(ctx context.Context, id sharedmodel.WorkloadID, version int) error {
+	slog.ErrorContext(ctx, "今の版の Spec の行がありません。DB の不整合です", "workload_id", id.String(), "spec_version", version)
+	return fmt.Errorf("Workload %s の今の版 %d の Spec の行がありません", id, version)
 }

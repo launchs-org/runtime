@@ -25,9 +25,9 @@ func (fixture *workloadFixture) deployPlan(test *testing.T, value string, ports 
 		test.Fatal(err)
 	}
 	return func(state model.DeployState) (*model.DeployChange, error) {
-		published := spec.Publish(state.LatestVersion+1, "docker.io/library/nginx@sha256:bbb", time.Now())
+		published := spec.Publish(state.NextVersion(), "docker.io/library/nginx@sha256:bbb", time.Now())
 		workload := state.Workload
-		if err := workload.Deploy(published.Version(), len(published.Ports()) > 0, time.Now()); err != nil {
+		if err := workload.Deploy(published, time.Now()); err != nil {
 			return nil, err
 		}
 		record, err := published.Record(workload.ID(), fixture.cipher.Seal)

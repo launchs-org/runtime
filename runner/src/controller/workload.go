@@ -18,7 +18,7 @@ type WorkloadService interface {
 	Scale(ctx context.Context, id sharedmodel.WorkloadID, count *int) (model.Workload, error)
 	Delete(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
 	Deploy(ctx context.Context, id sharedmodel.WorkloadID, input model.SpecInput) (model.Workload, error)
-	Rollback(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Workload, error)
+	Rollback(ctx context.Context, id sharedmodel.WorkloadID, version model.SpecVersion) (model.Workload, error)
 	GetSpec(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Spec, error)
 	ListSpecs(ctx context.Context, id sharedmodel.WorkloadID, limit int, cursor string) (model.SpecPage, error)
 }
@@ -144,6 +144,18 @@ func workloadIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmo
 // 先に Workload 固有のものを見て、それ以外(入力の不正、cursor、Tenant、内部エラー)は writeTenantError に任せる。
 // エラーの code への対応は、controller だけが持つ(dev-docs/conventions.md)。
 func writeWorkloadError(ctx context.Context, writer http.ResponseWriter, err error) {
+	writeSpecError(ctx, writer, err, specFields{tooLarge: "spec", image: "spec.image"})
+}
+
+// specFields は、Spec の入力の誤りを、応答の details のどの項目の場所として返すかを決める。
+// Workload の作成は Spec が本文の中の spec にあり、デプロイは Spec が本文の一番上にあるので、場所が違う。
+type specFields struct {
+	tooLarge string // env と files の合計が大きすぎるときの場所
+	image    string // イメージが見つからないときの場所
+}
+
+// writeSpecError は、writeWorkloadError の本体。Spec の場所の違い(specFields)だけを呼ぶ側が決め、番号と code の対応は1か所にする。
+func writeSpecError(ctx context.Context, writer http.ResponseWriter, err error, fields specFields) {
 	switch {
 	case errors.Is(err, model.ErrWorkloadNotFound):
 		writeError(writer, http.StatusNotFound, codeNotFound, "Workload が見つかりません")
@@ -157,10 +169,10 @@ func writeWorkloadError(ctx context.Context, writer http.ResponseWriter, err err
 		writeError(writer, http.StatusConflict, codeQuotaExceeded, "Tenant の Workload の数が上限に達しています")
 	case errors.Is(err, model.ErrSpecTooLarge):
 		writeError(writer, http.StatusBadRequest, codeSpecTooLarge, "env と files の合計が 1MiB を超えています",
-			fieldDetail{Field: "spec", Message: "env の value と files の content の合計を 1MiB 以下にしてください"})
+			fieldDetail{Field: fields.tooLarge, Message: "env の value と files の content の合計を 1MiB 以下にしてください"})
 	case errors.Is(err, model.ErrImageNotFound):
 		writeError(writer, http.StatusBadRequest, codeImageNotFound, "イメージがレジストリに見つかりません",
-			fieldDetail{Field: "spec.image", Message: "イメージの名前とタグを確かめてください"})
+			fieldDetail{Field: fields.image, Message: "イメージの名前とタグを確かめてください"})
 	case errors.Is(err, model.ErrRegistryUnavailable):
 		// 原因(レジストリの応答など)はログにだけ出す
 		slog.WarnContext(ctx, "レジストリに問い合わせられませんでした", "error", err)
