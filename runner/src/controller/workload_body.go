@@ -39,25 +39,62 @@ type resourcesRequest struct {
 	EphemeralStorageMiB *int `json:"ephemeral_storage_mib"`
 }
 
+// probeRequest は、要求の1つの確認。省いた数の項目は nil。
+type probeRequest struct {
+	Type                string   `json:"type"`
+	Port                string   `json:"port"`
+	Path                string   `json:"path"`
+	Command             []string `json:"command"`
+	InitialDelaySeconds *int     `json:"initial_delay_seconds"`
+	PeriodSeconds       *int     `json:"period_seconds"`
+	TimeoutSeconds      *int     `json:"timeout_seconds"`
+	FailureThreshold    *int     `json:"failure_threshold"`
+}
+
+// healthCheckRequest は、要求のヘルスチェック。null の確認は省いたのと同じ。
+type healthCheckRequest struct {
+	Readiness *probeRequest `json:"readiness"`
+	Liveness  *probeRequest `json:"liveness"`
+}
+
+// input は、要求のヘルスチェックを model の入力にする。要求に無ければ nil。
+func (body *healthCheckRequest) input() *model.HealthCheckInput {
+	if body == nil {
+		return nil
+	}
+	return &model.HealthCheckInput{Readiness: body.Readiness.input(), Liveness: body.Liveness.input()}
+}
+
+// input は、要求の確認を model の入力にする。無ければ nil。
+func (body *probeRequest) input() *model.ProbeInput {
+	if body == nil {
+		return nil
+	}
+	return &model.ProbeInput{
+		Type: body.Type, Port: body.Port, Path: body.Path, Command: body.Command, InitialDelaySeconds: body.InitialDelaySeconds,
+		PeriodSeconds: body.PeriodSeconds, TimeoutSeconds: body.TimeoutSeconds, FailureThreshold: body.FailureThreshold,
+	}
+}
+
 // specRequest は、要求の Spec。
-// まだ使えない項目(health_check など)は、中身を読まずに受け取り、model が 400 にする。
+// まだ使えない項目(mounts など)は、中身を読まずに受け取り、model が 400 にする。
 // 知らない項目として断ると「そんな項目は無い」になり、まだ使えないことが伝わらないため。
 type specRequest struct {
-	Image                string            `json:"image"`
-	Command              []string          `json:"command"`
-	Args                 []string          `json:"args"`
-	Env                  []envRequest      `json:"env"`
-	Files                []fileRequest     `json:"files"`
-	Ports                []portBody        `json:"ports"`
-	Resources            *resourcesRequest `json:"resources"`
-	StopGraceSeconds     *int              `json:"stop_grace_seconds"`
-	DeployTimeoutSeconds *int              `json:"deploy_timeout_seconds"`
-	Retries              *int              `json:"retries"`
-	TimeoutSeconds       *int              `json:"timeout_seconds"`
-	ImagePullAuth        *json.RawMessage  `json:"image_pull_auth"`
-	HealthCheck          *json.RawMessage  `json:"health_check"`
-	Mounts               json.RawMessage   `json:"mounts"`
-	APIPermissions       json.RawMessage   `json:"api_permissions"`
+	Image                string              `json:"image"`
+	Command              []string            `json:"command"`
+	Args                 []string            `json:"args"`
+	Env                  []envRequest        `json:"env"`
+	Files                []fileRequest       `json:"files"`
+	Ports                []portBody          `json:"ports"`
+	Resources            *resourcesRequest   `json:"resources"`
+	StopGraceSeconds     *int                `json:"stop_grace_seconds"`
+	DeployTimeoutSeconds *int                `json:"deploy_timeout_seconds"`
+	Retries              *int                `json:"retries"`
+	TimeoutSeconds       *int                `json:"timeout_seconds"`
+	ImagePullAuth        *json.RawMessage    `json:"image_pull_auth"`
+	HealthCheck          *healthCheckRequest `json:"health_check"`
+	Mounts               json.RawMessage     `json:"mounts"`
+	APIPermissions       json.RawMessage     `json:"api_permissions"`
 }
 
 // listGiven は、まだ使えない一覧の項目が「送られた」かを返す。省略、null、空の配列は、送られていないのと同じ。
@@ -79,7 +116,7 @@ func (body specRequest) input() model.SpecInput {
 		Image: body.Image, Command: body.Command, Args: body.Args,
 		StopGraceSeconds: body.StopGraceSeconds, DeployTimeoutSeconds: body.DeployTimeoutSeconds,
 		Retries: body.Retries, TimeoutSeconds: body.TimeoutSeconds,
-		HealthCheckGiven: body.HealthCheck != nil, ImagePullAuthGiven: body.ImagePullAuth != nil,
+		HealthCheck: body.HealthCheck.input(), ImagePullAuthGiven: body.ImagePullAuth != nil,
 		MountsGiven: listGiven(body.Mounts), APIPermissionsGiven: listGiven(body.APIPermissions),
 	}
 	if body.Resources != nil {

@@ -85,6 +85,37 @@ func TestWorkloadController_DeployRejects(test *testing.T) {
 	}
 }
 
+// TestWorkloadController_Restart は、再起動が 202 を返し、エラーが番号と code に対応することを確かめる。
+func TestWorkloadController_Restart(test *testing.T) {
+	path := "/api/v1/workloads/" + validWorkloadID + "/restart"
+	cases := []struct {
+		name       string
+		path       string
+		serviceErr error
+		wantStatus int
+		wantCode   string
+		wantCalled bool
+	}{
+		{"受け付けたら 202", path, nil, 202, "", true},
+		{"削除中なら 409 deleting", path, model.ErrWorkloadDeleting, 409, codeDeleting, true},
+		{"job なら 409 not_supported_for_job", path, model.ErrNotSupportedForJob, 409, codeNotSupportedForJob, true},
+		{"無ければ 404", path, model.ErrWorkloadNotFound, 404, codeNotFound, true},
+		{"ID が UUID でなければ 404(service を呼ばない)", "/api/v1/workloads/abc/restart", nil, 404, codeNotFound, false},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			fake := &fakeWorkloadService{workload: newFakeWorkload(test), err: testCase.serviceErr}
+			recorder := callWorkloadAPI(test, fake, &fakeInstanceService{}, testRequest{http.MethodPost, testCase.path, ""})
+			if recorder.Code != testCase.wantStatus || (fake.called == "restart") != testCase.wantCalled {
+				test.Fatalf("%d で呼ぶかが %v のはずが %d、%q でした", testCase.wantStatus, testCase.wantCalled, recorder.Code, fake.called)
+			}
+			if testCase.wantCode != "" && decodeError(test, recorder).Code != testCase.wantCode {
+				test.Errorf("code が %s のはずが %s でした", testCase.wantCode, recorder.Body.String())
+			}
+		})
+	}
+}
+
 // TestWorkloadController_Rollback は、巻き戻しの本文(version)が service に渡り、エラーが番号と code に対応することを確かめる。
 func TestWorkloadController_Rollback(test *testing.T) {
 	path := "/api/v1/workloads/" + validWorkloadID + "/rollback"

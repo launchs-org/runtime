@@ -133,7 +133,8 @@ func TestNewSpec_Numbers(test *testing.T) {
 		{"stop_grace_seconds が 300 なら通る", func(input *SpecInput) { input.StopGraceSeconds = intPtr(300) }, ""},
 		{"stop_grace_seconds が 301 なら断る", func(input *SpecInput) { input.StopGraceSeconds = intPtr(301) }, "spec.stop_grace_seconds"},
 		{"stop_grace_seconds が負なら断る", func(input *SpecInput) { input.StopGraceSeconds = intPtr(-1) }, "spec.stop_grace_seconds"},
-		{"deploy_timeout_seconds が 1 なら通る", func(input *SpecInput) { input.DeployTimeoutSeconds = intPtr(1) }, ""},
+		{"deploy_timeout_seconds が下限の 30 なら通る", func(input *SpecInput) { input.DeployTimeoutSeconds = intPtr(30) }, ""},
+		{"deploy_timeout_seconds が 29 なら断る", func(input *SpecInput) { input.DeployTimeoutSeconds = intPtr(29) }, "spec.deploy_timeout_seconds"},
 		{"deploy_timeout_seconds が 0 なら断る", func(input *SpecInput) { input.DeployTimeoutSeconds = intPtr(0) }, "spec.deploy_timeout_seconds"},
 		{"deploy_timeout_seconds が上限ちょうどなら通る", func(input *SpecInput) { input.DeployTimeoutSeconds = intPtr(3600) }, ""},
 		{"deploy_timeout_seconds が上限 + 1 なら断る", func(input *SpecInput) { input.DeployTimeoutSeconds = intPtr(3601) }, "spec.deploy_timeout_seconds"},
@@ -303,7 +304,6 @@ func TestNewSpec_Unsupported(test *testing.T) {
 		apply func(input *SpecInput)
 		field string
 	}{
-		{"health_check", func(input *SpecInput) { input.HealthCheckGiven = true }, "spec.health_check"},
 		{"空でない mounts", func(input *SpecInput) { input.MountsGiven = true }, "spec.mounts"},
 		{"空でない api_permissions", func(input *SpecInput) { input.APIPermissionsGiven = true }, "spec.api_permissions"},
 		{"image_pull_auth", func(input *SpecInput) { input.ImagePullAuthGiven = true }, "spec.image_pull_auth"},

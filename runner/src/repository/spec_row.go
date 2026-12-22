@@ -10,7 +10,7 @@ import (
 )
 
 // specRow は、specs の行のうち、runner が書く列(dev-docs/database.md)。specs の列は runner だけが書く。
-// image_pull_auth、health_check、api_permissions、retries、timeout_seconds は、まだ使えない項目なので、持たず NULL のままにする。
+// image_pull_auth、api_permissions、retries、timeout_seconds は、まだ使えない項目なので、持たず NULL のままにする。
 // jsonb の列は、JSON の文字列のバイト列で持つ。秘密の値は、暗号化した形(ciphertext と key_id)だけが入る。
 type specRow struct {
 	WorkloadID           string    `gorm:"column:workload_id;primaryKey"`
@@ -22,6 +22,7 @@ type specRow struct {
 	Env                  []byte    `gorm:"column:env;type:jsonb"`
 	Files                []byte    `gorm:"column:files;type:jsonb"`
 	Ports                []byte    `gorm:"column:ports;type:jsonb"`
+	HealthCheck          []byte    `gorm:"column:health_check;type:jsonb"`
 	CPUMillis            int       `gorm:"column:cpu_millis"`
 	MemoryMiB            int       `gorm:"column:memory_mib"`
 	EphemeralStorageMiB  int       `gorm:"column:ephemeral_storage_mib"`
@@ -65,6 +66,12 @@ func newSpecRow(record model.SpecRecord) (specRow, error) {
 	if row.Ports, err = json.Marshal(record.Ports); err != nil {
 		return specRow{}, fmt.Errorf("ports の JSON 化: %w", err)
 	}
+	// 省かれたヘルスチェックは NULL のまま(空のオブジェクトを保存しない)
+	if record.HealthCheck != nil {
+		if row.HealthCheck, err = json.Marshal(record.HealthCheck); err != nil {
+			return specRow{}, fmt.Errorf("health_check の JSON 化: %w", err)
+		}
+	}
 	return row, nil
 }
 
@@ -82,6 +89,7 @@ func (row specRow) record() (model.SpecRecord, error) {
 	}{
 		{"command", row.Command, &record.Command}, {"args", row.Args, &record.Args},
 		{"env", row.Env, &record.Env}, {"files", row.Files, &record.Files}, {"ports", row.Ports, &record.Ports},
+		{"health_check", row.HealthCheck, &record.HealthCheck},
 	}
 	for _, item := range targets {
 		if len(item.raw) == 0 {

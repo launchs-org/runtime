@@ -102,10 +102,10 @@ func TestConfig_Limits(test *testing.T) {
 		test.Setenv("MAX_CPU_MILLIS", "8000")
 		test.Setenv("MAX_MEMORY_MIB", "16")
 		test.Setenv("MAX_EPHEMERAL_STORAGE_MIB", "2")
-		test.Setenv("MAX_DEPLOY_TIMEOUT_SECONDS", "3")
+		test.Setenv("MAX_DEPLOY_TIMEOUT_SECONDS", "30")
 		cfg, err := Load()
 		limits := cfg.Limits
-		if err != nil || limits.MaxCount != 5 || limits.MaxCPUMillis != 8000 || limits.MaxMemoryMiB != 16 || limits.MaxEphemeralStorageMiB != 2 || limits.MaxDeployTimeoutSeconds != 3 {
+		if err != nil || limits.MaxCount != 5 || limits.MaxCPUMillis != 8000 || limits.MaxMemoryMiB != 16 || limits.MaxEphemeralStorageMiB != 2 || limits.MaxDeployTimeoutSeconds != 30 {
 			test.Errorf("変えた値のはずが %+v、%v でした", limits, err)
 		}
 	})
@@ -181,6 +181,19 @@ func TestConfig_MemoryLimitBelowMinimum(test *testing.T) {
 		_, err := Load()
 		if (err != nil) != wantErr || (err != nil && !strings.Contains(err.Error(), "MAX_MEMORY_MIB")) {
 			test.Errorf("MAX_MEMORY_MIB=%s の失敗が %v のはずが %v でした", raw, wantErr, err)
+		}
+	}
+}
+
+// TestConfig_DeployTimeoutLimitBelowMinimum は、MAX_DEPLOY_TIMEOUT_SECONDS が 30 未満なら起動を止めることを確かめる。
+// 30 未満の上限では、省いた項目の既定値(上限の値)でも、必ず時間切れになるため。
+func TestConfig_DeployTimeoutLimitBelowMinimum(test *testing.T) {
+	setRequiredEnv(test)
+	for raw, wantErr := range map[string]bool{"29": true, "1": true, "30": false} {
+		test.Setenv("MAX_DEPLOY_TIMEOUT_SECONDS", raw)
+		_, err := Load()
+		if (err != nil) != wantErr || (err != nil && !strings.Contains(err.Error(), "MAX_DEPLOY_TIMEOUT_SECONDS")) {
+			test.Errorf("MAX_DEPLOY_TIMEOUT_SECONDS=%s の失敗が %v のはずが %v でした", raw, wantErr, err)
 		}
 	}
 }

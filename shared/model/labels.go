@@ -19,6 +19,10 @@ const (
 	// AnnotationServingPorts は、Deployment に付ける、最後に入れ替えが終わった版が受けていたポート(`t80,u53` の形)。
 	// 入れ替えの途中や失敗が続く間も、Service が古い版のポートを忘れないために、今の Service からは読まずに、ここに持つ。
 	AnnotationServingPorts = "launchs.org/serving-ports"
+	// AnnotationRestartGeneration は、Pod のひな形に付ける、再起動を指示した回数(workloads.restart_generation)。
+	// 値が変わるとひな形が変わり、ローリング更新で順に入れ替わる(kubectl rollout restart と同じ仕組み)。
+	// watcher は、これが DB の値と同じ Pod だけを「入れ替わった」とみなす。
+	AnnotationRestartGeneration = "launchs.org/restart-generation"
 	// LabelPodSecurityEnforce は、Pod Security の強制の水準を指定する namespace のラベル。
 	LabelPodSecurityEnforce = "pod-security.kubernetes.io/enforce"
 	// TenantObjectName は、Tenant の namespace の中に作る NetworkPolicy と ResourceQuota の名前。

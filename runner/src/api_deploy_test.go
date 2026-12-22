@@ -129,7 +129,7 @@ func TestAPI_DeploySecretsNeverLeak(test *testing.T) {
 		{"入力の不正(400)", stubImages{}, strings.Replace(deployBody("v"), `"image":"nginx:1.27"`, `"image":""`, 1), http.StatusBadRequest},
 		{"レジストリが使えない(502)", stubImages{err: model.ErrRegistryUnavailable}, deployBody("v"), http.StatusBadGateway},
 		{"イメージが無い(400)", stubImages{err: model.ErrImageNotFound}, deployBody("v"), http.StatusBadRequest},
-		{"まだ使えない項目(400)", stubImages{}, strings.Replace(deployBody("v"), `"image"`, `"health_check":{},"image"`, 1), http.StatusBadRequest},
+		{"まだ使えない項目(400)", stubImages{}, strings.Replace(deployBody("v"), `"image"`, `"mounts":[{"volume":"d","path":"/d"}],"image"`, 1), http.StatusBadRequest},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
