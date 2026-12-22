@@ -45,7 +45,9 @@ type SpecRecord struct {
 	MemoryMiB            int
 	EphemeralStorageMiB  int
 	StopGraceSeconds     int
-	DeployTimeoutSeconds int
+	DeployTimeoutSeconds int       // long_running だけ
+	Retries              int       // job だけ
+	TimeoutSeconds       int       // job だけ
 	CreatedAt            time.Time // 作った時刻。ConfigMap と Secret の名前の元(Fingerprint)に入れる
 }
 
@@ -144,6 +146,8 @@ type Spec struct {
 	EphemeralStorageMiB  int
 	StopGraceSeconds     int
 	DeployTimeoutSeconds int
+	Retries              int // job だけ
+	TimeoutSeconds       int // job だけ
 }
 
 // Workload は、Kubernetes に反映するべき Workload の姿(秘密の値は復号済み)。
@@ -191,6 +195,7 @@ func (record WorkloadRecord) Restore() (Workload, error) {
 		Version:     record.SpecVersion, ImageDigest: record.Spec.ImageDigest, Command: record.Spec.Command, Args: record.Spec.Args,
 		CPUMillis: record.Spec.CPUMillis, MemoryMiB: record.Spec.MemoryMiB, EphemeralStorageMiB: record.Spec.EphemeralStorageMiB,
 		StopGraceSeconds: record.Spec.StopGraceSeconds, DeployTimeoutSeconds: record.Spec.DeployTimeoutSeconds,
+		Retries: record.Spec.Retries, TimeoutSeconds: record.Spec.TimeoutSeconds,
 	}
 	for _, item := range record.Spec.Env {
 		if !item.Secret && item.Value == nil {

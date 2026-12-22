@@ -35,6 +35,10 @@ func podObservation(pod *corev1.Pod) model.PodObservation {
 			observed.StartedAt = running.StartedAt.Time
 		}
 		observed.Problems = append(observed.Problems, containerProblems(status, killedMeansOOM(pod, status.Name))...)
+		if terminated := status.State.Terminated; terminated != nil {
+			code := int(terminated.ExitCode)
+			observed.ExitCode, observed.ExitedAt = &code, terminated.FinishedAt.Time
+		}
 	}
 	return observed
 }
@@ -78,7 +82,11 @@ func containerProblems(status *corev1.ContainerStatus, killedIsOOM bool) []model
 // ノードから追い出された Pod や、ノードの停止で終わった Pod(Failed か、Pod の reason がある)も、kubelet が強制終了すると 137 に
 // なるので、みなさない。みなすと、待っても直らない理由になり、作り直せば直るのに、反映の途中ですぐ失敗にしてしまうため。
 func killedMeansOOM(pod *corev1.Pod, containerName string) bool {
-	if pod.DeletionTimestamp != nil || pod.Status.Phase == corev1.PodFailed || pod.Status.Reason != "" {
+	if pod.DeletionTimestamp != nil || pod.Status.Reason != "" {
+		return false
+	}
+	// job の Pod(作り直さない)は、コンテナが終われば必ず Failed になるので、Failed では除かない
+	if pod.Status.Phase == corev1.PodFailed && pod.Spec.RestartPolicy != corev1.RestartPolicyNever {
 		return false
 	}
 	for index := range pod.Spec.Containers {

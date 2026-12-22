@@ -96,11 +96,14 @@ func TestPodObservation_Killed(test *testing.T) {
 	evicted.Status.Reason = "Evicted"
 	nodeShutdown := killedPod("Error", false, false)
 	nodeShutdown.Status.Phase = corev1.PodFailed
+	jobPod := killedPod("Error", false, false)
+	jobPod.Status.Phase, jobPod.Spec.RestartPolicy = corev1.PodFailed, corev1.RestartPolicyNever
 	cases := []struct {
 		name string
 		pod  *corev1.Pod
 		want string
 	}{
+		{"job の Pod は Failed でも oom_killed", jobPod, sharedmodel.ReasonOOMKilled},
 		{"OOMKilled はそのまま", killedPod("OOMKilled", true, true), sharedmodel.ReasonOOMKilled},
 		{"137 で Error、liveness 無しは oom_killed", killedPod("Error", false, false), sharedmodel.ReasonOOMKilled},
 		{"137 で Error、liveness 有りは crash_loop", killedPod("Error", true, false), sharedmodel.ReasonCrashLoop},

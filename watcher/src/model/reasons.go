@@ -49,6 +49,10 @@ func reasonMessage(code string) string {
 		return "起動してすぐ終了しています"
 	case model.ReasonReadinessFailed:
 		return "起動していますが、readiness の確認が通りません"
+	case model.ReasonJobTimeout:
+		return "job が timeout_seconds を超えました"
+	case model.ReasonJobFailed:
+		return "job が失敗しました"
 	case model.ReasonDeployTimeout:
 		return "反映が deploy_timeout_seconds の間に終わりませんでした"
 	default:

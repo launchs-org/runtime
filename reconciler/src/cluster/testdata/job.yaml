@@ -1,0 +1,90 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: runner
+    launchs.org/tenant-id: 0190a1b2-0000-7000-8000-000000000001
+    launchs.org/workload-id: 0190a1b2-0000-7000-8000-0000000000aa
+  name: migrate
+  namespace: t-0190a1b2-0000-7000-8000-000000000001
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 2
+  completions: 1
+  parallelism: 1
+  suspend: true
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: runner
+        launchs.org/spec-version: "1"
+        launchs.org/tenant-id: 0190a1b2-0000-7000-8000-000000000001
+        launchs.org/workload-id: 0190a1b2-0000-7000-8000-0000000000aa
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - echo $$(HOME) $$$$ $$FOO
+        command:
+        - sh
+        - -c
+        env:
+        - name: PLAIN
+          valueFrom:
+            configMapKeyRef:
+              key: env-0
+              name: migrate-v1-job-0f1e2d3c
+        - name: TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: env-1
+              name: migrate-v1-job-0f1e2d3c
+        - name: REF
+          valueFrom:
+            configMapKeyRef:
+              key: env-2
+              name: migrate-v1-job-0f1e2d3c
+        image: docker.io/library/nginx@sha256:0000000000000000000000000000000000000000000000000000000000000001
+        name: app
+        resources:
+          limits:
+            ephemeral-storage: 1Gi
+            memory: 256Mi
+          requests:
+            cpu: 250m
+            ephemeral-storage: 1Gi
+            memory: 256Mi
+        securityContext:
+          capabilities:
+            drop:
+            - NET_RAW
+        volumeMounts:
+        - mountPath: /etc/app/config.txt
+          name: config
+          readOnly: true
+          subPath: file-0
+        - mountPath: /etc/app/key.pem
+          name: secret
+          readOnly: true
+          subPath: file-1
+      enableServiceLinks: false
+      restartPolicy: Never
+      runtimeClassName: gvisor
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - configMap:
+          items:
+          - key: file-0
+            path: file-0
+          name: migrate-v1-job-0f1e2d3c
+        name: config
+      - name: secret
+        secret:
+          items:
+          - key: file-1
+            path: file-1
+          secretName: migrate-v1-job-0f1e2d3c
+status: {}

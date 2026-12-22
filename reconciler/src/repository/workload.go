@@ -39,13 +39,17 @@ type workloadView struct {
 	EphemeralStorageMiB  *int       `gorm:"column:ephemeral_storage_mib"`
 	StopGraceSeconds     *int       `gorm:"column:stop_grace_seconds"`
 	DeployTimeoutSeconds *int       `gorm:"column:deploy_timeout_seconds"`
+	Retries              *int       `gorm:"column:retries"`
+	TimeoutSeconds       *int       `gorm:"column:timeout_seconds"`
+	JobStartedAt         *time.Time `gorm:"column:job_started_at"`
+	FinishedAt           *time.Time `gorm:"column:finished_at"`
 	SpecCreatedAt        *time.Time `gorm:"column:spec_created_at"`
 }
 
 // workloadColumns は、workloadView に読む列。
 const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.restart_generation, w.generation, w.delete_requested_at, t.status AS tenant_status, " +
 	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, s.image_digest, s.command, s.args, s.env, s.files, s.ports, s.health_check, " +
-	"s.cpu_millis, s.memory_mib, s.ephemeral_storage_mib, s.stop_grace_seconds, s.deploy_timeout_seconds, s.created_at AS spec_created_at"
+	"s.cpu_millis, s.memory_mib, s.ephemeral_storage_mib, s.stop_grace_seconds, s.deploy_timeout_seconds, s.retries, s.timeout_seconds, w.job_started_at, w.finished_at, s.created_at AS spec_created_at"
 
 // WorkloadRepository は、反映するべき Workload を DB から読む。reconciler は workloads の列を書かない。
 type WorkloadRepository struct {
@@ -57,19 +61,18 @@ func NewWorkloadRepository(db *gorm.DB) *WorkloadRepository {
 	return &WorkloadRepository{db: db}
 }
 
-// query は、workloads に Tenant と今の版の Spec を結合した問い合わせを返す。
-// long_running だけを読む(job は段階 4)。
-func (repo *WorkloadRepository) query(ctx context.Context) *gorm.DB {
+// query は、workloads に Tenant と今の版の Spec を結合した問い合わせを、種類を絞って返す。
+func (repo *WorkloadRepository) query(ctx context.Context, kind sharedmodel.WorkloadType) *gorm.DB {
 	return repo.db.WithContext(ctx).Table("workloads AS w").
 		Joins("JOIN tenants t ON t.id = w.tenant_id").
 		Joins("LEFT JOIN specs s ON s.workload_id = w.id AND s.version = w.spec_version").
-		Where("w.type = ?", string(sharedmodel.WorkloadTypeLongRunning))
+		Where("w.type = ?", string(kind))
 }
 
 // List は、すべての long_running の Workload を、作った順に返す。
 func (repo *WorkloadRepository) List(ctx context.Context) ([]model.WorkloadRecord, error) {
 	var views []workloadView
-	if err := repo.query(ctx).Select(workloadColumns).Order("w.created_at, w.id").Find(&views).Error; err != nil {
+	if err := repo.query(ctx, sharedmodel.WorkloadTypeLongRunning).Select(workloadColumns).Order("w.created_at, w.id").Find(&views).Error; err != nil {
 		return nil, fmt.Errorf("workloads の読み込み: %w", err)
 	}
 	records := make([]model.WorkloadRecord, 0, len(views))
@@ -83,7 +86,7 @@ func (repo *WorkloadRepository) List(ctx context.Context) ([]model.WorkloadRecor
 // あるべき状態(generation)が、判断に使った行のままかを返す。
 func (repo *WorkloadRepository) Wanted(ctx context.Context, id sharedmodel.WorkloadID, generation int64) (bool, error) {
 	var count int64
-	err := repo.query(ctx).Where("w.id = ? AND w.generation = ? AND w.delete_requested_at IS NULL AND t.delete_requested_at IS NULL", id.String(), generation).Count(&count).Error
+	err := repo.query(ctx, sharedmodel.WorkloadTypeLongRunning).Where("w.id = ? AND w.generation = ? AND w.delete_requested_at IS NULL AND t.delete_requested_at IS NULL", id.String(), generation).Count(&count).Error
 	if err != nil {
 		return false, fmt.Errorf("workloads の確認: %w", err)
 	}
@@ -105,12 +108,13 @@ func (view workloadView) record() model.WorkloadRecord {
 		record.RestartGen = *view.RestartGeneration
 	}
 	if view.ImageDigest == nil || view.CPUMillis == nil || view.MemoryMiB == nil || view.EphemeralStorageMiB == nil ||
-		view.StopGraceSeconds == nil || view.DeployTimeoutSeconds == nil || view.SpecCreatedAt == nil {
+		view.StopGraceSeconds == nil || view.SpecCreatedAt == nil || !view.hasTypeColumns() {
 		return record
 	}
 	spec := &model.SpecRecord{
 		ImageDigest: *view.ImageDigest, CPUMillis: *view.CPUMillis, MemoryMiB: *view.MemoryMiB, EphemeralStorageMiB: *view.EphemeralStorageMiB,
-		StopGraceSeconds: *view.StopGraceSeconds, DeployTimeoutSeconds: *view.DeployTimeoutSeconds,
+		StopGraceSeconds: *view.StopGraceSeconds, DeployTimeoutSeconds: intValue(view.DeployTimeoutSeconds),
+		Retries: intValue(view.Retries), TimeoutSeconds: intValue(view.TimeoutSeconds),
 		CreatedAt: *view.SpecCreatedAt,
 	}
 	targets := []struct {
@@ -135,4 +139,17 @@ func (view workloadView) record() model.WorkloadRecord {
 	}
 	record.Spec = spec
 	return record
+}
+
+// hasTypeColumns は、種類ごとの必須の列があるかを返す。long_running は deploy_timeout_seconds、job は retries と timeout_seconds。
+func (view workloadView) hasTypeColumns() bool {
+	return view.DeployTimeoutSeconds != nil || (view.Retries != nil && view.TimeoutSeconds != nil)
+}
+
+// intValue は、NULL を 0 にする。
+func intValue(value *int) int {
+	if value == nil {
+		return 0
+	}
+	return *value
 }
