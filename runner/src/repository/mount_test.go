@@ -112,13 +112,8 @@ func TestWorkloadRepository_RollbackToDeletedVolume(test *testing.T) {
 	if _, err := fixture.repo.Deploy(test.Context(), web.ID(), nil, fixture.deployPlan(test, "v2", nil)); err != nil {
 		test.Fatal(err)
 	}
-	// 反映し終わった版が v1 の間は、古い Instance が書いているので、まだ使用中
-	observed := func(version int) {
-		if err := fixture.db.Exec("UPDATE workloads SET observed_spec_version = ? WHERE id = ?", version, web.ID().String()).Error; err != nil {
-			test.Fatal(err)
-		}
-	}
-	observed(1)
+	// v2 への反映が終わるまでは、v1 の Instance が書いているので、まだ使用中
+	settle(test, fixture, web.ID(), 1, 1)
 	if err := deleteVolume(test, volumes, data.Record().ID); !errors.Is(err, model.ErrVolumeInUse) {
 		test.Fatalf("古い版が動く間は ErrVolumeInUse のはずが %v でした", err)
 	}
@@ -126,7 +121,7 @@ func TestWorkloadRepository_RollbackToDeletedVolume(test *testing.T) {
 	if err := fixture.repo.Create(test.Context(), other, otherSpec); !errors.Is(err, model.ErrVolumeInUse) {
 		test.Fatalf("古い版が動く間は、他はマウントできないはずが %v でした", err)
 	}
-	observed(2)
+	settle(test, fixture, web.ID(), 2, 2)
 	if err := deleteVolume(test, volumes, data.Record().ID); err != nil {
 		test.Fatal(err)
 	}
@@ -182,5 +177,92 @@ func TestWorkloadRepository_MountConcurrent(test *testing.T) {
 	}
 	if created != 1 {
 		test.Errorf("1つだけのはずが %d 個できました", created)
+	}
+}
+
+// settle は、watcher が、generation のときに version の反映が終わったと書いた状態にする。
+func settle(test *testing.T, fixture *workloadFixture, id sharedmodel.WorkloadID, version int, generation int64) {
+	test.Helper()
+	err := fixture.db.Exec("UPDATE workloads SET observed_spec_version = ?, settled_generation = ? WHERE id = ?", version, generation, id.String()).Error
+	if err != nil {
+		test.Fatal(err)
+	}
+}
+
+// TestWorkloadRepository_UnsettledMounts は、反映が終わらないまま切り替えられた途中の版の Volume も、
+// 今の版への反映が終わるまで、使用中とみなすことを確かめる。
+func TestWorkloadRepository_UnsettledMounts(test *testing.T) {
+	mounts := []sharedmodel.MountRecord{{Volume: "data", Path: "/data"}}
+	for name, leave := range map[string]func(fixture *workloadFixture, id sharedmodel.WorkloadID) error{
+		"次の版へ": func(fixture *workloadFixture, id sharedmodel.WorkloadID) error {
+			_, err := fixture.repo.Deploy(test.Context(), id, nil, fixture.deployPlan(test, "v3", nil))
+			return err
+		},
+		"前の版への巻き戻し": func(fixture *workloadFixture, id sharedmodel.WorkloadID) error {
+			_, err := fixture.repo.Rollback(test.Context(), id, 1, func(workload *model.Workload, target *model.SpecRecord) error {
+				return workload.Rollback(1, target, time.Now())
+			})
+			return err
+		},
+	} {
+		test.Run(name, func(test *testing.T) {
+			fixture := newWorkloadFixture(test)
+			tenant := fixture.createTenant(test, 10)
+			volumes := NewVolumeRepository(fixture.db)
+			data := buildVolume(test, tenant.ID(), "data", 1)
+			if err := volumes.Create(test.Context(), data); err != nil {
+				test.Fatal(err)
+			}
+			web, spec := fixture.build(test, tenant.ID(), "web", time.Now())
+			if err := fixture.repo.Create(test.Context(), web, spec); err != nil {
+				test.Fatal(err)
+			}
+			if err := fixture.db.Exec("UPDATE workloads SET count = 1").Error; err != nil {
+				test.Fatal(err)
+			}
+			settle(test, fixture, web.ID(), 1, 1)
+			// data を使う v2 は、反映が終わらないまま、使わない版に切り替えられる
+			if _, err := fixture.repo.Deploy(test.Context(), web.ID(), mounts, func(state model.DeployState) (*model.DeployChange, error) {
+				change, err := fixture.deployPlan(test, "v2", nil)(state)
+				if change != nil {
+					change.Spec.Mounts = mounts
+				}
+				return change, err
+			}); err != nil {
+				test.Fatal(err)
+			}
+			if err := leave(fixture, web.ID()); err != nil {
+				test.Fatal(err)
+			}
+			one := 1
+			other, otherSpec := fixture.buildMounting(test, tenant.ID(), "other", "long_running", &one)
+			if err := fixture.repo.Create(test.Context(), other, otherSpec); !errors.Is(err, model.ErrVolumeInUse) {
+				test.Errorf("途中の版が動いている間は ErrVolumeInUse のはずが %v でした", err)
+			}
+			if err := deleteVolume(test, volumes, data.Record().ID); !errors.Is(err, model.ErrVolumeInUse) {
+				test.Errorf("途中の版が動いている間は、消せないはずが %v でした", err)
+			}
+			current, err := fixture.repo.Get(test.Context(), web.ID())
+			if err != nil {
+				test.Fatal(err)
+			}
+			settle(test, fixture, web.ID(), current.SpecVersion(), current.Record().Generation)
+			if err := fixture.repo.Create(test.Context(), other, otherSpec); err != nil {
+				test.Errorf("反映が終われば使えるはずが %v でした", err)
+			}
+			// とっくに手放した Volume は、再起動して反映の途中に戻っても、使用中に戻らない
+			if _, err := fixture.repo.Update(test.Context(), web.ID(), func(workload *model.Workload) error { return workload.Restart(time.Now()) }); err != nil {
+				test.Fatal(err)
+			}
+			if _, err := fixture.repo.Deploy(test.Context(), other.ID(), mounts, func(state model.DeployState) (*model.DeployChange, error) {
+				change, err := fixture.deployPlan(test, "next", nil)(state)
+				if change != nil {
+					change.Spec.Mounts = mounts
+				}
+				return change, err
+			}); err != nil {
+				test.Errorf("今の持ち主はデプロイできるはずが %v でした", err)
+			}
+		})
 	}
 }

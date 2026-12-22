@@ -84,6 +84,11 @@ type WorkloadRecord struct {
 	DeleteRequestedAt *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	// SupersededVersions は、最後に反映が終わった後で、今の版から外れた版。まだ Instance が動いていることがある。
+	SupersededVersions []int
+
+	// SettledGeneration は、watcher が、反映が終わったとみなしたときの Generation。
+	SettledGeneration *int64
 
 	Status              *string
 	Reasons             []Reason
@@ -259,22 +264,7 @@ func (workload *Workload) Scale(count Count, now time.Time) error {
 		return nil
 	}
 	workload.record.Count = &value
-	workload.record.Generation++
-	workload.record.UpdatedAt = now.UTC().Truncate(time.Microsecond)
-	return nil
-}
-
-// Restart は、中身を変えずに入れ替える(再起動)ことを受け付ける。再起動を指示した回数と generation を 1 増やす。
-// count が 0 でも増やす(0 から増やしたときに、今の回数で起動するため)。削除中なら ErrWorkloadDeleting か ErrTenantDeleting、
-// job なら ErrNotSupportedForJob。再起動のたびに必ず入れ替えるので、同じ要求の送り直しも、その分だけ入れ替わる(PaaS が決めること)。
-func (workload *Workload) Restart(now time.Time) error {
-	if err := workload.CheckAcceptsSpecChange(); err != nil {
-		return err
-	}
-	next := *workload.record.RestartGeneration + 1
-	workload.record.RestartGeneration = &next
-	workload.record.Generation++
-	workload.record.UpdatedAt = now.UTC().Truncate(time.Microsecond)
+	workload.advance(now)
 	return nil
 }
 
