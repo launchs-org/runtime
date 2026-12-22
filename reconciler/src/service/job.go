@@ -33,7 +33,7 @@ type JobCluster interface {
 type JobStep struct {
 	source  JobSource
 	cluster JobCluster
-	open    model.Opener
+	secrets SecretSource
 	results *TenantResults
 	now     func() time.Time
 	// cleaned は、Job がもう無いと確かめた、終わった job。終わった job は PaaS が消すまで残るので、
@@ -42,8 +42,8 @@ type JobStep struct {
 }
 
 // NewJobStep は JobStep を作る。
-func NewJobStep(source JobSource, cluster JobCluster, open model.Opener, results *TenantResults, now func() time.Time) *JobStep {
-	return &JobStep{source: source, cluster: cluster, open: open, results: results, now: now, cleaned: map[sharedmodel.WorkloadID]bool{}}
+func NewJobStep(source JobSource, cluster JobCluster, secrets SecretSource, results *TenantResults, now func() time.Time) *JobStep {
+	return &JobStep{source: source, cluster: cluster, secrets: secrets, results: results, now: now, cleaned: map[sharedmodel.WorkloadID]bool{}}
 }
 
 // Name はログと区間に出す、仕事の名前。
@@ -83,11 +83,11 @@ func (step *JobStep) reconcile(ctx context.Context, record model.JobRecord) erro
 			slog.WarnContext(ctx, "Tenant の反映が済んでいないので、job を始めません", "tenant_id", record.TenantID.String(), "workload_id", record.ID.String())
 			return nil
 		}
-		workload, err := record.Restore()
+		workload, err := step.secrets.restore(ctx, record.WorkloadRecord)
 		if err != nil {
-			return fmt.Errorf("Spec の復元: %w", err)
+			return err
 		}
-		return step.cluster.ApplyJob(ctx, workload, record.StartedAt != nil, step.open, model.JobGuards{
+		return step.cluster.ApplyJob(ctx, workload, record.StartedAt != nil, step.secrets.Open, model.JobGuards{
 			Wanted: func(ctx context.Context) (bool, error) { return step.source.JobWanted(ctx, record.ID) },
 			Start:  func(ctx context.Context) (bool, error) { return step.source.MarkJobStarted(ctx, record.ID, step.now()) },
 		})

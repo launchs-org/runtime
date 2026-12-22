@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-23 03:51 JST
+最終更新: 2026-12-23 04:29 JST
 
 [← コードの索引](README.md)
 
@@ -143,6 +143,10 @@ Kubernetes への接続を担当する
 ## shared/model
 
 サービスで共有するモデル(DB の行と、それに付く決まり)を持つ
+
+### [api_access.go](../../../shared/model/api_access.go)
+
+型と関数は無い(定数、変数、パッケージの説明だけ)。
 
 ### [cluster.go](../../../shared/model/cluster.go)
 

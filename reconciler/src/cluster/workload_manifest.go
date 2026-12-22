@@ -59,7 +59,7 @@ func deploymentManifest(workload model.Workload, runtimeClass string, replicas i
 	}
 	podLabels := workloadLabels(ref)
 	podLabels[sharedmodel.LabelSpecVersion] = fmt.Sprint(workload.Spec.Version)
-	return &appsv1.Deployment{
+	manifest := &appsv1.Deployment{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
 		ObjectMeta: metav1.ObjectMeta{Name: workload.Name, Namespace: workload.Namespace(), Labels: workloadLabels(ref)},
 		Spec: appsv1.DeploymentSpec{
@@ -77,6 +77,8 @@ func deploymentManifest(workload model.Workload, runtimeClass string, replicas i
 			},
 		},
 	}
+	addAPIAccess(&manifest.Spec.Template, workload, config)
+	return manifest
 }
 
 // contentHash は、Deployment の中身(台数を除く)の manifest のハッシュを返す。

@@ -145,11 +145,11 @@
 - 2026-12-23: 段階 6a(Route の API と DB)を runner/route で実装した。host の取り合いは、助言ロックと排他制約の両方で防ぐ。
 - 2026-12-23: 段階 8(Workload の鍵)の仕様書を、見直した上で承認。鍵の値は乱数ではなく、鍵の ID から暗号化の鍵で導く。Workload の鍵で使える API は対応表に登録したものだけで、対象が無いときも 403。
 - 2026-12-23: 段階 8a(権限、鍵の確認、回数の制限)を runner/workload-key で実装した。
+- 2026-12-23: 段階 8b(鍵を作る、渡す、使えなくする)を reconciler/workload-key で実装した。reconciler に必須の環境変数 `LAUNCHS_API_URL` と `LAUNCHS_API_CIDRS` が増えた。検証用の runner は固定のアドレス(スロット 0 は 172.28.0.60)。
 
 ## まだ無いもの
 
 - 段階 3b 以降のすべて(ヘルスチェック、再起動、失敗の判断、job、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
-- Workload の鍵を作って渡す側(段階 8b)。
 - 公開前に必須: 古い版の片付け。古い版の ConfigMap と Secret(版ごと、`immutable`)と、`specs` の古い行が溜まる。デプロイのたびに増え、秘密の値の Secret も残る。一番大きい版と今の版は消さない決まりで、直近の何個かだけを残して消す仕組みを、利用者に公開する前に作る(`dev-docs/concepts.md` の「削除」)。
 - クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
 - architecture.drawio は段階 0 より前の形のまま。

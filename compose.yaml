@@ -106,6 +106,9 @@ services:
       # 検証用の k3s(task k3s:up)は compose.k3s.yaml が値を渡す
       EGRESS_BLOCKED_CIDRS: ${EGRESS_BLOCKED_CIDRS:-}
       INGRESS_NAMESPACE: ${INGRESS_NAMESPACE:-}
+      # api_permissions のある Workload から見た、実行基盤の API の URL と、そのアドレスの範囲。これもクラスタごとに違うので、既定値を持たせない
+      LAUNCHS_API_URL: ${LAUNCHS_API_URL:-}
+      LAUNCHS_API_CIDRS: ${LAUNCHS_API_CIDRS:-}
       # 秘密の値を復号する鍵。runner と同じ値にする。秘密の値なので既定値を持たせない(.env に書かないと起動しない)
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
       # 利用者のコンテナを隔離するための RuntimeClass(gVisor など)の名前。空なら隔離せずに動かす(起動時に警告を出す)

@@ -31,18 +31,24 @@ func (tenant Tenant) Namespace() string {
 type NetworkRules struct {
 	ingressNamespace string
 	blocked          []netip.Prefix
+	api              APIAccess
 }
 
 // NewNetworkRules は、通信の制限の決まりを作る。
 //
 //   - ingressNamespace: Ingress コントローラーの namespace。Route を使えるよう、ここからの通信は許す
+//   - api: 実行基盤の API への行き方。api_permissions のある Workload からの通信だけを許す
 //   - blockedCIDRs: Tenant から出ていく通信で塞ぐアドレスの範囲(Pod、Service、ノードの範囲)。1つ以上が必須
 //
 // 範囲が無いまま動かすと、他の Tenant や kube-system に届く穴が開くので、断る。
 // メタデータのアドレスは、指定が無くても必ず加える。
-func NewNetworkRules(ingressNamespace string, blockedCIDRs []string) (NetworkRules, error) {
+func NewNetworkRules(ingressNamespace string, blockedCIDRs []string, api APIAccess) (NetworkRules, error) {
 	if ingressNamespace == "" {
 		return NetworkRules{}, errors.New("Ingress コントローラーの namespace が空です")
+	}
+	// 宛先が空の許可は、Kubernetes では「どこへでも」になるので、必ず断る
+	if len(api.cidrs) == 0 {
+		return NetworkRules{}, errors.New("API への通信を許す範囲が1つもありません")
 	}
 	if len(blockedCIDRs) == 0 {
 		return NetworkRules{}, errors.New("塞ぐアドレスの範囲が1つもありません")
@@ -62,7 +68,7 @@ func NewNetworkRules(ingressNamespace string, blockedCIDRs []string) (NetworkRul
 		}
 		return left.Bits() - right.Bits()
 	})
-	return NetworkRules{ingressNamespace: ingressNamespace, blocked: slices.Compact(prefixes)}, nil
+	return NetworkRules{ingressNamespace: ingressNamespace, blocked: slices.Compact(prefixes), api: api}, nil
 }
 
 // IngressNamespace は、Ingress コントローラーの namespace を返す。
@@ -74,4 +80,9 @@ func (rules NetworkRules) IngressNamespace() string {
 // 並び順が決まっているので、同じ入力から同じ manifest(同じハッシュ)ができる。
 func (rules NetworkRules) BlockedCIDRs() []netip.Prefix {
 	return slices.Clone(rules.blocked)
+}
+
+// API は、実行基盤の API への行き方を返す。
+func (rules NetworkRules) API() APIAccess {
+	return rules.api
 }

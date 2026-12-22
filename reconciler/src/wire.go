@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/launchs-org/reconciler/cluster"
@@ -102,15 +103,25 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	}
 	// Tenant の反映が失敗した Tenant を、Workload の反映に伝える(2つの Step で同じものを使う)
 	tenantResults := reconcilerservice.NewTenantResults()
+	secrets := reconcilerservice.SecretSource{Open: cipher.Open, Keys: reconcilerservice.NewAPIKeyIssuer(repository.NewAPIKeyRepository(db), cipher.APIToken, newKeyID, now, cfg.Network.API().URL())}
 	steps := []service.Step{
 		reconcilerservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient, cfg.Network, tenantResults),
 		// Tenant の用意(namespace、通信の制限、上限)の後に、中の Volume と Workload を反映する(Volume はマウントより先)
 		reconcilerservice.NewVolumeStep(repository.NewVolumeRepository(db), cluster.NewVolumeClient(clusterClient, cfg.StorageClassName, cfg.SharedStorageClassName), tenantResults),
-		reconcilerservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, cipher.Open, tenantResults),
-		reconcilerservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, cipher.Open, tenantResults, now),
+		reconcilerservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, secrets, tenantResults),
+		reconcilerservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, secrets, tenantResults, now),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
 	return &application{telemetry: monitoring, leader: leader, loop: loop}, nil
+}
+
+// newKeyID は、Workload の鍵の ID(UUID v7)を発行する。
+func newKeyID() (string, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return "", fmt.Errorf("UUID v7 の作成: %w", err)
+	}
+	return id.String(), nil
 }
 
 // verifyCluster は、DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる。

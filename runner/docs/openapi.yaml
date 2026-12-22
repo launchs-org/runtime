@@ -13,7 +13,7 @@ info:
     - Spec の送信(デプロイ)と巻き戻し(段階 3a)。
     - 再起動、ヘルスチェック、状態の判断(`degraded` と `reasons`)(段階 3b)。
     - `job`(段階 4)、Volume(段階 5)、Route(段階 6)、ログ(段階 7)。
-    - `api_permissions`、Workload の鍵の確認、呼び出し回数の制限(段階 8a)。鍵を Workload に渡すのは段階 8b で、それまでは、どの Workload も鍵を持たない。
+    - `api_permissions`、Workload の鍵の確認、呼び出し回数の制限(段階 8)
 
     ## 共通の決まり
     - 作成、更新、削除は DB に書いた時点で 202 を返す。クラスタへの反映は reconciler が後で行う。

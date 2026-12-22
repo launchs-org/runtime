@@ -107,7 +107,7 @@ func TestWorkloadStep_Run(test *testing.T) {
 			workloadRecord(test, "c", func(record *model.WorkloadRecord) { record.TenantReady = false }),
 			workloadRecord(test, "d", func(record *model.WorkloadRecord) { record.TenantDeleting, record.DeleteRequested = true, true }),
 		}}
-		if err := NewWorkloadStep(source, cluster, stepOpener(test), NewTenantResults()).Run(test.Context()); err != nil {
+		if err := NewWorkloadStep(source, cluster, stepSecrets(test), NewTenantResults()).Run(test.Context()); err != nil {
 			test.Fatal(err)
 		}
 		if strings.Join(cluster.calls, ",") != "apply a ,delete b" {
@@ -117,21 +117,21 @@ func TestWorkloadStep_Run(test *testing.T) {
 	test.Run("1つの Workload が失敗しても、他の反映を続け、失敗を返す", func(test *testing.T) {
 		cluster := &fakeWorkloadCluster{failOn: "a"}
 		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{workloadRecord(test, "a", nil), workloadRecord(test, "b", nil)}}
-		err := NewWorkloadStep(source, cluster, stepOpener(test), NewTenantResults()).Run(test.Context())
+		err := NewWorkloadStep(source, cluster, stepSecrets(test), NewTenantResults()).Run(test.Context())
 		if err == nil || len(cluster.calls) != 2 {
 			test.Errorf("両方を試して失敗を返すはずが %v、%v でした", cluster.calls, err)
 		}
 	})
 	test.Run("一覧が読めなければ、何も反映せずに失敗する", func(test *testing.T) {
 		cluster := &fakeWorkloadCluster{}
-		err := NewWorkloadStep(&fakeWorkloadSource{err: errors.New("DB が落ちました")}, cluster, stepOpener(test), NewTenantResults()).Run(test.Context())
+		err := NewWorkloadStep(&fakeWorkloadSource{err: errors.New("DB が落ちました")}, cluster, stepSecrets(test), NewTenantResults()).Run(test.Context())
 		if err == nil || len(cluster.calls) != 0 {
 			test.Errorf("失敗して何も呼ばないはずが %v、%v でした", cluster.calls, err)
 		}
 	})
 	test.Run("作る前と置き換える前の確認には、判断に使った行の generation を渡す", func(test *testing.T) {
 		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{workloadRecord(test, "a", func(record *model.WorkloadRecord) { record.Generation = 7 })}}
-		if err := NewWorkloadStep(source, &fakeWorkloadCluster{}, stepOpener(test), NewTenantResults()).Run(test.Context()); err != nil {
+		if err := NewWorkloadStep(source, &fakeWorkloadCluster{}, stepSecrets(test), NewTenantResults()).Run(test.Context()); err != nil {
 			test.Fatal(err)
 		}
 		if len(source.asked) != 1 || source.asked[0] != 7 {
@@ -139,7 +139,7 @@ func TestWorkloadStep_Run(test *testing.T) {
 		}
 	})
 	test.Run("名前は workload", func(test *testing.T) {
-		if NewWorkloadStep(nil, nil, nil, nil).Name() != "workload" {
+		if NewWorkloadStep(nil, nil, SecretSource{}, nil).Name() != "workload" {
 			test.Error("Name は workload のはずです")
 		}
 	})
@@ -154,7 +154,7 @@ func TestWorkloadStep_RunDecryptFailure(test *testing.T) {
 			broken, workloadRecord(test, "b", nil),
 			workloadRecord(test, "c", func(record *model.WorkloadRecord) { record.DeleteRequested = true }),
 		}}
-		err := NewWorkloadStep(source, cluster, stepOpener(test), NewTenantResults()).Run(test.Context())
+		err := NewWorkloadStep(source, cluster, stepSecrets(test), NewTenantResults()).Run(test.Context())
 		if !errors.Is(err, secret.ErrDecrypt) || strings.Join(cluster.calls, ",") != "apply b hidden,delete c" {
 			test.Errorf("a だけが失敗し、b と c は続くはずが %v、%v でした", cluster.calls, err)
 		}
@@ -167,7 +167,7 @@ func TestWorkloadStep_RunDecryptFailure(test *testing.T) {
 		broken := workloadRecord(test, "a", func(record *model.WorkloadRecord) {
 			record.DeleteRequested, record.Spec = true, nil
 		})
-		if err := NewWorkloadStep(&fakeWorkloadSource{records: []model.WorkloadRecord{broken}}, cluster, stepOpener(test), NewTenantResults()).Run(test.Context()); err != nil {
+		if err := NewWorkloadStep(&fakeWorkloadSource{records: []model.WorkloadRecord{broken}}, cluster, stepSecrets(test), NewTenantResults()).Run(test.Context()); err != nil {
 			test.Fatal(err)
 		}
 		if strings.Join(cluster.calls, ",") != "delete a" {
@@ -177,7 +177,7 @@ func TestWorkloadStep_RunDecryptFailure(test *testing.T) {
 	test.Run("Step は復号せず、復号の関数を cluster に渡す(復号は、中身を作る直前に cluster が行う)", func(test *testing.T) {
 		cluster := &fakeWorkloadCluster{}
 		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{workloadRecord(test, "a", func(record *model.WorkloadRecord) { record.Spec.Env[0].Ciphertext = "AAAA" })}}
-		if err := NewWorkloadStep(source, cluster, stepOpener(test), NewTenantResults()).Run(test.Context()); err != nil {
+		if err := NewWorkloadStep(source, cluster, stepSecrets(test), NewTenantResults()).Run(test.Context()); err != nil {
 			test.Errorf("復号しないので、壊れた暗号文でも Step は失敗しないはずが %v でした", err)
 		}
 	})
@@ -185,7 +185,7 @@ func TestWorkloadStep_RunDecryptFailure(test *testing.T) {
 		for _, wanted := range []bool{true, false} {
 			cluster := &fakeWorkloadCluster{}
 			source := &fakeWorkloadSource{wanted: wanted, records: []model.WorkloadRecord{workloadRecord(test, "a", nil)}}
-			if err := NewWorkloadStep(source, cluster, stepOpener(test), NewTenantResults()).Run(test.Context()); err != nil {
+			if err := NewWorkloadStep(source, cluster, stepSecrets(test), NewTenantResults()).Run(test.Context()); err != nil {
 				test.Fatal(err)
 			}
 			if len(cluster.guardSaid) != 1 || cluster.guardSaid[0] != wanted {
@@ -209,7 +209,7 @@ func TestWorkloadStep_RunTenantFailed(test *testing.T) {
 			workloadRecord(test, "b", forTenant("good")),
 			workloadRecord(test, "c", func(record *model.WorkloadRecord) { forTenant("bad")(record); record.DeleteRequested = true }),
 		}}
-		if err := NewWorkloadStep(source, cluster, stepOpener(test), results).Run(test.Context()); err != nil {
+		if err := NewWorkloadStep(source, cluster, stepSecrets(test), results).Run(test.Context()); err != nil {
 			test.Fatal(err)
 		}
 		if strings.Join(cluster.calls, ",") != "apply b ,delete c" {
@@ -221,7 +221,7 @@ func TestWorkloadStep_RunTenantFailed(test *testing.T) {
 		results.FailAll()
 		cluster := &fakeWorkloadCluster{}
 		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{workloadRecord(test, "a", nil)}}
-		if err := NewWorkloadStep(source, cluster, stepOpener(test), results).Run(test.Context()); err != nil || len(cluster.calls) != 0 {
+		if err := NewWorkloadStep(source, cluster, stepSecrets(test), results).Run(test.Context()); err != nil || len(cluster.calls) != 0 {
 			test.Errorf("何も呼ばないはずが %v、%v でした", cluster.calls, err)
 		}
 	})

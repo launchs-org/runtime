@@ -73,7 +73,7 @@ func (client *Client) ApplyJob(ctx context.Context, workload model.Workload, sta
 	}
 	// 消された Job の持ち物の ConfigMap と Secret が同じ名前で残っていると、「作ってある」と取り違えた後で消される。
 	// 読む権限が無いので、まだ動かしていない間に、消して作り直す
-	if err := client.deleteConfig(ctx, workload.Namespace(), jobConfigName(workload)); err != nil {
+	if err := client.deleteConfig(ctx, workload); err != nil {
 		return err
 	}
 	if err := client.createConfig(ctx, workload, open, existing); err != nil {
@@ -110,15 +110,22 @@ func (client *Client) createJob(ctx context.Context, workload model.Workload, st
 	return created, nil
 }
 
-// deleteConfig は、ConfigMap と Secret を名前で消す。無ければ何もしない。
-func (client *Client) deleteConfig(ctx context.Context, namespace, name string) error {
+// deleteConfig は、job の ConfigMap と Secret(API の鍵のものも)を名前で消す。無ければ何もしない。
+func (client *Client) deleteConfig(ctx context.Context, workload model.Workload) error {
+	namespace, name := workload.Namespace(), jobConfigName(workload)
 	err := client.Clientset().CoreV1().ConfigMaps(namespace).Delete(ctx, name, metav1.DeleteOptions{})
 	if err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("ConfigMap の削除: %w", err)
 	}
-	err = client.Clientset().CoreV1().Secrets(namespace).Delete(ctx, name, metav1.DeleteOptions{})
-	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("Secret の削除: %w", err)
+	secrets := []string{name}
+	if workload.Spec.APIKey != nil {
+		secrets = append(secrets, apiKeySecretName(name, workload.Spec.APIKey))
+	}
+	for _, secretName := range secrets {
+		err := client.Clientset().CoreV1().Secrets(namespace).Delete(ctx, secretName, metav1.DeleteOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("Secret の削除: %w", err)
+		}
 	}
 	return nil
 }

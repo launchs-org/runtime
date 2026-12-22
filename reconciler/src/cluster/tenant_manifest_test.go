@@ -83,8 +83,8 @@ func TestManifest_Hash(test *testing.T) {
 		test.Error("上限を変えたらハッシュも変わるはずです")
 	}
 	// 塞ぐ範囲を書く順番が違っても、同じ決まりなら同じハッシュ
-	rulesA, _ := model.NewNetworkRules("ns", []string{"10.0.0.0/8", "172.16.0.0/12"})
-	rulesB, _ := model.NewNetworkRules("ns", []string{"172.16.0.0/12", "10.0.0.0/8"})
+	rulesA, _ := model.NewNetworkRules("ns", []string{"10.0.0.0/8", "172.16.0.0/12"}, testAccess(test))
+	rulesB, _ := model.NewNetworkRules("ns", []string{"172.16.0.0/12", "10.0.0.0/8"}, testAccess(test))
 	hashA, _ := manifestHash(networkPolicyManifest(base, rulesA))
 	hashB, _ := manifestHash(networkPolicyManifest(base, rulesB))
 	if hashA != hashB {

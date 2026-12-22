@@ -41,6 +41,8 @@ kubectl --kubeconfig "${KUBECONFIG_PATH:-$HOME/.kube/config}" config current-con
 SECRET_ENCRYPTION_KEY=
 # Pod、Service、ノードの範囲。例: 10.42.0.0/16,10.43.0.0/16
 EGRESS_BLOCKED_CIDRS=
+LAUNCHS_API_URL=
+LAUNCHS_API_CIDRS=
 # openssl rand -hex 32 の結果
 LOGGER_INGEST_KEY=
 # Ingress コントローラーの namespace
@@ -105,6 +107,8 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | 名前 | 既定 | 内容 |
 |---|---|---|
 | `SECRET_ENCRYPTION_KEY` | 必須 | **runner と同じ値** |
+| `LAUNCHS_API_URL` | 必須 | Workload から見た、実行基盤の API の URL(`http://名前:番号`) |
+| `LAUNCHS_API_CIDRS` | 必須 | 上の URL のアドレスの範囲。カンマ区切り。`api_permissions` のある Workload だけが届く |
 | `EGRESS_BLOCKED_CIDRS` | 必須 | 利用者のコンテナから塞ぐ範囲。カンマ区切り |
 | `INGRESS_NAMESPACE` | 必須 | Ingress コントローラーの namespace |
 | `RUNTIME_CLASS_NAME` | 空(隔離しない。警告が出る) | 隔離したランタイムの名前 |

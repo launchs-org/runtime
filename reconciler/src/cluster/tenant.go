@@ -105,7 +105,10 @@ func (client *Client) Apply(ctx context.Context, tenant model.Tenant, rules mode
 	if err := client.ensureResourceQuota(ctx, tenant); err != nil {
 		return err
 	}
-	return client.ensureNetworkPolicy(ctx, tenant, rules)
+	if err := client.ensureNetworkPolicy(ctx, tenant, networkPolicyManifest(tenant, rules)); err != nil {
+		return err
+	}
+	return client.ensureNetworkPolicy(ctx, tenant, apiPolicyManifest(tenant, rules.API()))
 }
 
 // ensureNamespace は namespace をそろえる。消している途中なら、ErrNamespaceTerminating を返す。
@@ -197,9 +200,8 @@ func (client *Client) ensureResourceQuota(ctx context.Context, tenant model.Tena
 }
 
 // ensureNetworkPolicy は NetworkPolicy をそろえる。
-func (client *Client) ensureNetworkPolicy(ctx context.Context, tenant model.Tenant, rules model.NetworkRules) error {
+func (client *Client) ensureNetworkPolicy(ctx context.Context, tenant model.Tenant, desired *networkingv1.NetworkPolicy) error {
 	api := client.Clientset().NetworkingV1().NetworkPolicies(tenant.Namespace())
-	desired := networkPolicyManifest(tenant, rules)
 	hash, err := manifestHash(desired)
 	if err != nil {
 		return err

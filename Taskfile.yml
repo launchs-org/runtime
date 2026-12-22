@@ -28,9 +28,10 @@ vars:
   K3S_LOGGER_PORT: '{{if eq .K3S_SLOT_ID "1"}}18083{{else}}18081{{end}}'
   K3S_SUBNET: '{{if eq .K3S_SLOT_ID "1"}}172.30.0.0/16{{else}}172.28.0.0/16{{end}}'
   K3S_LOGGER_IP: '{{if eq .K3S_SLOT_ID "1"}}172.30.0.50{{else}}172.28.0.50{{end}}'
+  K3S_RUNNER_IP: '{{if eq .K3S_SLOT_ID "1"}}172.30.0.60{{else}}172.28.0.60{{end}}'
   K3S_COMPOSE: >-
     HOST_UID={{.HOST_UID}} K3S_PROJECT={{.K3S_PROJECT}} K3S_API_PORT={{.K3S_API_PORT}} K3S_DB_PORT={{.K3S_DB_PORT}}
-    K3S_RUNNER_PORT={{.K3S_RUNNER_PORT}} K3S_LOGGER_PORT={{.K3S_LOGGER_PORT}} K3S_SUBNET={{.K3S_SUBNET}} K3S_LOGGER_IP={{.K3S_LOGGER_IP}}
+    K3S_RUNNER_PORT={{.K3S_RUNNER_PORT}} K3S_LOGGER_PORT={{.K3S_LOGGER_PORT}} K3S_SUBNET={{.K3S_SUBNET}} K3S_LOGGER_IP={{.K3S_LOGGER_IP}} K3S_RUNNER_IP={{.K3S_RUNNER_IP}}
     LOGGER_INGEST_KEY="$(cat .k3s/logger-ingest-key 2>/dev/null)" docker compose -f compose.yaml -f compose.k3s.yaml
   # Go のモジュール(テストと vet の対象)。モジュールを足したらここにも足す
   GO_MODULES: shared migrate/migration migrate/src runner/src reconciler/src watcher/src logger/src tools/checks

@@ -1,12 +1,12 @@
 # 段階 8: Workload の鍵の報告書
 
 - 仕様書: `dev-docs/specs/08-workload-key.md`
-- PR: 8a(権限、鍵の確認、回数の制限)。8b(鍵を作る、渡す、使えなくする)はまだ
+- PR: 8a(権限、鍵の確認、回数の制限)は #27。8b(鍵を作る、渡す、使えなくする)は `reconciler/workload-key`
 - 日付: 2026-12-23
 
 ## まとめ
 
-8a では、`api_permissions` を受け付けて保存し、Workload の鍵での認証と権限の確認、回数の制限を入れた。鍵を作って Workload に渡す側はまだ無いので、実際の鍵で呼ぶ確認は 8b の E2E で行う。
+8a では、`api_permissions` を受け付けて保存し、Workload の鍵での認証と権限の確認、回数の制限を入れた。8b では、reconciler が鍵を作って Workload に渡し、watcher が古い版の鍵を使えなくする。実際の鍵で呼ぶ確認は、8b の E2E で行った。
 
 ## 主な受け入れ条件と、確かめたテスト(8a)
 
@@ -20,12 +20,25 @@
 | 回数の制限と回復、PaaS の鍵は制限しない、追尾は 5 本まで | `TestKeyLimiter_Allow`、`TestKeyLimiter_Follow`、`TestAccess_Limits`、`TestAccess_FollowLimit` |
 | 権限の決まり、並び順の違いは同じ中身 | `TestSpec_APIPermissions`、`TestSpec_SamePermissions` |
 
+## 主な受け入れ条件と、確かめたテスト(8b)
+
+| 確かめたこと | テスト |
+|---|---|
+| Workload の中から、渡された鍵と URL で対象の台数を変えられる。権限の無い Workload からは API に届かず(インターネットには届く)、鍵も渡らない | E2E `TestAPIKey_FromInside` |
+| 権限に無い操作、他の Workload、他の Tenant、デプロイ、作成、削除は 403。続けて呼ぶと 429 と `Retry-After`。PaaS の鍵は制限しない | E2E `TestAPIKey_Permissions` |
+| 入れ替わった版の鍵は 401、巻き戻すと新しい鍵、削除すると 401 | E2E `TestAPIKey_Rotation` |
+| 使える鍵は版ごとに1つ。リーダーが重なっても、同じ鍵を渡す。暗号化の鍵が変わったら、鍵を渡さず失敗にする | `TestAPIKeyRepository_Create`、`TestAPIKeyIssuer_Issue` |
+| 今の版と反映の途中の鍵は、使えなくしない | `TestAPIKeyRepository_Revoke`、`TestAPIKeyStep_Run`、`TestClient_VersionRunning` |
+| 鍵は Secret の参照で渡し、鍵が無いまま Pod を増やさない。job の片付けで鍵の Secret も消す | `TestAPIKeyManifest_Pod`、`TestClient_ApplyWorkloadAPIKey`、`TestClient_DeleteConfigAPIKey` |
+
+自動の確認(8b): `task check` は通った。`task e2e` は、検証用の k3s で 1 回通した(282 秒)。その後で変えたのは、定数の名前と、8a の修正の取り込みだけ(CI でもう一度通す)。
+
 ## レビューの指摘と対応
 
 (PR のレビューの後に書く)
 
 ## 確かめていないこと
 
-- 本物の鍵での呼び出し(8b の E2E で確かめる)。
+- 暗号化の鍵を変えたときの動き(単体テストだけ)。
 - 追尾が 5 分で切れること(時間がかかるので、テストしていない)。
 - 壊して確かめる(ミューテーション)はしていない。

@@ -12,8 +12,8 @@
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
 | runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 8a(`api_permissions`、Workload の鍵の確認、回数の制限)。段階 7b(ログの一覧と追尾の API)。段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
-| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
-| watcher | Kubernetes → DB(状態の書き戻し) | 段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 8b(Workload の鍵を作って渡す)。段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
+| watcher | Kubernetes → DB(状態の書き戻し) | 段階 8b(古い版の鍵を使えなくする)。段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | Fluent Bit からログを受け取って DB に書く(Kubernetes は使わない)。リーダーの1台が、パーティションの作成と古いログの片付けも行う | 段階 7a(受け取りと片付け。取得の API は 7b) |
 | backend | PaaS | 未着手 |
 
@@ -196,6 +196,8 @@ dev-docs/             開発者向けドキュメント
 - Workload の鍵で使える API は、`runner/src/controller/access.go` の対応表に、要る権限と一緒に登録したものだけ。PaaS の鍵の対応表とは別なので、API を足しても、登録しなければ 403 のまま。
 - Workload の鍵の形(`lk_<鍵の ID>_<値>`)、作り方、ハッシュは `shared/secret`。値は、鍵の ID から `SECRET_ENCRYPTION_KEY` で導く(reconciler が Secret を読まずに、同じ鍵を渡し直せるように)。
 - 呼び出し回数は、認証を通った後に、鍵ごとに runner のメモリの中で数える(`service.KeyLimiter`)。
-- 段階 8a の時点では、鍵を作って Workload に渡す側(8b)がまだ無い。
+- 鍵を用意するのは reconciler(`service.APIKeyIssuer`)。`api_permissions` のある版を反映するとき、DB に行(ハッシュ)を書いてから、鍵だけの Secret(`<設定の名前>-key-<鍵の ID>`)を作り、環境変数 `LAUNCHS_API_TOKEN` と `LAUNCHS_API_URL` で渡す。暗号化の鍵が変わって作り直せないときは、Secret を作る回だけが失敗し、台数を減らす回と 0 台にする回は通る。
+- API への通信は、Tenant ごとの NetworkPolicy `launchs-api` が、ラベル `launchs.org/api-access=true` の Pod にだけ許す(宛先は `LAUNCHS_API_CIDRS`、ポートは URL のもの)。
+- 使えなくするのは watcher の Step `api_key`。今の版でなく、反映が終わっていて、その版の Pod が(消えている途中も含めて)無い鍵に `revoked_at` を入れる。条件は、書く文の中でもう一度確かめる。
 - `/healthz` は認証なし。
 - 認証はあるが、まだ利用者に公開する前提ではないので、ホストの `127.0.0.1` にだけ公開する。

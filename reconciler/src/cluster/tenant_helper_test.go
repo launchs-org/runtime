@@ -20,9 +20,19 @@ func testTenant() model.Tenant {
 // testRules は、manifest のテストに使う、決まった通信の制限の決まり。IPv4 と IPv6 の両方を含む。
 func testRules(test *testing.T) model.NetworkRules {
 	test.Helper()
-	rules, err := model.NewNetworkRules("kube-system", []string{"10.42.0.0/16", "10.43.0.0/16", "172.28.0.0/16", "fd00::/8"})
+	rules, err := model.NewNetworkRules("kube-system", []string{"10.42.0.0/16", "10.43.0.0/16", "172.28.0.0/16", "fd00::/8"}, testAccess(test))
 	if err != nil {
 		test.Fatal(err)
 	}
 	return rules
+}
+
+// testAccess は、テストの、実行基盤の API への行き方。
+func testAccess(test *testing.T) model.APIAccess {
+	test.Helper()
+	access, err := model.NewAPIAccess("http://172.28.0.60:8080", []string{"172.28.0.60/32"})
+	if err != nil {
+		test.Fatal(err)
+	}
+	return access
 }

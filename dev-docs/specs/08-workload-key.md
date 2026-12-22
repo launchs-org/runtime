@@ -40,14 +40,14 @@
 
 ## 受け入れ条件
 
-- [ ] (E2E)`workload.scale` を持つ Workload の中から、対象の台数を変えられる
-- [ ] (E2E)権限に無い操作、他の Workload、他の Tenant は 403。デプロイは、`api_permissions` があってもなくても 403
-- [ ] (E2E)新しい版に入れ替わった後、古い版の鍵は 401。巻き戻すと、新しい鍵で使える
-- [ ] (E2E)Workload を削除すると、その鍵は 401
-- [ ] (E2E)何度も呼ぶと 429 と `Retry-After`。PaaS の鍵では 429 にならない
-- [ ] (E2E)`api_permissions` の無い Workload からは、API に届かない
-- [ ] (単体)すべての API について、Workload の鍵で使えるかと、要る権限が、`openapi.yaml` のとおり
-- [ ] `task check` と `task e2e` が通る
+- [x] (E2E)`workload.scale` を持つ Workload の中から、対象の台数を変えられる
+- [x] (E2E)権限に無い操作、他の Workload、他の Tenant は 403。デプロイは、`api_permissions` があってもなくても 403
+- [x] (E2E)新しい版に入れ替わった後、古い版の鍵は 401。巻き戻すと、新しい鍵で使える
+- [x] (E2E)Workload を削除すると、その鍵は 401
+- [x] (E2E)何度も呼ぶと 429 と `Retry-After`。PaaS の鍵では 429 にならない
+- [x] (E2E)`api_permissions` の無い Workload からは、API に届かない
+- [x] (単体)すべての API について、Workload の鍵で使えるかと、要る権限が、`openapi.yaml` のとおり
+- [x] `task check` と `task e2e` が通る
 
 ## テストケース
 

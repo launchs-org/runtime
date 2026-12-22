@@ -22,6 +22,8 @@ func TestConfig_LoadRequiresDatabaseURL(test *testing.T) {
 			test.Setenv("RECONCILE_INTERVAL", "")
 			test.Setenv("INGRESS_NAMESPACE", "kube-system")
 			test.Setenv("EGRESS_BLOCKED_CIDRS", "10.0.0.0/8")
+			test.Setenv("LAUNCHS_API_URL", "http://runner:8080")
+			test.Setenv("LAUNCHS_API_CIDRS", "10.0.0.1/32")
 			test.Setenv("SECRET_ENCRYPTION_KEY", "key")
 
 			cfg, err := Load()
@@ -62,6 +64,8 @@ func TestConfig_LoadNetworkRules(test *testing.T) {
 			test.Setenv("RECONCILE_INTERVAL", "")
 			test.Setenv("INGRESS_NAMESPACE", testCase.ingressNS)
 			test.Setenv("EGRESS_BLOCKED_CIDRS", testCase.cidrs)
+			test.Setenv("LAUNCHS_API_URL", "http://runner:8080")
+			test.Setenv("LAUNCHS_API_CIDRS", "10.0.0.1/32")
 			test.Setenv("SECRET_ENCRYPTION_KEY", "key")
 
 			cfg, err := Load()
@@ -100,6 +104,8 @@ func TestConfig_LoadSecretAndRuntime(test *testing.T) {
 			test.Setenv("DATABASE_URL", "postgres://db")
 			test.Setenv("INGRESS_NAMESPACE", "kube-system")
 			test.Setenv("EGRESS_BLOCKED_CIDRS", "10.0.0.0/8")
+			test.Setenv("LAUNCHS_API_URL", "http://runner:8080")
+			test.Setenv("LAUNCHS_API_CIDRS", "10.0.0.1/32")
 			test.Setenv("SECRET_ENCRYPTION_KEY", testCase.key)
 			test.Setenv("RUNTIME_CLASS_NAME", testCase.runtime)
 
@@ -125,6 +131,8 @@ func setRequiredEnv(test *testing.T) {
 	test.Setenv("EGRESS_BLOCKED_CIDRS", "10.0.0.0/8")
 	test.Setenv("SECRET_ENCRYPTION_KEY", "key")
 	test.Setenv("MAX_PODS_PER_TENANT", "")
+	test.Setenv("LAUNCHS_API_URL", "http://runner:8080")
+	test.Setenv("LAUNCHS_API_CIDRS", "10.0.0.1/32")
 }
 
 // TestConfig_MaxPodsPerTenant は、Tenant の Pod の数の上限が、既定 50 で、環境変数で変えられ、不正な値は断ることを確かめる。
@@ -142,6 +150,21 @@ func TestConfig_MaxPodsPerTenant(test *testing.T) {
 		test.Setenv("MAX_PODS_PER_TENANT", raw)
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "MAX_PODS_PER_TENANT") {
 			test.Errorf("%q は名前を出して失敗するはずが %v でした", raw, err)
+		}
+	}
+}
+
+// TestConfig_LoadAPIAccess は、Workload から API への行き方が必須で、形が正しいことを確かめる。
+func TestConfig_LoadAPIAccess(test *testing.T) {
+	for _, name := range []string{"LAUNCHS_API_URL", "LAUNCHS_API_CIDRS"} {
+		for _, raw := range []string{"", "runner"} {
+			test.Run(name+" が "+raw+" なら失敗する", func(test *testing.T) {
+				setRequiredEnv(test)
+				test.Setenv(name, raw)
+				if _, err := Load(); err == nil || !strings.Contains(err.Error(), name) {
+					test.Errorf("%s の名前を出して失敗するはずが %v でした", name, err)
+				}
+			})
 		}
 	}
 }
