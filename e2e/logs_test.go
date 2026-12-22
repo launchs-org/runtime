@@ -152,16 +152,21 @@ func TestLogs_SurvivesLoggerDowntime(test *testing.T) {
 	dockerRun(test, "start", env.logger)
 	waitLoggerHealthy(test)
 
-	wanted := "TICK-" + strconv.Itoa(target)
-	rows := waitLogRows(test, db, created.ID, "再開した後に、止めている間の行が入ること", func(rows []logRow) bool {
-		_, found := findRow(rows, wanted)
-		return found
-	})
-	for tick := 0; tick <= target; tick++ {
-		if _, found := findRow(rows, "TICK-"+strconv.Itoa(tick)); !found {
-			test.Errorf("TICK-%d が欠けています(止めている間の行は、溜めて送り直されるはずです)", tick)
+	// 送り直しは、塊ごとに間隔が違うので、後の行が先に届くことがある。0 から target までが全部そろうのを待つ
+	missing := func(rows []logRow) []string {
+		var absent []string
+		for tick := 0; tick <= target; tick++ {
+			if _, found := findRow(rows, "TICK-"+strconv.Itoa(tick)); !found {
+				absent = append(absent, "TICK-"+strconv.Itoa(tick))
+			}
 		}
+		return absent
 	}
+	var absent []string
+	eventually(test, logsTimeout, "再開した後に、止めている間の行を含めて、欠けなくそろうこと", func() (bool, string, error) {
+		absent = missing(logsOf(test, db, created.ID))
+		return len(absent) == 0, "欠け: " + strings.Join(absent, ","), nil
+	})
 }
 
 // bareLogPod は、実行基盤のラベルを付けずに(または間違えて付けて)、行を出し続ける Pod を作る(テストの最後に消す)。

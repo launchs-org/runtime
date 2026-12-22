@@ -34,21 +34,21 @@ class ServiceNewTest(unittest.TestCase):
         shutil.rmtree(self.directory, ignore_errors=True)
 
     def test_created_service_is_registered_everywhere(self):
-        self.assertEqual(service_new.main(["x", "logger"]), 0)
-        self.assertIn("logger", service_new.services(self.directory))
-        self.assertTrue(os.path.exists(os.path.join(self.directory, "logger", "src", "main.go")))
-        with open(os.path.join(self.directory, "logger", "src", "go.mod"), encoding="utf-8") as handle:
-            self.assertIn("module github.com/launchs-org/logger", handle.read())
+        self.assertEqual(service_new.main(["x", "notifier"]), 0)
+        self.assertIn("notifier", service_new.services(self.directory))
+        self.assertTrue(os.path.exists(os.path.join(self.directory, "notifier", "src", "main.go")))
+        with open(os.path.join(self.directory, "notifier", "src", "go.mod"), encoding="utf-8") as handle:
+            self.assertIn("module github.com/launchs-org/notifier", handle.read())
         result = subprocess.run(
             ["go", "run", ".", "rules", self.directory],
             cwd=os.path.join(ROOT, "tools", "checks"), capture_output=True, text=True, check=False,
             env={**os.environ, "GOTOOLCHAIN": "go1.27.5"},
         )
         # 生成した Go のコードが整形済みであること(並び順が崩れていると lint が失敗する)
-        formatted = subprocess.run(["gofmt", "-l", os.path.join(self.directory, "logger")], capture_output=True, text=True, check=False)
+        formatted = subprocess.run(["gofmt", "-l", os.path.join(self.directory, "notifier")], capture_output=True, text=True, check=False)
         self.assertEqual(formatted.stdout.strip(), "")
         # 足し忘れがあれば、指摘に新しいサービスの名前が出る(写し元が一部だけなので、他の指摘は見ない)
-        self.assertNotIn("logger", result.stderr)
+        self.assertNotIn("notifier", result.stderr)
 
     def test_existing_or_invalid_name_is_refused(self):
         self.assertEqual(service_new.main(["x", "runner"]), 1)
