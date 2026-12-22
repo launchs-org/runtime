@@ -34,6 +34,10 @@ services:
     command: server --tls-san k3s --disable traefik --disable metrics-server
     # コンテナの中でコンテナを動かすために必要
     privileged: true
+    volumes:
+      # カーネルモジュールを読み込めるようにする。k3s の起動時と、task k3s:ip6tables の modprobe br_netfilter が使う
+      # (読み込まれていないと、同じノードの Pod どうしの通信に NetworkPolicy が効かないおそれがある)
+      - /lib/modules:/lib/modules:ro
     ports:
       # E2E テストがホストから接続するため(ホストからのみ)
       - "127.0.0.1:16443:6443"
