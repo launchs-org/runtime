@@ -221,7 +221,7 @@ func TestWorkloadObservation_JudgeSettledLimit(test *testing.T) {
 		want    string
 	}{
 		{"単に足りない(入れ替えではない)なら 60 秒", short(), WorkloadDegraded},
-		{"Deployment が無ければ 60 秒", WorkloadObservation{}, WorkloadDegraded},
+		{"Deployment が無ければ 60 秒", WorkloadObservation{Replicas: 2, UpdatedReplicas: 1}, WorkloadDegraded},
 		{"作れない(ReplicaFailure)なら、入れ替えの数があっても 60 秒", withDeploymentProblem(replacing(short()), sharedmodel.ReasonQuotaExceeded), WorkloadDegraded},
 		{"controller が最新の世代をまだ見ていなければ、入れ替えの途中", staleGeneration(short()), WorkloadRunning},
 		{"古いひな形の Pod が残っていれば、入れ替えの途中", replacing(short()), WorkloadRunning},
