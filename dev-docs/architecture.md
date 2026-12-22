@@ -12,7 +12,7 @@
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
 | runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 8a(`api_permissions`、Workload の鍵の確認、回数の制限)。段階 7b(ログの一覧と追尾の API)。段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
-| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 9a(片付け)。段階 8b(Workload の鍵を作って渡す)。段階 6(Route の Ingress)。段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 9b(作り方の移行)。段階 9a(片付け)。段階 8b(Workload の鍵を作って渡す)。段階 6(Route の Ingress)。段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
 | watcher | Kubernetes → DB(状態の書き戻し) | 段階 8b(古い版の鍵を使えなくする)。段階 6(Route の状態)。段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | Fluent Bit からログを受け取って DB に書く(Kubernetes は使わない)。リーダーの1台が、パーティションの作成と古いログの片付けも行う | 段階 7a(受け取りと片付け。取得の API は 7b) |
 | backend | PaaS | 未着手 |
@@ -198,6 +198,13 @@ dev-docs/             開発者向けドキュメント
 - DB に行の無いもの: 印の付いた Namespace、Deployment、Job、Service、PVC、Ingress の一覧を読み、**その後で** DB の ID を読んで、行の無いものを UID を条件に消す(逆の順番だと、作ったばかりのものを消す)。ID のラベルが UUID でないものは、消さずに警告する。
 - 古い版: 反映が終わった Workload の、今の版でなく、新しい方から `SPEC_HISTORY_LIMIT` 個に入らない版。ConfigMap と Secret を名前で消し(読む権限は無い)、Workload の行をロックして条件を確かめ直してから、`specs` の行を消す。
 - 使えなくなった鍵: 鍵の Secret を消してから、`workload_api_keys` の行を消す。鍵の行が残っている版は、片付けない。
+
+## 作り方の移行(段階 9b)
+
+- reconciler のイメージのサブコマンド `migrate-manifests`(`service.ManifestMigration`)。migrate の後、runner、reconciler、watcher の前に 1 回だけ動く。
+- 反映が終わっている(`settled_generation = generation`)`long_running` のうち、注釈のハッシュが今の作り方と違うものを、普段の反映と同じ `ApplyWorkload` で置き換え、入れ替えが終わるまで待つ。`MANIFEST_MIGRATION_PARALLEL` 個ずつ。
+- reconciler と同じリーダーのロックを取って動く(`database.Leader.RunOnce`)。古い reconciler が動いたままなら失敗する。
+- 終わらなければ `degraded`(`migration_failed`)を書いて次へ進み、成功で終わる。
 
 ## API の認証
 

@@ -31,6 +31,9 @@ var env struct { //nolint:gochecknoglobals // 上のとおり
 	ingress     string               // Ingress コントローラーの HTTP の入口(host:port)
 	dockerCIDR  string               // Docker のネットワークの範囲(スロットで変わる)
 	logger      string               // logger のコンテナの名前(止めて、また起動する。ログを確かめる)
+	reconciler  string               // reconciler のコンテナの名前(止めて、また起動する)
+	watcher     string               // watcher のコンテナの名前(止めて、また起動する)
+	migration   string               // 作り方の移行のコンテナの名前(もう一度動かす)
 	kube        kubernetes.Interface // 検証用の k3s
 }
 
@@ -46,16 +49,19 @@ func TestMain(main *testing.M) {
 // 設定が無いときに飛ばさず失敗にするのは、確かめていないことに気づかないまま終わらないため。
 func setup() error {
 	required := map[string]*string{
-		"E2E_RUNNER_URL":          &env.runnerURL,
-		"E2E_PAAS_API_KEY":        &env.paasAPIKey,
-		"E2E_DATABASE_URL":        &env.databaseURL,
-		"E2E_COLLECTOR_CONTAINER": &env.collector,
-		"E2E_RUNNER_CONTAINER":    &env.runner,
-		"E2E_LOGGER_URL":          &env.loggerURL,
-		"E2E_LOGGER_INGEST_KEY":   &env.loggerKey,
-		"E2E_LOGGER_CONTAINER":    &env.logger,
-		"E2E_INGRESS_ADDRESS":     &env.ingress,
-		"E2E_DOCKER_CIDR":         &env.dockerCIDR,
+		"E2E_RUNNER_URL":           &env.runnerURL,
+		"E2E_PAAS_API_KEY":         &env.paasAPIKey,
+		"E2E_DATABASE_URL":         &env.databaseURL,
+		"E2E_COLLECTOR_CONTAINER":  &env.collector,
+		"E2E_RUNNER_CONTAINER":     &env.runner,
+		"E2E_LOGGER_URL":           &env.loggerURL,
+		"E2E_LOGGER_INGEST_KEY":    &env.loggerKey,
+		"E2E_LOGGER_CONTAINER":     &env.logger,
+		"E2E_RECONCILER_CONTAINER": &env.reconciler,
+		"E2E_WATCHER_CONTAINER":    &env.watcher,
+		"E2E_MIGRATION_CONTAINER":  &env.migration,
+		"E2E_INGRESS_ADDRESS":      &env.ingress,
+		"E2E_DOCKER_CIDR":          &env.dockerCIDR,
 	}
 	for key, target := range required {
 		*target = os.Getenv(key)

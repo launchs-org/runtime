@@ -32,6 +32,8 @@ type Config struct {
 
 	CleanupInterval  time.Duration // DB に無いものと、古い版を片付ける間隔
 	SpecHistoryLimit int           // Workload ごとに残す Spec の版の数
+
+	MigrationParallel int // 作り方の移行で、一度に置き換える Workload の数
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無い場合や、値が不正な場合はエラーを返す。
@@ -73,6 +75,12 @@ func Load() (Config, error) {
 	if cfg.CleanupInterval, cfg.SpecHistoryLimit, err = loadCleanup(); err != nil {
 		return Config{}, err
 	}
+	// 一斉に再起動しないための数なので、1 以上にする
+	parallel, err := strconv.Atoi(getEnv("MANIFEST_MIGRATION_PARALLEL", "5"))
+	if err != nil || parallel < 1 || parallel > 100 {
+		return Config{}, fmt.Errorf("MANIFEST_MIGRATION_PARALLEL は 1 から 100 の整数にしてください: %q", os.Getenv("MANIFEST_MIGRATION_PARALLEL"))
+	}
+	cfg.MigrationParallel = parallel
 	return cfg, nil
 }
 

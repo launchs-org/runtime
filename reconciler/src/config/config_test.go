@@ -174,10 +174,10 @@ func TestConfig_LoadAPIAccess(test *testing.T) {
 func TestConfig_LoadCleanup(test *testing.T) {
 	setRequiredEnv(test)
 	cfg, err := Load()
-	if err != nil || cfg.CleanupInterval != time.Minute || cfg.SpecHistoryLimit != 10 {
+	if err != nil || cfg.CleanupInterval != time.Minute || cfg.SpecHistoryLimit != 10 || cfg.MigrationParallel != 5 {
 		test.Fatalf("既定は 1 分と 10 個のはずが %v、%d、%v でした", cfg.CleanupInterval, cfg.SpecHistoryLimit, err)
 	}
-	for _, broken := range [][2]string{{"CLEANUP_INTERVAL", "0s"}, {"CLEANUP_INTERVAL", "x"}, {"SPEC_HISTORY_LIMIT", "0"}, {"SPEC_HISTORY_LIMIT", "x"}} {
+	for _, broken := range [][2]string{{"CLEANUP_INTERVAL", "0s"}, {"CLEANUP_INTERVAL", "x"}, {"SPEC_HISTORY_LIMIT", "0"}, {"SPEC_HISTORY_LIMIT", "x"}, {"MANIFEST_MIGRATION_PARALLEL", "0"}} {
 		test.Run(broken[0]+" が "+broken[1]+" なら失敗する", func(test *testing.T) {
 			test.Setenv(broken[0], broken[1])
 			if _, err := Load(); err == nil || !strings.Contains(err.Error(), broken[0]) {

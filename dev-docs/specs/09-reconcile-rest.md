@@ -32,8 +32,9 @@
 | どこで動かすか | reconciler のイメージの `migrate-manifests` サブコマンドを、migrate の後、runner、reconciler、watcher の前に 1 回だけ動かす。manifest の組み立ては reconciler の中にあり、サービスどうしの import は禁止なので、migrate からは呼べないため。動く順番と、待ってから起動することは、`concepts.md` のまま |
 | 対象 | `long_running` で、入れ替えが終わっていて(`settled_generation = generation`)、注釈のハッシュが、今の作り方と違うもの。反映の途中のものは、起動した後の reconciler に任せる |
 | 一度に置き換える数 | 5(環境変数 `MANIFEST_MIGRATION_PARALLEL`)。終わるまで待ってから次へ進む |
-| 失敗 | `deploy_timeout_seconds` を過ぎたら、`degraded`(理由の code は `manifest_migration_failed`)にして、残りを続ける。サブコマンドは成功で終わる。1つの失敗で、全体が起動できなくならないため |
+| 失敗 | `deploy_timeout_seconds` を過ぎたら、`degraded`(理由の code は `migration_failed`。`openapi.yaml` のもの)にして、残りを続ける。サブコマンドは成功で終わる。1つの失敗で、全体が起動できなくならないため |
 | その後の状態 | 起動した watcher が、実際の様子から判断し直す。直っていれば `running` に戻る |
+| 古い reconciler | 移行は、reconciler のリーダーとして動く(同じロックを取る)。古い reconciler が動いたままなら、1 分待って失敗する。取り合って、互いに置き換え続けるのを防ぐため。`task up` と `task k3s:up` は、先に古いものを止める |
 | 動いている job | 対象にしない。Job の Pod のひな形は後から変えられず、終われば消えるため |
 
 ### 9c: 読み方を watch にする

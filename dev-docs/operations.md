@@ -25,7 +25,17 @@ NetworkPolicy だけでは、利用者のコンテナを閉じ込めきれない
 1. 上げた後の Kubernetes のバージョンが、今の実行基盤の範囲に入っているかを確かめる。
 2. 入っていなければ、先に、そのバージョンに対応した実行基盤に上げる(migrate が先に動き、その後で runner、reconciler、watcher、logger が入れ替わる)。
 3. Kubernetes を上げる。
-4. migrate をもう一度動かし、範囲の中であることを確かめ、作り方の移行(manifest の置き換え)を済ませる。
+4. migrate をもう一度動かし、範囲の中であることを確かめる。
+
+## 実行基盤を新しい版に上げる
+
+1. runner、reconciler、watcher を止める(利用者の Workload は動き続ける)。
+2. migrate を動かし、成功を待つ。
+3. reconciler のイメージの `migrate-manifests` を、reconciler と同じ環境変数で動かし、成功を待つ。作り方の変わった Workload を、`MANIFEST_MIGRATION_PARALLEL` 個ずつ置き換える。
+   - 「別の台がリーダーとして動いています」で失敗したら、古い reconciler が残っている。止めてからやり直す。
+   - 途中で止めても、もう一度動かせば続きから行う。
+   - 終わらなかった Workload は `degraded`(`migration_failed`)になり、ログに `workload_id` が出る。その後、watcher が実際の様子から状態を判断し直すので、ログを見て対応する。
+4. runner、reconciler、watcher、logger を起動する。
 
 ## 秘密の値を `secret: false` で送ってしまったとき
 

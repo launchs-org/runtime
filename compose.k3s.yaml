@@ -85,7 +85,7 @@ services:
 
   reconciler:
     <<: *k3s-platform
-    environment:
+    environment: &k3s-reconciler-environment
       <<: *k3s-environment
       # E2E が待つ時間を短くする
       RECONCILE_INTERVAL: 1s
@@ -103,6 +103,10 @@ services:
       SPEC_HISTORY_LIMIT: "5"
       # 検証用の k3s には gVisor が無いので、空にして普通のランタイムで動かす
       RUNTIME_CLASS_NAME: ""
+
+  migrate-manifests:
+    <<: *k3s-platform
+    environment: *k3s-reconciler-environment
 
   watcher:
     <<: *k3s-platform

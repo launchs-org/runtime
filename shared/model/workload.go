@@ -70,6 +70,8 @@ const (
 	ReasonJobTimeout = "job_timeout"
 	// ReasonJobFailed は、job がやり直しても成功しなかったか、実行の途中で Job が無くなった。
 	ReasonJobFailed = "job_failed"
+	// ReasonMigrationFailed は、実行基盤の更新に伴う置き換え(作り方の移行)に失敗した。reconciler の migrate-manifests だけが書く。
+	ReasonMigrationFailed = "migration_failed"
 	// ReasonInstancesUnavailable は、反映の後に、使える Instance が count に足りない状態が 60 秒続いた。
 	ReasonInstancesUnavailable = "instances_unavailable"
 )

@@ -24,12 +24,16 @@ import (
 // verifyTimeout は、起動時の、クラスタの ID の取得と DB との照合に待つ上限。
 const verifyTimeout = 10 * time.Second
 
+// migrationPoll は、作り方の移行で、入れ替えが終わったかを見る間隔。
+const migrationPoll = 2 * time.Second
+
 // application は、組み立てた部品一式。
 type application struct {
-	sqlDB     *sql.DB              // 閉じるために持つ
-	telemetry *telemetry.Telemetry // 止めるときに、溜まった監視のデータを送り切る
-	leader    *database.Leader     // リーダーの選出
-	loop      *service.Loop        // リーダーの間の仕事の繰り返し
+	sqlDB     *sql.DB                              // 閉じるために持つ
+	telemetry *telemetry.Telemetry                 // 止めるときに、溜まった監視のデータを送り切る
+	leader    *database.Leader                     // リーダーの選出
+	loop      *service.Loop                        // リーダーの間の仕事の繰り返し
+	migration *reconcilerservice.ManifestMigration // 作り方の移行(migrate-manifests のときだけ動かす)
 }
 
 // wire は、設定から部品を下の層から順に組み立てる。
@@ -116,7 +120,9 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 		reconcilerservice.NewCleanupStep(repository.NewCleanupRepository(db), clusterClient, reconcilerservice.CleanupSettings{Interval: cfg.CleanupInterval, Keep: cfg.SpecHistoryLimit}, now),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
-	return &application{telemetry: monitoring, leader: leader, loop: loop}, nil
+	migration := reconcilerservice.NewManifestMigration(repository.NewWorkloadRepository(db), repository.NewManifestMigrationRepository(db), clusterClient, secrets,
+		reconcilerservice.MigrationSettings{Parallel: cfg.MigrationParallel, Poll: migrationPoll, Now: now})
+	return &application{telemetry: monitoring, leader: leader, loop: loop, migration: migration}, nil
 }
 
 // newKeyID は、Workload の鍵の ID(UUID v7)を発行する。

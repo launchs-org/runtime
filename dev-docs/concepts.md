@@ -345,14 +345,14 @@ PaaS が指定できる値の上限。環境変数で変えられ、超えた値
 - クラスタにあって DB に行が無いもの(runner の印 `app.kubernetes.io/managed-by=runner` が付いたもの)は、Volume も含めて消す。
   - 普段は起きない。DB を古いバックアップから戻したときや、空の DB や別の DB につないだときに起き、そのときは行の無いものがすべて消える。
 - DB とクラスタの取り違えを防ぐため、初めて起動したときにクラスタを識別する ID(kube-system の UID)を DB に記録する。以後、DB とクラスタの組み合わせが違えば、reconciler と watcher は何もせずに止まる。古いバックアップから戻した場合は防げない。
-- 実行基盤の新しいバージョンを動かすときは、初期化処理で、動いているものが最新の作り方(manifest の組み立て方)と変わっていないかを確かめ、変わっていれば置き換える。DB のマイグレーションと同じく、`migrate` が runner、reconciler、watcher より先に行う。
+- 実行基盤の新しいバージョンを動かすときは、初期化処理で、動いているものが最新の作り方(manifest の組み立て方)と変わっていないかを確かめ、変わっていれば置き換える。`migrate` の後、runner、reconciler、watcher より先に、reconciler のイメージの `migrate-manifests` が行う(manifest の組み立てが reconciler にあるため)。古い reconciler は、先に止める。
   - 比べるのは manifest のハッシュ。Kubernetes に送るときに、送った manifest のハッシュを注釈(`launchs.org/manifest-hash`)に書いておき、初期化処理で DB から作り直した manifest のハッシュと比べる。
   - Kubernetes にある YAML をそのまま比べないのは、Kubernetes が既定値や管理用の情報を書き足すので、毎回「変わった」になるため。
   - 置き換えたときに再起動するかは Kubernetes に任せる。Pod のひな形が変わったときだけ再起動(ローリング更新)になり、ラベルの追加などでは再起動しない。
   - 一斉に再起動しないよう、一度に置き換える数を絞る。
   - 置き換えがすべて終わる(ローリング更新が終わる)まで待ってから、runner、reconciler、watcher を起動する。Workload が多いと、起動に時間がかかる。
   - 置き換えた Workload のローリング更新が `deploy_timeout_seconds` を過ぎても終わらなければ、その Workload を `degraded`(理由: 作り方の移行に失敗)にして、残りの置き換えを続ける。1つの失敗で実行基盤全体が起動できなくならないようにするため。失敗した Workload は人が対応する。
-  - watcher はまだ起動していないので、ローリング更新が終わったかは migrate 自身が確かめる。状態の列(`status` など)は普段は watcher だけが書くが、この間は watcher が動いていないので、migrate が書いても競合しない。
+  - watcher はまだ起動していないので、ローリング更新が終わったかは `migrate-manifests` 自身が確かめる。状態の列(`status` など)は普段は watcher だけが書くが、この間は watcher が動いていないので、`migrate-manifests` が書いても競合しない。
   - selector など、Kubernetes が後から変更を拒む項目は最初に決めて変えない。変えるときは、作り直しの手順をその都度用意する。
 - runner、reconciler、watcher は、どれも複数台で動かしてよい。reconciler と watcher は、それぞれ PostgreSQL のロックでリーダーを1台選び、その1台だけが動く。
   - 接続が切れたことに PostgreSQL が気づくまでの間、古いリーダーと新しいリーダーが同時に動くことがある。2台が同時に動いても壊れないように、Kubernetes の更新には必ず resourceVersion を付けて(先に変えられていたら失敗させる)、DB の更新は行ロックで守る。接続には `idle_in_transaction_session_timeout` などを付けて、切断に早く気づかせる。
@@ -402,7 +402,7 @@ runner、reconciler、watcher、logger、migrate は、OpenTelemetry(OTel)でメ
   - IPv6 とリンクローカルの通信も止める(使わないなら、ノードで Pod からの IPv6 を捨てる)。
   - k3s の標準構成(組み込みの kube-router)は、どちらも満たさない(2026-12-22 に実測)。開発と検証にだけ使う。
 - 実行基盤の PostgreSQL のバックアップは、実行基盤の外(運用)で取る。DB が常に正なので、古いバックアップから戻すと、その後に作ったものはクラスタから消える。
-- runner、reconciler、watcher、migrate の権限は(詳しくは `dev-docs/rbac.md`。logger は Kubernetes の権限を持たない。Fluent Bit は Pod のラベルを読む権限だけ)、上の表のとおり分けたうえで、使う種類(Namespace、Deployment、Job、Pod、Service、Ingress、PVC、ConfigMap、Secret、NetworkPolicy、ResourceQuota、Event)と操作だけを ClusterRole で許す。migrate は作り方の移行で置き換えを行うので、reconciler と同じ書き込みの権限が要る。watcher は失敗の理由(空きノードが無い、上限超過など)を Event から読む。cluster-admin は使わない。乗っ取られたときの被害を小さくするため。
+- runner、reconciler、watcher、migrate の権限は(詳しくは `dev-docs/rbac.md`。logger は Kubernetes の権限を持たない。Fluent Bit は Pod のラベルを読む権限だけ)、上の表のとおり分けたうえで、使う種類(Namespace、Deployment、Job、Pod、Service、Ingress、PVC、ConfigMap、Secret、NetworkPolicy、ResourceQuota、Event)と操作だけを ClusterRole で許す。作り方の移行は reconciler のイメージで動き、reconciler と同じ権限を使う。migrate は kube-system の namespace を読むだけ。watcher は失敗の理由(空きノードが無い、上限超過など)を Event から読む。cluster-admin は使わない。乗っ取られたときの被害を小さくするため。
 
 ## 検証用の環境(task k3s:up)
 

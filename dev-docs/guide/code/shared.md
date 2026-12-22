@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-23 04:29 JST
+最終更新: 2026-12-23 04:58 JST
 
 [← コードの索引](README.md)
 
@@ -82,6 +82,12 @@ PostgreSQL への接続と、サービスで共通の DB の処理(リーダー�
 | `Leader.runOnce` | メソッド | リーダーになるのを1回試し、なれたら、リーダーでなくなるまで work を動かす |
 | `Leader.monitor` | メソッド | ロックを持つ接続に、間隔を空けて問い合わせる |
 | `discardConn` | 関数 | 接続をプールに戻さずに閉じる |
+
+### [leader_once.go](../../../shared/database/leader_once.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Leader.RunOnce` | メソッド | リーダーになって work を1回だけ動かし、その結果を返す |
 
 ## shared/health
 

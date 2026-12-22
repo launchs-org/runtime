@@ -64,6 +64,7 @@ type WorkloadRecord struct {
 	SpecVersion     int
 	RestartGen      int   // 再起動を指示した回数(restart_generation)。Pod のひな形の注釈になる
 	Generation      int64 // あるべき状態を変えた回数。置き換える直前に、判断に使った行のままかを確かめるのに使う
+	Settled         bool  // 今のあるべき状態への反映が終わっている(settled_generation が generation と同じ)
 	DeleteRequested bool
 	TenantReady     bool        // Tenant の status が ready
 	TenantDeleting  bool        // Tenant が削除を受け付けている

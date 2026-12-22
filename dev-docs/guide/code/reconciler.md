@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-23 05:25 JST
+最終更新: 2026-12-23 05:54 JST
 
 [← コードの索引](README.md)
 
@@ -29,6 +29,7 @@ reconciler のエントリーポイント
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `main` | 関数 | プログラムの開始地点 |
+| `isManifestMigration` | 関数 | 作り方の移行(`reconciler migrate-manifests`)として起動されたかを返す |
 | `run` | 関数 | 起動処理の本体 |
 
 ### [wire.go](../../../reconciler/src/wire.go)
@@ -225,6 +226,15 @@ reconciler が使う Kubernetes の操作を持つ
 |---|---|---|
 | `keepExclusive` | 関数 | 今の Deployment が Volume を使っているときの置き換えを Recreate にする |
 | `persistentVolumes` | 関数 | Volume(PVC)をコンテナにマウントする設定を返す |
+
+### [workload_outdated.go](../../../reconciler/src/cluster/workload_outdated.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Client.Outdated` | メソッド | 動いている Deployment が、今の作り方(manifest の組み立て方)と違うかを、注釈のハッシュで返す |
+| `replacing` | 関数 | Pod の入れ替えが、まだ一度も終わっていないかを返す |
+| `Client.RolledOut` | メソッド | 今の作り方のものへの入れ替えが終わったかを返す |
+| `Client.currentAndHash` | メソッド | 今の Deployment(無ければ nil)と、今の作り方でのハッシュを返す |
 
 ### [workload_probe.go](../../../reconciler/src/cluster/workload_probe.go)
 
@@ -432,6 +442,14 @@ reconciler が使う DB の操作を持つ
 | `WorkloadRepository.MarkJobStarted` | メソッド | job の実行を始めることを DB に残す(job_started_at。最初の時刻を残す) |
 | `WorkloadRepository.JobWanted` | メソッド | job の行がまだあり、Workload も Tenant も削除を受け付けておらず、結果が記録されていないかを返す |
 
+### [manifest_migration.go](../../../reconciler/src/repository/manifest_migration.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ManifestMigrationRepository` | 構造体 | 作り方の移行の失敗を記録する |
+| `NewManifestMigrationRepository` | 関数 | ManifestMigrationRepository を作る |
+| `ManifestMigrationRepository.MarkFailed` | メソッド | Workload を、作り方の移行に失敗した degraded にする |
+
 ### [route.go](../../../reconciler/src/repository/route.go)
 
 | 名前 | 種類 | 何をするか |
@@ -522,6 +540,19 @@ reconciler の手順(DB のあるべき状態を Kubernetes に反映する仕�
 | `JobStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `JobStep.Run` | メソッド | すべての job を反映する |
 | `JobStep.reconcile` | メソッド | 1つの job を反映する |
+
+### [manifest_migration.go](../../../reconciler/src/service/manifest_migration.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `MigrationStore` | interface | 作り方の移行の失敗を記録する(repository が満たす) |
+| `MigrationCluster` | interface | 作り方の移行に使う Kubernetes の操作(cluster が満たす) |
+| `MigrationSettings` | 構造体 | 作り方の移行の決まり |
+| `ManifestMigration` | 構造体 | 作り方(manifest の組み立て方)が変わった Workload を、少しずつ置き換える仕事 |
+| `NewManifestMigration` | 関数 | ManifestMigration を作る |
+| `ManifestMigration.Run` | メソッド | 作り方の変わった Workload をすべて置き換え、入れ替えが終わるまで待つ |
+| `ManifestMigration.migrate` | メソッド | 1つの Workload を、要れば置き換える |
+| `ManifestMigration.replace` | メソッド | Workload を置き換え、入れ替えが終わるまで待つ |
 
 ### [route.go](../../../reconciler/src/service/route.go)
 

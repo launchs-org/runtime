@@ -23,6 +23,7 @@ type workloadView struct {
 	SpecVersion       int        `gorm:"column:spec_version"`
 	RestartGeneration *int       `gorm:"column:restart_generation"`
 	Generation        int64      `gorm:"column:generation"`
+	Settled           bool       `gorm:"column:settled"`
 	DeleteRequestedAt *time.Time `gorm:"column:delete_requested_at"`
 	TenantStatus      *string    `gorm:"column:tenant_status"`
 	TenantDeleting    bool       `gorm:"column:tenant_deleting"`
@@ -56,7 +57,7 @@ const mountsColumn = `(SELECT COALESCE(json_agg(json_build_object('volume', m.vo
 	WHERE m.workload_id = w.id AND m.version = w.spec_version) AS mounts`
 
 // workloadColumns は、workloadView に読む列。
-const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.restart_generation, w.generation, w.delete_requested_at, t.status AS tenant_status, " +
+const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.restart_generation, w.generation, COALESCE(w.settled_generation = w.generation, false) AS settled, w.delete_requested_at, t.status AS tenant_status, " +
 	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, s.image_digest, s.command, s.args, s.env, s.files, s.ports, s.health_check, (s.api_permissions IS NOT NULL) AS has_permissions, " +
 	"s.cpu_millis, s.memory_mib, s.ephemeral_storage_mib, s.stop_grace_seconds, s.deploy_timeout_seconds, s.retries, s.timeout_seconds, w.job_started_at, w.finished_at, s.created_at AS spec_created_at, " + mountsColumn
 
@@ -106,7 +107,7 @@ func (repo *WorkloadRepository) Wanted(ctx context.Context, id sharedmodel.Workl
 func (view workloadView) record() model.WorkloadRecord {
 	record := model.WorkloadRecord{
 		ID: sharedmodel.WorkloadID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name,
-		SpecVersion: view.SpecVersion, Generation: view.Generation, DeleteRequested: view.DeleteRequestedAt != nil,
+		SpecVersion: view.SpecVersion, Generation: view.Generation, Settled: view.Settled, DeleteRequested: view.DeleteRequestedAt != nil,
 		TenantReady:    view.TenantStatus != nil && *view.TenantStatus == sharedmodel.TenantStatusReady,
 		TenantDeleting: view.TenantDeleting,
 	}

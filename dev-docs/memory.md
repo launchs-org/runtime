@@ -150,6 +150,7 @@
 - 2026-12-23: logger は、同時の上限(8)を超えた呼び出しを、すぐに断らず 5 秒まで待たせる。CI の `TestLogs_SurvivesLoggerDowntime` の失敗は、ログの欠けではなく、一斉の送り直しの 7 割を断っていて、90 秒の間に入り切らなかったため(CI の記録で確認)。
 - 2026-12-23: 段階 9(DB に無いものと古い版の片付け、作り方の移行、watch)の仕様書を、見直した上で承認。残す版は新しい方から 10 個(`SPEC_HISTORY_LIMIT`)。作り方の移行は、migrate ではなく reconciler のイメージのサブコマンドで行う(manifest の組み立てが reconciler にあり、サービスどうしの import を禁止しているため)。
 - 2026-12-23: 段階 9a(片付け)を reconciler/orphans で実装した。`specs` と `workload_api_keys` の行を消すのは reconciler(Kubernetes のものを先に消す必要があるため)。
+- 2026-12-23: 段階 9b(作り方の移行)を reconciler/manifest-migration で実装した。reconciler のリーダーのロックを取って動き、古い reconciler が残っていれば失敗する(互いに置き換え続けるのを防ぐため)。
 
 ## まだ無いもの
 
