@@ -250,6 +250,19 @@ func TestWorkloadRepository_UnsettledMounts(test *testing.T) {
 			if err := fixture.repo.Create(test.Context(), other, otherSpec); err != nil {
 				test.Errorf("反映が終われば使えるはずが %v でした", err)
 			}
+			// とっくに手放した Volume は、再起動して反映の途中に戻っても、使用中に戻らない
+			if _, err := fixture.repo.Update(test.Context(), web.ID(), func(workload *model.Workload) error { return workload.Restart(time.Now()) }); err != nil {
+				test.Fatal(err)
+			}
+			if _, err := fixture.repo.Deploy(test.Context(), other.ID(), mounts, func(state model.DeployState) (*model.DeployChange, error) {
+				change, err := fixture.deployPlan(test, "next", nil)(state)
+				if change != nil {
+					change.Spec.Mounts = mounts
+				}
+				return change, err
+			}); err != nil {
+				test.Errorf("今の持ち主はデプロイできるはずが %v でした", err)
+			}
 		})
 	}
 }

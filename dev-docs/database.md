@@ -82,6 +82,7 @@ DB とクラスタの取り違えを防ぐための、1行だけのテーブル�
 | `spec_version` | `integer` | runner | 今動かすべき版 |
 | `restart_generation` | `integer` | runner | `job` は NULL |
 | `generation` | `bigint` | runner | あるべき状態(台数、版、再起動)を変えるたびに 1 増やす。1 から始まる |
+| `superseded_versions` | `jsonb` | runner | 最後に反映が終わった後で、今の版から外れた版の配列。反映の途中で切り替えた版の Instance が、まだ Volume に書いていることがあるので、使用中とみなすために持つ |
 | `delete_requested_at` | `timestamptz` | runner | |
 | `status` | `text` | watcher、migrate | 「状態と削除の列の分け方」を参照。migrate は作り方の移行に失敗したときだけ書く(そのとき watcher は動いていない) |
 | `reasons` | `jsonb` | watcher、migrate | `[{code, message}]`。大事な順に並べる。理由が無ければ空の配列 |
@@ -140,7 +141,7 @@ Spec の mounts。Volume をどの Workload が使っているかを探すため
 | `read_only` | `boolean` | runner | |
 
 - `PRIMARY KEY (workload_id, version, path)`。インデックス `(volume_name)`。
-- 「Volume をマウントしている Workload」は、同じ Tenant の Workload のうち、今の版(`workloads.spec_version`)の `spec_mounts` にその name があり、終わった job でないもの。今の版への反映が終わるまで(`settled_generation` が `generation` と違う間)は、これまでのすべての版を見る。
+- 「Volume をマウントしている Workload」は、同じ Tenant の Workload のうち、今の版(`workloads.spec_version`)の `spec_mounts` にその name があり、終わった job でないもの。今の版への反映が終わるまで(`settled_generation` が `generation` と違う間)は、`superseded_versions` の版も見る。
 
 ### volumes
 

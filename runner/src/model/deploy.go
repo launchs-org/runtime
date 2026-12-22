@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // DeployState は、デプロイの判断に要る、ロックした後の今の状態。repository が、ロックを取ってから読んで渡す。
 type DeployState struct {
@@ -53,9 +56,13 @@ func (workload *Workload) Rollback(version int, target *SpecRecord, now time.Tim
 }
 
 // switchSpec は、動かす版を切り替える。generation を増やして、updated_at を進める。
+// 今までの版は、反映が終わるまで動いていることがあるので、外れた版として覚える。
 func (workload *Workload) switchSpec(version int, hasPorts bool, now time.Time) {
+	workload.advance(now)
+	if previous := workload.record.SpecVersion; !slices.Contains(workload.record.SupersededVersions, previous) {
+		// 元の配列を書き換えないよう、写してから足す(保存の前に、変える前の値と比べるため)
+		workload.record.SupersededVersions = append(slices.Clone(workload.record.SupersededVersions), previous)
+	}
 	workload.record.SpecVersion = version
 	workload.record.HasPorts = hasPorts
-	workload.record.Generation++
-	workload.record.UpdatedAt = now.UTC().Truncate(time.Microsecond)
 }

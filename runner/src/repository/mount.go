@@ -75,11 +75,11 @@ func lockedVolumes(tx *gorm.DB, tenantID sharedmodel.TenantID, mounts []sharedmo
 
 // mountInUseSQL は、Workload(w)が mount(m)の Volume を使っているとみなす条件。
 //
-// 今の版への反映が終わっていれば(settled_generation が generation と同じ)、今の版の mounts だけを見る。
-// 終わっていない間は、これまでのすべての版の mounts を見る。反映が終わらないまま次の版に切り替えられると、
-// 途中の版の Instance がまだ書いていることがあり、どの版が動いているかは DB の列だけでは分からないため。
-// 使い終わった Volume まで使用中とみなすことがあるが、2つの Workload が同じディスクに書くよりよい。
-const mountInUseSQL = `m.workload_id = w.id AND (m.version = w.spec_version OR w.settled_generation IS DISTINCT FROM w.generation)`
+// 今の版のほかに、反映が終わるまで(settled_generation が generation と違う間)は、最後に反映が終わった後で
+// 今の版から外れた版(superseded_versions)も見る。その Instance が、まだ書いていることがあるため。
+// 反映が終わる前の、もっと古い版は見ない(とっくに手放した Volume を、再起動のたびに使用中に戻さないため)。
+const mountInUseSQL = `m.workload_id = w.id AND (m.version = w.spec_version
+	OR (w.settled_generation IS DISTINCT FROM w.generation AND w.superseded_versions @> to_jsonb(m.version)))`
 
 // otherUsersSQL は、Volume(v)を使っている、指定した以外の Workload があるか。終わった job は数えない。
 const otherUsersSQL = `EXISTS (SELECT 1 FROM workloads w JOIN spec_mounts m ON ` + mountInUseSQL + `

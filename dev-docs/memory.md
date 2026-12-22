@@ -139,7 +139,7 @@
 - 2026-12-23: 段階 5a(Volume の API と DB)を runner/volume で実装した。watcher が実際の容量を `observed_size_gib` に書き、要求より小さい間は API で `resizing`(増やした直後に `ready` と返さないため)。
 - 2026-12-23: 段階 5b(PVC の反映と状態)を reconciler/volume で実装した。容量を増やすのを断られた理由は PVC の注釈に置く(reconciler は DB の状態の列を書かないため)。
 - 2026-12-23: 段階 5c(Spec の mounts)を runner/mounts で実装した。これで段階 5 は終わり。専有の決まりは Volume の行をロックして確かめる。
-- 2026-12-23: 段階 5c の不具合を直した。今の版への反映が終わるまで(`settled_generation` が `generation` と違う間)は、これまでのすべての版の mounts を使用中とみなす。反映が終わらないまま版を切り替えると、途中の版の Instance が書いているディスクを、別の Workload も使えてしまったため。
+- 2026-12-23: 段階 5c の不具合を直した。今の版への反映が終わるまで(`settled_generation` が `generation` と違う間)は、最後に反映が終わった後で外れた版(列 `superseded_versions`)の mounts も使用中とみなす。反映が終わらないまま版を切り替えると、途中の版の Instance が書いているディスクを、別の Workload も使えてしまったため。
 
 ## まだ無いもの
 

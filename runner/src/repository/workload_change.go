@@ -50,7 +50,7 @@ func lockWorkload(tx *gorm.DB, id sharedmodel.WorkloadID, mounts ...sharedmodel.
 
 // runnerWriteColumns は、runner が変える列を返す。status などの watcher の列には触れない。
 func runnerWriteColumns() []string {
-	return []string{"count", "spec_version", "restart_generation", "generation", "delete_requested_at", "updated_at"}
+	return []string{"count", "spec_version", "restart_generation", "generation", "superseded_versions", "delete_requested_at", "updated_at"}
 }
 
 // saveWorkload は、変えた Workload を書く。何も変わっていなければ書かない(updated_at も動かさない)。
