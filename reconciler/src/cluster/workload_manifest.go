@@ -1,8 +1,6 @@
 package cluster
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -48,6 +46,8 @@ func fileKey(index int) string { return fmt.Sprintf("file-%d", index) }
 // selector は後から変えられないので、launchs.org/workload-id だけにする。
 func deploymentManifest(workload model.Workload, runtimeClass string, replicas int, config string) *appsv1.Deployment {
 	count := int32(replicas)
+	// 準備ができてから 10 秒たつまで、準備できたとみなさない。起動直後だけ動いてすぐ落ちる版を、成功と誤判定しないため
+	minReady := int32(10)
 	revisionHistory := int32(0)
 	ref := workload.Ref()
 	podLabels := workloadLabels(ref)
@@ -56,7 +56,8 @@ func deploymentManifest(workload model.Workload, runtimeClass string, replicas i
 		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
 		ObjectMeta: metav1.ObjectMeta{Name: workload.Name, Namespace: workload.Namespace(), Labels: workloadLabels(ref)},
 		Spec: appsv1.DeploymentSpec{
-			Replicas: &count,
+			Replicas:        &count,
+			MinReadySeconds: minReady,
 			// 巻き戻しは DB の版で行い、Kubernetes の履歴は使わない。古い ReplicaSet を残さないため
 			RevisionHistoryLimit: &revisionHistory,
 			Selector:             &metav1.LabelSelector{MatchLabels: map[string]string{sharedmodel.LabelWorkloadID: ref.ID.String()}},
@@ -118,18 +119,26 @@ func container(workload model.Workload, config string) corev1.Container {
 		},
 	}
 	for _, port := range spec.Ports {
-		built.Ports = append(built.Ports, corev1.ContainerPort{Name: containerPortName(port.Name), ContainerPort: int32(port.Number), Protocol: transport(port.Protocol)})
+		built.Ports = append(built.Ports, corev1.ContainerPort{Name: portName(port.Protocol, port.Number), ContainerPort: int32(port.Number), Protocol: transport(port.Protocol)})
 	}
 	return built
 }
 
-// containerPortName は、コンテナのポートに付ける短い名前を返す(`p` + ポートの name の SHA-256 の 16 進数の先頭 12 桁)。
-// コンテナのポート名は 15 文字までで、Workload のポート名(63 文字まで)が入らないので、name から決まる短い名前にする。
-// Service の targetPort をこの名前にすると、デプロイで番号が変わる間も、新旧の Instance がそれぞれの番号で受けられる
-// (Kubernetes は、Pod ごとに、名前と protocol が合うコンテナのポートを探して通信を流す)。
-func containerPortName(name string) string {
-	sum := sha256.Sum256([]byte(name))
-	return "p" + hex.EncodeToString(sum[:])[:12]
+// portName は、通信の種類(t か u)と番号から作るポートの名前(`t80`、`u53`)を返す。
+// コンテナのポート名、Service のポート名、targetPort の名前に使う。
+// 名前は 15 文字までで、Workload のポート名(63 文字まで)が入らず、番号だけだと、番号を変えるデプロイの間に旧い Instance へ届かなくなる。
+// 通信の種類と番号は、同じ Workload の中で重ならない(同じ番号の TCP が2つ入ることは無い)ので、名前もぶつからない。
+// http は TCP の上で動くので t。Kubernetes は、Pod ごとに、名前と protocol が合うコンテナのポートへ通信を流す。
+func portName(protocol sharedmodel.Protocol, number int) string {
+	return portNameOf(transport(protocol), number)
+}
+
+// portNameOf は、Kubernetes の通信の種類と番号から、ポートの名前を返す(UDP は u、それ以外は t)。
+func portNameOf(protocol corev1.Protocol, number int) string {
+	if protocol == corev1.ProtocolUDP {
+		return fmt.Sprintf("u%d", number)
+	}
+	return fmt.Sprintf("t%d", number)
 }
 
 // transport は、実行基盤のプロトコルを、Kubernetes のものにする。http は TCP の上で動く。

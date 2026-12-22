@@ -36,6 +36,8 @@ func tamperDeployment(test *testing.T, clientset *fake.Clientset, mutate func(de
 	if _, err := clientset.AppsV1().Deployments(deployment.Namespace).Update(test.Context(), deployment, metav1.UpdateOptions{}); err != nil {
 		test.Fatal(err)
 	}
+	// 手で変えると、世代が進む。Deployment の controller が、それを見た(入れ替えは終わっている)ことにする
+	changeStatus(test, clientset, "web", 2)
 	clientset.ClearActions()
 }
 
@@ -196,7 +198,7 @@ func TestClient_ApplyWorkloadRestoresService(test *testing.T) {
 func TestClient_ApplyWorkloadRecreatesConfig(test *testing.T) {
 	client, clientset := appliedWorkload(test)
 	configs := clientset.CoreV1().ConfigMaps(testTenant().Namespace())
-	if err := configs.Delete(test.Context(), "web-v1-deadbeef", metav1.DeleteOptions{}); err != nil {
+	if err := configs.Delete(test.Context(), "web-v1-deadbeef-0f1e2d3c", metav1.DeleteOptions{}); err != nil {
 		test.Fatal(err)
 	}
 	changeStatus(test, clientset, "web", 1) // Pod が1台落ちた(ConfigMap が無くて再起動できない)
@@ -208,7 +210,7 @@ func TestClient_ApplyWorkloadRecreatesConfig(test *testing.T) {
 		test.Errorf("ConfigMap の作り直しのはずが %s でした(Secret は AlreadyExists で続く)", got)
 	}
 	assertNoForbidden(test, clientset)
-	if _, err := configs.Get(test.Context(), "web-v1-deadbeef", metav1.GetOptions{}); err != nil {
+	if _, err := configs.Get(test.Context(), "web-v1-deadbeef-0f1e2d3c", metav1.GetOptions{}); err != nil {
 		test.Errorf("ConfigMap が戻るはずが %v でした", err)
 	}
 }
@@ -289,6 +291,7 @@ func TestClient_ApplyWorkloadConfigRetryFailure(test *testing.T) {
 			test.Fatal(err)
 		}
 		tamperDeployment(test, clientset, func(deployment *appsv1.Deployment) { deployment.Spec.Paused = true })
+		changeStatus(test, clientset, "web", 1) // 台数がそろっていない(入れ替えの途中)
 		if err := client.ApplyWorkload(test.Context(), testWorkload(), failingOpen, alwaysWanted); err == nil {
 			test.Error("復号の失敗が返るはずです")
 		}
@@ -330,4 +333,40 @@ func TestClient_ApplyWorkloadConfigRetryFailure(test *testing.T) {
 func withCount(workload model.Workload, count int) model.Workload {
 	workload.Count = count
 	return workload
+}
+
+// TestClient_ApplyWorkloadRecreatesConfigDuringRollout は、入れ替えが終わるまでは、古い Pod が台数分そろっていても、
+// 消えた新しい版の ConfigMap と Secret を作り直し、終わったら試さないことを確かめる。
+func TestClient_ApplyWorkloadRecreatesConfigDuringRollout(test *testing.T) {
+	test.Run("古い Pod が足りていても、新しい版が準備できるまでは作り直す", func(test *testing.T) {
+		client, clientset := appliedWorkload(test)
+		deployment := trackedDeployment(test, clientset, "web")
+		deployment.Status.UpdatedReplicas = 1 // 新しい版は 1 台だけ。古い Pod が台数分(2)動いている
+		deployment.Status.Replicas, deployment.Status.AvailableReplicas = 3, 2
+		deployment.ResourceVersion = nextVersion(deployment.ResourceVersion)
+		if err := clientset.Tracker().Update(appsGVR(), deployment, deployment.Namespace); err != nil {
+			test.Fatal(err)
+		}
+		clientset.ClearActions()
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
+			test.Fatal(err)
+		}
+		if got := writes(clientset); got != "create configmaps,create secrets" {
+			test.Errorf("入れ替えの途中は ConfigMap と Secret を作り直すはずが %s でした", got)
+		}
+	})
+	test.Run("入れ替えが終わったら、試さない(復号もしない)", func(test *testing.T) {
+		client, clientset := appliedWorkload(test)
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), failingOpen, alwaysWanted); err != nil || writes(clientset) != "" {
+			test.Errorf("何も書かず成功するはずが %v、%s でした", err, writes(clientset))
+		}
+	})
+	test.Run("作り直しに失敗しても、台数の変更は止めない(失敗は返す)", func(test *testing.T) {
+		client, clientset := appliedWorkload(test)
+		changeStatus(test, clientset, "web", 1)
+		err := client.ApplyWorkload(test.Context(), withCount(testWorkload(), 1), failingOpen, alwaysWanted)
+		if !errors.Is(err, secret.ErrDecrypt) || *getDeployment(test, clientset, "web").Spec.Replicas != 1 {
+			test.Errorf("台数は変わり、復号の失敗が返るはずが %v でした", err)
+		}
+	})
 }

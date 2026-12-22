@@ -101,7 +101,7 @@ type WorkloadObservation struct {
 // Judge は、様子から Workload の状態を判断する(段階 2。degraded と理由は段階 3)。
 //
 //   - stopped: count が 0 で、消えている途中のものも含めて Instance が1つも残っていない。
-//     Deployment があれば replicas も 0 で、Deployment の controller がその世代を見ているとき。
+//     Deployment があれば replicas も 0 で、Deployment の controller がその世代を見ていて、Pod のひな形が今の版のとき。
 //     まだ replicas が残っていたり、controller が古い世代を見ていたりすると、Pod がこれから作られるため
 //   - running: Deployment の controller が最新の世代を見ていて、Pod のひな形が今の版で、replicas が count で、
 //     更新済み、使える、全体の数がすべて count
@@ -134,7 +134,10 @@ func (observation WorkloadObservation) stopped(workload Workload) bool {
 	if !observation.DeploymentFound {
 		return true
 	}
-	return observation.SpecReplicas == 0 && observation.ObservedGeneration >= observation.Generation
+	// Pod のひな形が今の版になるまでは止まり終わりとしない(0 台に変えると同時に版も変えたとき、古い版のひな形のまま
+	// stopped と見て、反映済みの版を今の版にしてしまわないため)
+	return observation.SpecReplicas == 0 && observation.ObservedGeneration >= observation.Generation &&
+		observation.TemplateSpecVersion == workload.SpecVersion
 }
 
 // running は、全台が今の版で使える状態かを返す。

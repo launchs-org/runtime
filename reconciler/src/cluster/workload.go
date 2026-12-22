@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -44,7 +45,7 @@ func identityOf(deployment *appsv1.Deployment) deploymentIdentity {
 //  4. Deployment を、あるべき姿(replicas は count、ハッシュ付き)に置き換える
 //
 // 途中で落ちても、ハッシュの注釈が無いので、次の回は 2 から続けられる。違いが無く、台数もそろっていれば、読むだけで何も書かない。
-// 台数がそろうまでは、ConfigMap と Secret を毎回作ろうとする(消されても戻すため。作ってあれば AlreadyExists で続ける)。
+// 入れ替えが終わるまでは、ConfigMap と Secret を毎回作ろうとする(消されても戻すため。作ってあれば AlreadyExists で続ける)。
 func (client *Client) ApplyWorkload(ctx context.Context, workload model.Workload, open model.Opener, stillWanted model.CreateGuard) error {
 	api := client.Clientset().AppsV1().Deployments(workload.Namespace())
 	existing, err := api.Get(ctx, workload.Name, metav1.GetOptions{})
@@ -69,10 +70,12 @@ func (client *Client) ApplyWorkload(ctx context.Context, workload model.Workload
 	}
 	desired := deploymentManifest(workload, client.runtimeClass, workload.Count, config)
 	drift := detectDrift(existing, desired, hash)
-	short := int(existing.Status.AvailableReplicas) < workload.Count
-	// 0 台にするときは、ConfigMap と Secret が要らないので作らない(復号に失敗しても、止められるようにするため)
+	finished := rolloutFinished(existing, hash)
+	// 0 台にするときは、ConfigMap と Secret が要らないので作らない(復号に失敗しても、止められるようにするため)。
+	// 入れ替えが終わるまでは、古い Pod が十分に動いていても、新しい版の設定が消えていれば作り直す
+	// (消えたままだと、新しい Pod が作れず、入れ替えが進まないため)
 	var configErr error
-	if workload.Count > 0 && (drift.hashChanged || short) {
+	if workload.Count > 0 && (drift.hashChanged || !finished) {
 		configErr = client.createConfig(ctx, workload, open, existing)
 	}
 	// 新しい中身(ハッシュが変わった)の ConfigMap と Secret が無いまま、置き換えない。
@@ -82,14 +85,28 @@ func (client *Client) ApplyWorkload(ctx context.Context, workload model.Workload
 		return configErr
 	}
 	// Service の失敗(他のものと名前がぶつかるなど)では、Deployment を置き換えない(今までどおり)
-	if err := client.ensureService(ctx, workload, existing); err != nil {
+	if err := client.ensureService(ctx, workload, existing, finished); err != nil {
 		return errors.Join(configErr, err)
 	}
 	if !drift.changed {
 		return configErr
 	}
 	desired.ObjectMeta = withHash(desired.ObjectMeta, hash)
-	return errors.Join(configErr, client.replaceDeployment(ctx, workload.Ref(), decided, desired))
+	return errors.Join(configErr, client.replaceIfWanted(ctx, workload.Ref(), decided, desired, stillWanted))
+}
+
+// replaceIfWanted は、判断に使った行のままかを、置き換える直前にもう一度確かめてから、Deployment を置き換える。
+// 巻き戻しなどで行が変わっていたら、捨てた版へ置き換えず、失敗にもせず、次の回に読み直してやり直す。
+func (client *Client) replaceIfWanted(ctx context.Context, ref model.WorkloadRef, decided deploymentIdentity, desired *appsv1.Deployment, stillWanted model.CreateGuard) error {
+	wanted, err := stillWanted(ctx)
+	if err != nil {
+		return fmt.Errorf("置き換える前の確認: %w", err)
+	}
+	if !wanted {
+		slog.InfoContext(ctx, "行が変わったか消えたので、Deployment を置き換えません", "workload_id", ref.ID.String())
+		return nil
+	}
+	return client.replaceDeployment(ctx, ref, decided, desired)
 }
 
 // checkOwner は、Deployment がこの Workload のもので、消している途中でないことを確かめる。

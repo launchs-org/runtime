@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
@@ -44,6 +45,7 @@ type SpecRecord struct {
 	EphemeralStorageMiB  int
 	StopGraceSeconds     int
 	DeployTimeoutSeconds int
+	CreatedAt            time.Time // 作った時刻。ConfigMap と Secret の名前の元(Fingerprint)に入れる
 }
 
 // WorkloadRecord は、DB の workloads の1行と、今の版の Spec、所属する Tenant の状態。
@@ -54,6 +56,7 @@ type WorkloadRecord struct {
 	Name            string
 	Count           int
 	SpecVersion     int
+	Generation      int64 // あるべき状態を変えた回数。置き換える直前に、判断に使った行のままかを確かめるのに使う
 	DeleteRequested bool
 	TenantReady     bool        // Tenant の status が ready
 	TenantDeleting  bool        // Tenant が削除を受け付けている
@@ -123,7 +126,9 @@ type Port struct {
 
 // Spec は、反映する Spec(秘密の値は復号済み)。
 type Spec struct {
-	Version              int
+	Version     int
+	Fingerprint string // 保存した Spec の行(暗号文のまま、作った時刻を含む)の SHA-256 の先頭 8 文字
+
 	ImageDigest          string
 	Command              []string
 	Args                 []string
@@ -156,8 +161,9 @@ func (workload Workload) Ref() WorkloadRef {
 	return WorkloadRef{ID: workload.ID, TenantID: workload.TenantID, Name: workload.Name}
 }
 
-// CreateGuard は、Kubernetes に新しく作る直前に、まだ作ってよいか(行が消えていないか、削除中でないか)を確かめる関数。
-// 一覧を読んだ後に行が消えても、持ち主の無い Deployment を作らないようにするため。
+// CreateGuard は、Kubernetes に新しく作る直前と、Deployment を置き換える直前に、まだ続けてよいかを確かめる関数。
+// 行が消えていないか、削除中でないか、あるべき状態(generation)が、判断に使った行のままかを見る。
+// 一覧を読んだ後に行が消えても、持ち主の無い Deployment を作らず、巻き戻された後に、捨てた版へ置き換えないようにするため。
 type CreateGuard func(ctx context.Context) (bool, error)
 
 // Restore は、DB の行を、反映する Workload にする。秘密の値は復号せず、暗号文のまま持つ。
@@ -171,7 +177,8 @@ func (record WorkloadRecord) Restore() (Workload, error) {
 		return Workload{}, ErrSpecMissing
 	}
 	spec := Spec{
-		Version: record.SpecVersion, ImageDigest: record.Spec.ImageDigest, Command: record.Spec.Command, Args: record.Spec.Args,
+		Fingerprint: record.Spec.Fingerprint(record.SpecVersion),
+		Version:     record.SpecVersion, ImageDigest: record.Spec.ImageDigest, Command: record.Spec.Command, Args: record.Spec.Args,
 		CPUMillis: record.Spec.CPUMillis, MemoryMiB: record.Spec.MemoryMiB, EphemeralStorageMiB: record.Spec.EphemeralStorageMiB,
 		StopGraceSeconds: record.Spec.StopGraceSeconds, DeployTimeoutSeconds: record.Spec.DeployTimeoutSeconds,
 	}

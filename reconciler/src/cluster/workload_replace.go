@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/launchs-org/reconciler/model"
+	sharedmodel "github.com/launchs-org/shared/model"
 )
 
 // replaceDeployment は、Deployment を読み直して、あるべき姿に置き換える。
@@ -40,4 +41,18 @@ func (client *Client) replaceDeployment(ctx context.Context, ref model.WorkloadR
 	}
 	slog.InfoContext(ctx, "Deployment を置き換えました", "workload_id", ref.ID.String(), "tenant_id", ref.TenantID.String())
 	return nil
+}
+
+// rolloutFinished は、入れ替えが終わったかを返す。
+// Deployment の controller が最新の世代を見て、Pod のひな形が今の版(送ったハッシュ)で、更新済み、準備できた、全体の数が、
+// すべて Deployment 自身の replicas に等しいとき。古い Pod が残っている間は、Service の古いポートも、古い版の設定も、まだ要るので、
+// 消してよいかの判断(ポートの片付け、ConfigMap と Secret を作り直すか)に使う。
+// 比べる相手を、これから置き換える count ではなく、今の replicas にするのは、台数だけを変える回(特に減らす回)を、
+// 入れ替えの途中と見なして、要らない ConfigMap と Secret の作り直し(復号)を試さないため。台数の違いは、別に見つけて直す。
+func rolloutFinished(existing *appsv1.Deployment, hash string) bool {
+	status := existing.Status
+	replicas := actualReplicas(existing)
+	return existing.Annotations[sharedmodel.AnnotationManifestHash] == hash &&
+		status.ObservedGeneration >= existing.Generation &&
+		int(status.UpdatedReplicas) == replicas && int(status.AvailableReplicas) == replicas && int(status.Replicas) == replicas
 }

@@ -15,17 +15,20 @@ import (
 )
 
 // ensureService は、ポートのある Workload の Service を、無ければ作り、違えば置き換える。
-// ポートの無い版になったときは、この Workload の Service を消す(届かない Service を残さないため)。
+//
+// 入れ替えが終わるまで(finished が false の間)は、今の Service のポートに、新しい版のポートを足した形にする(servicePorts)。
+// 古い Instance が、古い番号で受け続けられるようにするため。終わったら、新しい版のポートだけにそろえる。
+// ポートの無い版になったときも、入れ替えが終わってから、この Workload の Service を消す(届かない Service を残さないため)。
 // 同じ名前の、この Workload のものでない Service には触らない。
-func (client *Client) ensureService(ctx context.Context, workload model.Workload, owner *appsv1.Deployment) error {
-	desired := serviceManifest(workload, owner)
-	if desired == nil {
-		return client.removeService(ctx, workload.Ref())
-	}
+func (client *Client) ensureService(ctx context.Context, workload model.Workload, owner *appsv1.Deployment, finished bool) error {
+	wanted := servicePorts(workload)
 	api := client.Clientset().CoreV1().Services(workload.Namespace())
 	existing, err := api.Get(ctx, workload.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		if _, err := api.Create(ctx, desired, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		if len(wanted) == 0 {
+			return nil
+		}
+		if _, err := api.Create(ctx, serviceWithPorts(workload, owner, wanted), metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
 			return fmt.Errorf("Service の作成: %w", err)
 		}
 		slog.InfoContext(ctx, "Service を作りました", "workload_id", workload.ID.String(), "name", workload.Name)
@@ -35,8 +38,19 @@ func (client *Client) ensureService(ctx context.Context, workload model.Workload
 		return fmt.Errorf("Service の取得: %w", err)
 	}
 	if !workload.ID.OwnedBy(existing.Labels) {
+		if len(wanted) == 0 {
+			return nil // 消す対象でも、他の Workload のものは触らない
+		}
 		return fmt.Errorf("Service %s: %w", workload.Name, ErrNotOwned)
 	}
+	if len(wanted) == 0 && finished {
+		return client.removeService(ctx, existing)
+	}
+	ports := rolloutPorts(wanted, existing.Spec.Ports, finished)
+	if len(ports) == 0 {
+		return nil
+	}
+	desired := serviceWithPorts(workload, owner, ports)
 	if !serviceDrifted(existing, desired) {
 		return nil
 	}
@@ -89,25 +103,22 @@ func ptrTrue(value *bool) bool {
 	return value != nil && *value
 }
 
-// removeService は、ポートの無い版になった Workload の Service を消す。無ければ何もしない。
-// 同じ名前でも、この Workload のものでなければ(workload-id のラベルが違えば)消さない。他の人のものを消さないため。
-// UID を条件に付けるのは、読んだ後で作り直された別の Service を消さないため。
-func (client *Client) removeService(ctx context.Context, ref model.WorkloadRef) error {
-	api := client.Clientset().CoreV1().Services(ref.Namespace())
-	existing, err := api.Get(ctx, ref.Name, metav1.GetOptions{})
+// removeService は、入れ替えが終わった後で、ポートの無い版の Workload の Service を消す。
+// 持ち主を確かめるのは呼ぶ側(ensureService)で、他の人のものを消さないため。
+// UID と resourceVersion を条件に付けるのは、読んだ後で作り直された別の Service や、手で変えられた Service を、古い判断で消さないため。
+func (client *Client) removeService(ctx context.Context, existing *corev1.Service) error {
+	if existing.DeletionTimestamp != nil {
+		return nil
+	}
+	api := client.Clientset().CoreV1().Services(existing.Namespace)
+	options := metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &existing.UID, ResourceVersion: &existing.ResourceVersion}}
+	err := api.Delete(ctx, existing.Name, options)
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("Service の取得: %w", err)
-	}
-	if !ref.ID.OwnedBy(existing.Labels) || existing.DeletionTimestamp != nil {
-		return nil
-	}
-	options := metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &existing.UID}}
-	if err := api.Delete(ctx, ref.Name, options); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("Service の削除: %w", err)
 	}
-	slog.InfoContext(ctx, "ポートが無くなったので Service を削除しました", "workload_id", ref.ID.String(), "name", ref.Name)
+	slog.InfoContext(ctx, "ポートが無くなったので Service を削除しました", "name", existing.Name, "namespace", existing.Namespace)
 	return nil
 }

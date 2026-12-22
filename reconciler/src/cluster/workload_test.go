@@ -67,6 +67,9 @@ func changeStatus(test *testing.T, clientset *fake.Clientset, name string, avail
 	test.Helper()
 	deployment := trackedDeployment(test, clientset, name)
 	deployment.Status.AvailableReplicas = available
+	// 入れ替えが済んだ姿にする(更新済みも全体も同じ数。世代も見た)。Available だけを変えると、入れ替えの途中になってしまう
+	deployment.Status.UpdatedReplicas, deployment.Status.Replicas = available, available
+	deployment.Status.ObservedGeneration = deployment.Generation
 	deployment.ResourceVersion = nextVersion(deployment.ResourceVersion)
 	if err := clientset.Tracker().Update(appsGVR(), deployment, deployment.Namespace); err != nil {
 		test.Fatal(err)
@@ -138,7 +141,7 @@ func TestClient_ApplyWorkloadCreate(test *testing.T) {
 		test.Errorf("replicas 0 でハッシュ無しのはずが %d、%v でした", *first.Spec.Replicas, first.Annotations)
 	}
 	// ConfigMap と Secret の持ち主は、作った Deployment(UID 付き)
-	configMap, err := clientset.CoreV1().ConfigMaps(workload.Namespace()).Get(test.Context(), "web-v1-deadbeef", metav1.GetOptions{})
+	configMap, err := clientset.CoreV1().ConfigMaps(workload.Namespace()).Get(test.Context(), "web-v1-deadbeef-0f1e2d3c", metav1.GetOptions{})
 	if err != nil || len(configMap.OwnerReferences) != 1 || configMap.OwnerReferences[0].UID != testUID || !*configMap.OwnerReferences[0].BlockOwnerDeletion {
 		test.Errorf("Deployment を持ち主にするはずが %+v、%v でした", configMap.OwnerReferences, err)
 	}
@@ -270,7 +273,7 @@ func TestClient_ApplyWorkloadErrors(test *testing.T) {
 		client, clientset := newWorkloadClient()
 		for _, resource := range []string{"configmaps", "secrets"} {
 			clientset.PrependReactor("create", resource, func(clienttesting.Action) (bool, runtime.Object, error) {
-				return true, nil, apierrors.NewAlreadyExists(schema.GroupResource{Resource: resource}, "web-v1-deadbeef")
+				return true, nil, apierrors.NewAlreadyExists(schema.GroupResource{Resource: resource}, "web-v1-deadbeef-0f1e2d3c")
 			})
 		}
 		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
@@ -291,13 +294,25 @@ func TestClient_ApplyWorkloadErrors(test *testing.T) {
 			test.Errorf("エラーで何も作らないはずが %v、%v でした", err, actionNames(clientset))
 		}
 	})
-	test.Run("既にある Deployment は、作る前の確認を呼ばない", func(test *testing.T) {
+}
+
+// TestClient_ApplyWorkloadReplaceGuard は、置き換える直前に、判断に使った行のままかを確かめることを確かめる。
+func TestClient_ApplyWorkloadReplaceGuard(test *testing.T) {
+	test.Run("既にある Deployment は、置き換える直前に確認し、false なら置き換えず(失敗でもなく)終える", func(test *testing.T) {
 		existing := deploymentManifest(testWorkload(), "", 0, "")
-		client, _ := newWorkloadClient(existing)
-		called := false
-		err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, func(context.Context) (bool, error) { called = true; return false, nil })
-		if err != nil || called {
-			test.Errorf("確認せずに続きをするはずが %v、%v でした", err, called)
+		client, clientset := newWorkloadClient(existing)
+		calls := 0
+		err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, func(context.Context) (bool, error) { calls++; return false, nil })
+		if err != nil || calls != 1 || slices.Contains(actionNames(clientset), "update deployments") {
+			test.Errorf("1回確認して置き換えないはずが %v、%d 回、%v でした", err, calls, actionNames(clientset))
+		}
+	})
+	test.Run("置き換える直前の確認が失敗したら、置き換えずにエラー", func(test *testing.T) {
+		existing := deploymentManifest(testWorkload(), "", 0, "")
+		client, clientset := newWorkloadClient(existing)
+		err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, guard(true, errors.New("DB に届きません")))
+		if err == nil || slices.Contains(actionNames(clientset), "update deployments") {
+			test.Errorf("エラーで置き換えないはずが %v、%v でした", err, actionNames(clientset))
 		}
 	})
 }

@@ -99,13 +99,16 @@ func TestWorkloadManifest_Container(test *testing.T) {
 	workload := testWorkload()
 	container := deploymentManifest(workload, "gvisor", workload.Count, "web-v1-deadbeef").Spec.Template.Spec.Containers[0]
 
-	test.Run("コンテナのポートの名前は、p と name の SHA-256 の先頭 12 桁(15 文字以内)で、Service の targetPort と同じ", func(test *testing.T) {
-		wantNames := map[string]string{"http": "pe0603c499aae", "dns": "pdd75a9d6fb30"}
+	test.Run("コンテナのポートの名前は、通信の種類(t か u)と番号で、Service のポートの名前と targetPort も同じ", func(test *testing.T) {
+		wantNames := map[string]string{"http": "t80", "dns": "u53"}
 		service := serviceManifest(workload, testOwner())
 		for index, port := range workload.Spec.Ports {
 			want := wantNames[port.Name]
 			if got := container.Ports[index].Name; got != want || len(got) > 15 {
 				test.Errorf("ポート %s の名前は %s のはずが %q でした", port.Name, want, got)
+			}
+			if service.Spec.Ports[index].Name != want {
+				test.Errorf("ポート %s の Service のポートの名前は %s のはずが %q でした", port.Name, want, service.Spec.Ports[index].Name)
 			}
 			if got := service.Spec.Ports[index].TargetPort.StrVal; got != want {
 				test.Errorf("ポート %s の targetPort は %s のはずが %q でした", port.Name, want, got)
@@ -116,8 +119,8 @@ func TestWorkloadManifest_Container(test *testing.T) {
 		same := testWorkload()
 		same.Spec.Ports = []model.Port{{Name: "web", Number: 53, Protocol: "tcp"}, {Name: "dns", Number: 53, Protocol: "udp"}}
 		ports := deploymentManifest(same, "", 1, "web-v1-x").Spec.Template.Spec.Containers[0].Ports
-		if len(ports) != 2 || ports[0].Name == ports[1].Name || ports[0].Protocol == ports[1].Protocol {
-			test.Errorf("名前と protocol が違う2つのはずが %+v でした", ports)
+		if len(ports) != 2 || ports[0].Name != "t53" || ports[1].Name != "u53" {
+			test.Errorf("t53 と u53 のはずが %+v でした", ports)
 		}
 	})
 	test.Run("CPU は requests だけ、メモリと一時的なディスクは requests と limits が同じ", func(test *testing.T) {
