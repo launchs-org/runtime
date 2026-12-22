@@ -59,6 +59,7 @@ tools/service_new.py  task service:new の本体(新しいサービスの骨組�
 dev-docs/             開発者向けドキュメント
   guide/              初めて加わる人向けの開発ガイド。code/ は task docs:code が作る関数の一覧
   specs/              段階ごとの仕様書(template.md から作る)
+  reports/            段階ごとの、テストとレビューの報告書(template.md から作る)と、テストの一覧
 .golangci.yml         lint の設定(層の依存なども止める)
 .claude/              Claude Code の hooks、レビュー用の agent、スキル phase-review
 .githooks/            git の hooks(task hooks:install で有効にする)
