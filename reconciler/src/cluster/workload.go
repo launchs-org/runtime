@@ -81,9 +81,12 @@ func (client *Client) ApplyWorkload(ctx context.Context, workload model.Workload
 		return errors.Join(configErr, err)
 	}
 	if !drift.changed {
+		if plan.annotate {
+			return errors.Join(configErr, client.recordServing(ctx, workload.Ref(), existing, plan))
+		}
 		return configErr
 	}
-	desired.ObjectMeta = withServing(withHash(desired.ObjectMeta, hash), plan.carried)
+	desired.ObjectMeta = withServing(withHash(desired.ObjectMeta, hash), plan)
 	return errors.Join(configErr, client.replaceIfWanted(ctx, workload.Ref(), decided, desired, stillWanted))
 }
 

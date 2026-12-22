@@ -39,32 +39,39 @@ func (key portKey) servicePort() corev1.ServicePort {
 // servingPlan は、この回に Service と Deployment の注釈へ入れる、古い版のポートの決め方。
 // Service の更新と、Deployment の置き換えは、必ず同じ plan から作る(食い違うと、置き換えた後で Service が古いポートを忘れるため)。
 type servingPlan struct {
-	kept     []portKey // 新しい版のポートに足す、古い版のポート(入れ替えが終わっていれば空)
-	finished bool      // 今の版の入れ替えが終わった(Service を新しい版のポートだけにしてよい)
-	carried  []portKey // Deployment の注釈に書くポート(置き換えるときだけ使う)
+	kept         []portKey // 新しい版のポートに足す、古い版のポート(入れ替えが終わっていれば空)
+	finished     bool      // 今の版の入れ替えが終わった(Service を新しい版のポートだけにしてよい)
+	carriedValue string    // Deployment の注釈に書く値(空は「ポートの無い版が終わった」を表す)
+	carriedSet   bool      // 注釈を書くか(false は「まだ記録が無い」。注釈を付けない)
+	annotate     bool      // 置き換えが無くても、注釈だけを更新する必要がある(終わった版のポートが、まだ書かれていない)
 }
 
 // planServing は、Deployment が今の中身(ハッシュ)のままか、置き換わるのかに合わせて、古いポートの扱いを決める。
 //
-// ハッシュが同じ: 今の版の入れ替えが終わったかを見る。終われば新しい版のポートだけ。終わっていなければ、注釈のポートを足す。
-// ハッシュが違う(これから置き換える): 今の版の入れ替えが終わっていれば、今の版のポート(ひな形のコンテナのポート)を、
-// 終わっていなければ、前の注釈をそのまま、古いポートとして足し、注釈にも書く。終わっていない版は、動いている保証が無いので、
-// 注釈に入れない(最後に終わった版のポートを残すため)。
+// 注釈は「最後に入れ替えが終わった版のポート」。空の値は、ポートの無い版が終わったことを表し、注釈が無い(記録が無い)ことと区別する。
+// ハッシュが同じ: 終わったのを見たら、今の版のポート(ひな形のコンテナのポート)が注釈と違えば、注釈を更新する(annotate)。
+// 一時的に台数が足りなくなっても、注釈は今の版のポートのままなので、Service は変わらない。終わっていなければ、注釈のポートを足す。
+// ハッシュが違う(これから置き換える): 今の版の入れ替えが終わっていれば、今の版のポートを、終わっていなければ、前の注釈をそのまま、
+// 古いポートとして足し、注釈にも書く。終わっていない版は、動いている保証が無いので、注釈に入れない。
 func planServing(existing *appsv1.Deployment, hash string) servingPlan {
-	annotated := parseServing(existing.Annotations[sharedmodel.AnnotationServingPorts])
+	raw, present := existing.Annotations[sharedmodel.AnnotationServingPorts]
+	annotated, valid := parseServing(raw), present
+	if present && raw != "" && annotated == nil {
+		valid = false // 壊れた値は、無かったことにする
+	}
 	own := existing.Annotations[sharedmodel.AnnotationManifestHash]
+	carry := servingPlan{kept: annotated, carriedValue: raw, carriedSet: valid}
+	// 判断する相手は、置き換えるなら今の版(自分のハッシュ)、同じ中身のままなら同じ版
+	if own == "" || !rolloutFinished(existing, own) {
+		return carry
+	}
+	current := templatePorts(existing)
+	plan := servingPlan{kept: current, carriedValue: formatServing(current), carriedSet: true}
 	if own == hash {
-		finished := rolloutFinished(existing, hash)
-		if finished {
-			return servingPlan{finished: true, carried: annotated}
-		}
-		return servingPlan{kept: annotated, carried: annotated}
+		plan.kept, plan.finished = nil, true
+		plan.annotate = !valid || raw != plan.carriedValue
 	}
-	if own != "" && rolloutFinished(existing, own) {
-		current := templatePorts(existing)
-		return servingPlan{kept: current, carried: current}
-	}
-	return servingPlan{kept: annotated, carried: annotated}
+	return plan
 }
 
 // parseServing は、注釈の値(`t80,u53`)を読む。読めない値は、全体を無視する(新しい版のポートだけにする)。

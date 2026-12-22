@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	appsv1 "k8s.io/api/apps/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/launchs-org/reconciler/model"
@@ -59,4 +60,21 @@ func rolloutFinished(existing *appsv1.Deployment, hash string) bool {
 	return existing.Annotations[sharedmodel.AnnotationManifestHash] == hash &&
 		status.ObservedGeneration >= existing.Generation &&
 		int(status.UpdatedReplicas) == replicas && int(status.AvailableReplicas) == replicas && int(status.Replicas) == replicas
+}
+
+// recordServing は、入れ替えが終わった版のポートを、注釈だけ更新して記録する(spec は変えないので、世代は増えない)。
+// 読んだ Deployment の resourceVersion 付きで更新し、その後に変えられていたら(Conflict)、上書きせず次の回に任せる。
+// 次の回に同じ判断をやり直すだけなので、失敗にしない。
+func (client *Client) recordServing(ctx context.Context, ref model.WorkloadRef, existing *appsv1.Deployment, plan servingPlan) error {
+	updated := existing.DeepCopy()
+	updated.Annotations[sharedmodel.AnnotationServingPorts] = plan.carriedValue
+	_, err := client.Clientset().AppsV1().Deployments(ref.Namespace()).Update(ctx, updated, metav1.UpdateOptions{})
+	if apierrors.IsConflict(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("ポートの注釈の更新: %w", err)
+	}
+	slog.InfoContext(ctx, "入れ替えが終わった版のポートを記録しました", "workload_id", ref.ID.String(), "tenant_id", ref.TenantID.String())
+	return nil
 }

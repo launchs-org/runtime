@@ -1,13 +1,17 @@
 package cluster
 
 import (
+	"errors"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
+	clienttesting "k8s.io/client-go/testing"
 
 	"github.com/launchs-org/reconciler/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -186,6 +190,103 @@ func TestClient_ApplyWorkloadScaleUpFromZero(test *testing.T) {
 		applyAll(test, client, withCount(testWorkloadVersion(2), 2))
 		if got := *getDeployment(test, clientset, "web").Spec.Replicas; got != 2 {
 			test.Errorf("作れたら 2 になるはずが %d でした", got)
+		}
+	})
+}
+
+// TestClient_ApplyWorkloadRecordsServing は、入れ替えが終わったのを見た回に、その版のポートを注釈に、1 版につき 1 回だけ記録することを確かめる。
+func TestClient_ApplyWorkloadRecordsServing(test *testing.T) {
+	second := withPorts(model.Port{Name: "web", Number: 8080, Protocol: "http"})
+	test.Run("終わったのを見たら記録し、spec は変えず(世代は増えず)、次の回からは何も書かない", func(test *testing.T) {
+		client, clientset := newWorkloadClient()
+		applyAll(test, client, testWorkload())
+		changeStatus(test, clientset, "web", 2)
+		before := getDeployment(test, clientset, "web").Generation
+		clientset.ClearActions()
+		applyAll(test, client, testWorkload())
+		if got := writes(clientset); got != "update deployments" {
+			test.Fatalf("注釈の更新 1 回のはずが %s でした", got)
+		}
+		deployment := getDeployment(test, clientset, "web")
+		if deployment.Annotations[sharedmodel.AnnotationServingPorts] != "t80,u53" || deployment.Generation != before {
+			test.Errorf("注釈が書かれ、世代は変わらないはずが %v、世代 %d でした", deployment.Annotations, deployment.Generation)
+		}
+		clientset.ClearActions()
+		applyAll(test, client, testWorkload())
+		if got := writes(clientset); got != "" {
+			test.Errorf("2 回目は何も書かないはずが %s でした", got)
+		}
+	})
+	test.Run("終わった後に、Pod が 1 つ足りなくなっても、Service も注釈も書き換えない", func(test *testing.T) {
+		client, clientset := rolledOut(test)
+		failRollout(test, clientset)
+		clientset.ClearActions()
+		applyAll(test, client, testWorkload())
+		// 設定を作り直そうとする(作ってあれば AlreadyExists)ことはあるが、Service と Deployment は書き換えない
+		if got := writes(clientset); got != "create configmaps,create secrets" {
+			test.Errorf("Service と Deployment は書かないはずが %s でした", got)
+		}
+	})
+	test.Run("終わった版の後、Pod が足りない間に次の版が来ても、動いている版のポートが残る", func(test *testing.T) {
+		client, clientset := newWorkloadClient()
+		applyAll(test, client, testWorkload())
+		changeStatus(test, clientset, "web", 2)
+		applyAll(test, client, testWorkload()) // 終わったのを見て記録
+		failRollout(test, clientset)
+		applyAll(test, client, second)
+		if targets := serviceTargets(test, clientset); len(targets) != 3 || targets[80] != "t80" || targets[53] != "u53" {
+			test.Errorf("記録した版 1 のポートが残るはずが %v でした", targets)
+		}
+	})
+}
+
+// TestClient_ApplyWorkloadRecordsEmptyServing は、ポートの無い版が終わったら、空の注釈で記録することを確かめる。
+func TestClient_ApplyWorkloadRecordsEmptyServing(test *testing.T) {
+	test.Run("ポートの無い版が終わったら、空の注釈で記録し、前の版のポートを引き継がない", func(test *testing.T) {
+		client, clientset := rolledOut(test)
+		applyAll(test, client, withPorts())
+		changeStatus(test, clientset, "web", 2)
+		applyAll(test, client, withPorts())
+		value, found := getDeployment(test, clientset, "web").Annotations[sharedmodel.AnnotationServingPorts]
+		if !found || value != "" {
+			test.Fatalf("空の値の注釈があるはずが %q、%v でした", value, found)
+		}
+		third := testWorkloadVersion(3)
+		third.Spec.Ports = []model.Port{{Name: "web", Number: 9090, Protocol: "http"}}
+		applyAll(test, client, third) // ポートの無い版 2 が終わっている間に、次の版が来る
+		value, found = getDeployment(test, clientset, "web").Annotations[sharedmodel.AnnotationServingPorts]
+		if !found || value != "" {
+			test.Fatalf("置き換えでも、空の注釈で残るはずが %q、%v でした", value, found)
+		}
+		failRollout(test, clientset)
+		fourth := testWorkloadVersion(4)
+		fourth.Spec.Ports = []model.Port{{Name: "web", Number: 7070, Protocol: "http"}}
+		applyAll(test, client, fourth)
+		if targets := serviceTargets(test, clientset); len(targets) != 1 || targets[7070] != "t7070" {
+			test.Errorf("版 2 がポートの無い版なので、7070 だけ(版 1 のポートは出ない)のはずが %v でした", targets)
+		}
+	})
+}
+
+// TestClient_ApplyWorkloadRecordsConflict は、注釈の更新が Conflict でも失敗にしないことを確かめる。
+func TestClient_ApplyWorkloadRecordsConflict(test *testing.T) {
+	test.Run("注釈の更新が Conflict なら、失敗にせず、次の回にもう一度記録する", func(test *testing.T) {
+		client, clientset := newWorkloadClient()
+		applyAll(test, client, testWorkload())
+		changeStatus(test, clientset, "web", 2)
+		clientset.PrependReactor("update", "deployments", func(clienttesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewConflict(schema.GroupResource{Group: "apps", Resource: "deployments"}, "web", errors.New("競合"))
+		})
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
+			test.Fatalf("Conflict は失敗にしないはずが %v でした", err)
+		}
+		if got := servingAnnotation(test, clientset); got != "" {
+			test.Fatalf("まだ記録されていないはずが %q でした", got)
+		}
+		clientset.ReactionChain = clientset.ReactionChain[1:]
+		applyAll(test, client, testWorkload())
+		if got := servingAnnotation(test, clientset); got != "t80,u53" {
+			test.Errorf("次の回に記録されるはずが %q でした", got)
 		}
 	})
 }

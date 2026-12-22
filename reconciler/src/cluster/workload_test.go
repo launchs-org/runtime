@@ -76,6 +76,16 @@ func changeStatus(test *testing.T, clientset *fake.Clientset, name string, avail
 	}
 }
 
+// recordFinished は、入れ替えが終わった状態で 1 回反映して、終わった版のポートの注釈を記録させ、記録した操作を消す。
+// 以降の回で、書き込みが起きるかどうかを、手で変えた内容だけの違いとして確かめるため。
+func recordFinished(test *testing.T, client *Client, clientset *fake.Clientset) {
+	test.Helper()
+	if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
+		test.Fatal(err)
+	}
+	clientset.ClearActions()
+}
+
 // trackedDeployment は、偽物の保管庫から、Deployment を直接読む。
 // 偽物の reactor の中から clientset を呼ぶと、偽物の中の鍵で止まるので、reactor の中ではこちらを使う。
 func trackedDeployment(test *testing.T, clientset *fake.Clientset, name string) *appsv1.Deployment {
@@ -162,8 +172,9 @@ func TestClient_ApplyWorkloadIdempotent(test *testing.T) {
 		// Pod が準備できて、台数がそろった状態にする(そろうまでは、ConfigMap と Secret を毎回作ろうとする)
 		changeStatus(test, clientset, "web", 2)
 	}
-	if got := len(actionNames(clientset)); got != 5 {
-		test.Errorf("書き込みは最初の 5 つだけのはずが %v でした", actionNames(clientset))
+	// 最初の 5 つに、入れ替えが終わったのを見たときの注釈の更新が 1 回だけ(その後は何も書かない)
+	if got := writes(clientset); got != "create deployments,create configmaps,create secrets,create services,update deployments,update deployments" {
+		test.Errorf("書き込みは最初の 5 つと注釈の更新 1 回だけのはずが %v でした", actionNames(clientset))
 	}
 	assertNoForbidden(test, clientset)
 }
@@ -359,6 +370,7 @@ func TestClient_ApplyWorkloadService(test *testing.T) {
 			test.Fatal(err)
 		}
 		changeStatus(test, clientset, "web", 2)
+		recordFinished(test, client, clientset)
 		api := clientset.CoreV1().Services(testTenant().Namespace())
 		service, err := api.Get(test.Context(), "web", metav1.GetOptions{})
 		if err != nil {
@@ -385,6 +397,7 @@ func TestClient_ApplyWorkloadService(test *testing.T) {
 			test.Fatal(err)
 		}
 		changeStatus(test, clientset, "web", 2)
+		recordFinished(test, client, clientset)
 		api := clientset.CoreV1().Services(testTenant().Namespace())
 		service, _ := api.Get(test.Context(), "web", metav1.GetOptions{})
 		service.Spec.ClusterIP, service.Spec.ClusterIPs = "10.43.1.2", []string{"10.43.1.2"}

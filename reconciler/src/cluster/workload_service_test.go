@@ -23,6 +23,7 @@ func rolledOut(test *testing.T) (*Client, *fake.Clientset) {
 		test.Fatal(err)
 	}
 	changeStatus(test, clientset, "web", 2)
+	recordFinished(test, client, clientset)
 	return client, clientset
 }
 

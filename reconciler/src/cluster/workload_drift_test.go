@@ -24,7 +24,7 @@ func appliedWorkload(test *testing.T) (*Client, *fake.Clientset) {
 		test.Fatal(err)
 	}
 	changeStatus(test, clientset, "web", 2)
-	clientset.ClearActions()
+	recordFinished(test, client, clientset)
 	return client, clientset
 }
 
