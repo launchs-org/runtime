@@ -1,0 +1,239 @@
+<!-- task docs:code がコードのコメントから作る。手で直さず、コードのコメントを直して作り直す。 -->
+
+# shared のコード
+
+[← コードの索引](README.md)
+
+- [shared](#shared)
+- [shared/database](#shareddatabase)
+- [shared/kube](#sharedkube)
+- [shared/model](#sharedmodel)
+- [shared/secret](#sharedsecret)
+- [shared/service](#sharedservice)
+- [shared/telemetry](#sharedtelemetry)
+
+## shared
+
+実行基盤の複数のサービスで使うものをまとめたモジュール
+
+### [doc.go](../../../shared/doc.go)
+
+型と関数は無い(定数、変数、パッケージの説明だけ)。
+
+## shared/database
+
+PostgreSQL への接続と、サービスで共通の DB の処理(リーダーの選出、クラスタの確認)を持つ
+
+### [attributes.go](../../../shared/database/attributes.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `stateAttribute` | 関数 | 接続の状態(idle か used)の属性 |
+
+### [cluster.go](../../../shared/database/cluster.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `VerifyCluster` | 関数 | DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる |
+| `ClusterRepository` | 構造体 | DB に記録したクラスタを読む(書くのは migrate だけ。dev-docs/database.md) |
+| `NewClusterRepository` | 関数 | ClusterRepository を作る |
+| `ClusterRepository.Verify` | メソッド | 記録したクラスタと今のクラスタが同じかを確かめる |
+
+### [database.go](../../../shared/database/database.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `sessionParameters` | 関数 | 接続ごとに PostgreSQL に設定する値 |
+| `Open` | 関数 | GORM で PostgreSQL に接続する |
+| `addSessionParameters` | 関数 | 接続文字列(URL の形)に、接続ごとの設定を足す |
+
+### [instrument.go](../../../shared/database/instrument.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Instrument` | 関数 | DB への問い合わせを計測する |
+| `registerPoolMetrics` | 関数 | コネクションプールの接続の数と、接続を待った回数と時間のメトリクスを登録する |
+
+### [leader.go](../../../shared/database/leader.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `LeaderOptions` | 構造体 | リーダーの選出の間隔を変える(テスト用) |
+| `Leader` | 構造体 | PostgreSQL のロック(pg_advisory_lock)で、同じ名前のサービスの中からリーダーを1台だけ選ぶ |
+| `NewLeader` | 関数 | リーダーの選出を作る |
+| `Leader.Observe` | メソッド | リーダーかどうか(リーダーなら 1、そうでなければ 0)をメトリクスに出す |
+| `leaderKey` | 関数 | サービスの名前から pg_advisory_lock の鍵(64 ビットの整数)を作る |
+| `Leader.Run` | メソッド | ctx が終わるまで、リーダーになるのを試し続ける |
+| `Leader.runOnce` | メソッド | リーダーになるのを1回試し、なれたら、リーダーでなくなるまで work を動かす |
+| `Leader.monitor` | メソッド | ロックを持つ接続に、間隔を空けて問い合わせる |
+| `discardConn` | 関数 | 接続をプールに戻さずに閉じる |
+
+## shared/kube
+
+Kubernetes への接続を担当する
+
+### [client.go](../../../shared/kube/client.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Client` | 構造体 | Kubernetes クライアント |
+| `NewClient` | 関数 | Client を作成する(この時点ではまだクラスタと通信しない) |
+| `tuneRateLimit` | 関数 | クライアント側の呼び出し回数の制限を上げる |
+| `NewClientFromClientset` | 関数 | 作成済みの clientset から Client を作る |
+| `Client.Host` | メソッド | 接続先の API サーバーを返す |
+| `Client.Clientset` | メソッド | Kubernetes API クライアントを返す |
+| `Client.ClusterUID` | メソッド | クラスタを識別する ID(kube-system の namespace の UID)を返す |
+
+## shared/model
+
+サービスで共有するモデル(DB の行と、それに付く決まり)を持つ
+
+### [cluster.go](../../../shared/model/cluster.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Cluster` | 構造体 | DB とクラスタの取り違えを防ぐための記録(cluster テーブルの1行) |
+| `Cluster.TableName` | メソッド | GORM に使うテーブル名を教える(既定の複数形 clusters にしないため) |
+| `NewCluster` | 関数 | 記録するクラスタを作る |
+| `Cluster.Verify` | メソッド | 今つないでいるクラスタが、記録したクラスタと同じかを確かめる |
+
+### [health_check.go](../../../shared/model/health_check.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ProbeRecord` | 構造体 | DB の specs.health_check(jsonb)の、1つの確認(readiness か liveness) |
+| `HealthCheckRecord` | 構造体 | DB の specs.health_check(jsonb) |
+| `EffectiveReadiness` | 関数 | 実際に使う readiness を返す |
+
+### [labels.go](../../../shared/model/labels.go)
+
+型と関数は無い(定数、変数、パッケージの説明だけ)。
+
+### [spec_record.go](../../../shared/model/spec_record.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Protocol` | 型 | ポートの protocol |
+| `Protocol.Transport` | メソッド | L4 のプロトコル(tcp か udp)を返す |
+| `EnvRecord` | 構造体 | DB の specs.env(jsonb)の1項目 |
+| `FileRecord` | 構造体 | DB の specs.files(jsonb)の1項目 |
+| `PortRecord` | 構造体 | DB の specs.ports(jsonb)の1項目 |
+
+### [tenant.go](../../../shared/model/tenant.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantID` | 型 | Tenant の ID(UUID v7 の文字列) |
+| `TenantID.Namespace` | メソッド | Tenant の Kubernetes の namespace 名(t- + ID)を返す |
+| `TenantID.String` | メソッド | ID の文字列を返す |
+| `Quota` | 構造体 | Tenant で使える上限 |
+
+### [workload.go](../../../shared/model/workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadID` | 型 | Workload の ID(UUID v7 の文字列) |
+| `WorkloadID.String` | メソッド | ID の文字列を返す |
+| `WorkloadType` | 型 | Workload の種類 |
+| `WorkloadID.OwnedBy` | メソッド | Kubernetes のものの印(ラベル)が、実行基盤が作った、この Workload のものを示すかを返す |
+| `ReasonOrder` | 関数 | reasons の並び順(大事な順) |
+
+## shared/secret
+
+秘密の値(env と files の secret: true の項目)を扱う
+
+### [cipher.go](../../../shared/secret/cipher.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Sealed` | 構造体 | 暗号化した値 |
+| `Cipher` | 構造体 | AES-GCM で秘密の値を暗号化と復号する |
+| `NewCipher` | 関数 | base64 の鍵から Cipher を作る |
+| `Cipher.KeyID` | メソッド | この鍵の ID を返す |
+| `Cipher.Seal` | メソッド | 値を、置き場所に結び付けて暗号化する |
+| `Cipher.additionalData` | メソッド | 暗号文の認証の対象に入れる値(鍵の ID と置き場所)を返す |
+| `Cipher.Open` | メソッド | 暗号文を、置き場所を確かめて復号する |
+
+### [slot.go](../../../shared/secret/slot.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `SlotKind` | 型 | 暗号文を置く場所の種類 |
+| `Slot` | 構造体 | 暗号文を置く場所(どの Workload の、どの版の、env か file の、どの名前か) |
+| `Slot.encode` | メソッド | 場所を、区切り文字の衝突が起きない形(各項目の長さを前に付ける)のバイト列にする |
+
+### [value.go](../../../shared/secret/value.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Value` | 構造体 | 秘密の値を包む型 |
+| `NewValue` | 関数 | 文字列を秘密の値として包む |
+| `Value.Reveal` | メソッド | 包んだ値を返す |
+| `Value.String` | メソッド | fmt の %s と %v で値が出ないようにする |
+| `Value.GoString` | メソッド | fmt の %#v で値が出ないようにする |
+| `Value.MarshalJSON` | メソッド | JSON にしても値が出ないようにする |
+| `Value.MarshalText` | メソッド | テキストとして書き出す先(YAML など)でも値が出ないようにする |
+| `Value.LogValue` | メソッド | slog に渡しても値が出ないようにする |
+| `Value.UnmarshalJSON` | メソッド | JSON の文字列を秘密の値として読む |
+
+## shared/service
+
+reconciler と watcher が共通で使う、リーダーの間の仕事の繰り返しを持つ
+
+### [loop.go](../../../shared/service/loop.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ClusterIdentifier` | interface | つないでいるクラスタの ID を返す |
+| `ClusterVerifier` | interface | DB に記録したクラスタと、今のクラスタが同じかを確かめる |
+| `Step` | interface | 1回分の仕事(例: Tenant を反映する、DB に無いものを消す) |
+| `Loop` | 構造体 | リーダーの間、決まった間隔で Step を順に動かす |
+| `NewLoop` | 関数 | Loop を作る |
+| `Loop.Instrument` | メソッド | 仕事1回ごとの区間を記録する提供者を設定する |
+| `Loop.Run` | メソッド | リーダーになったときに呼ばれ、leaderCtx が終わるまで仕事を繰り返す |
+| `Loop.verifyCluster` | メソッド | DB とクラスタの組み合わせを確かめる |
+| `Loop.runSteps` | メソッド | Step を順に1回ずつ動かす |
+| `Loop.runStep` | メソッド | Step を1回動かし、1回ごとに区間を作る |
+
+## shared/telemetry
+
+全サービスの監視(OpenTelemetry のトレース、メトリクス、ログ)の初期化を持つ
+
+### [config.go](../../../shared/telemetry/config.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Config` | 構造体 | 監視の設定 |
+| `otlpEndpointVariables` | 関数 | OTLP の送り先を決める OTel の標準の環境変数 |
+| `LoadConfig` | 関数 | OTel の標準の環境変数から Config を作る |
+
+### [handler.go](../../../shared/telemetry/handler.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `traceHandler` | 構造体 | 区間(span)の中で出したログに、トレースの ID を足す |
+| `traceHandler.Enabled` | メソッド | 中の handler に任せる |
+| `traceHandler.Handle` | メソッド | ctx に区間があれば trace_id と span_id を足してから、中の handler に渡す |
+| `traceHandler.WithAttrs` | メソッド | 属性を足した handler を返す(足した後も trace_id を付けられるよう、包み直す) |
+| `traceHandler.WithGroup` | メソッド | グループを足した handler を返す(包み直す) |
+
+### [resource.go](../../../shared/telemetry/resource.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `instanceIDAttribute` | 関数 | プロセスを区別する ID の属性(OTel の標準の key は service.instance.id) |
+| `serviceNameAttribute` | 関数 | サービスの名前の属性(OTel の標準の key は service.name) |
+
+### [telemetry.go](../../../shared/telemetry/telemetry.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Telemetry` | 構造体 | サービス1つ分の監視の部品(トレース、メトリクス、ログの提供者) |
+| `Setup` | 関数 | 監視の部品を作る |
+| `newInstanceID` | 関数 | このプロセスを区別する ID を作る |
+| `Telemetry.OTLPEnabled` | メソッド | OTLP でも送っているか(送り先があるか)を返す |
+| `Telemetry.TracerProvider` | メソッド | トレースの提供者を返す |
+| `Telemetry.MeterProvider` | メソッド | メトリクスの提供者を返す |
+| `Telemetry.Logger` | メソッド | 標準出力の JSON(区間の中なら trace_id 付き)と、送り先があれば OTLP にも出すロガーを返す |
+| `Telemetry.Close` | メソッド | 時間の上限(shutdownTimeout)つきで Shutdown する |
+| `Telemetry.Shutdown` | メソッド | 溜まったトレース、メトリクス、ログを送り切ってから止める |

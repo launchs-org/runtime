@@ -49,6 +49,7 @@ e2e/                  E2E テスト(task e2e)
 tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)
 tools/service_new.py  task service:new の本体(新しいサービスの骨組みと登録)
 dev-docs/             開発者向けドキュメント
+  guide/              初めて加わる人向けの開発ガイド。code/ は task docs:code が作る関数の一覧
   specs/              段階ごとの仕様書(template.md から作る)
 .golangci.yml         lint の設定(層の依存なども止める)
 .claude/              Claude Code の hooks、レビュー用の agent、スキル phase-review

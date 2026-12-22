@@ -121,6 +121,8 @@
 
 - 2026-12-22: 段階 3b を watcher/judge で実装した。状態の判断は watcher の model の純粋な関数(時計は引数)。反映の途中か後かは `settled_generation` と `generation` だけで決め、`unready_since` は一度入れたら動かさず、変わらない判断は書かない。時間切れは `progressDeadlineSeconds` ではなく watcher が測る(下限 30 秒)。理由は決まった日本語だけで、Kubernetes の文は DB にも応答にも出さない。readiness を省いたときは、番号が一番小さい http か tcp のポートへの TCP 接続。Event は読まない(段階 5 で要るかを決める)。
 
+- 2026-12-22: 初めて加わる人向けの開発ガイドを dev-docs/guide に作った。関数の一覧は手で書かず、コードのコメントから `task docs:code` で作る(手で書くと古くなるため)。細かい決まりは今までの文書を正とし、ガイドは入口にする。
+
 ## まだ無いもの
 
 - 段階 3b 以降のすべて(ヘルスチェック、再起動、失敗の判断、job、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
