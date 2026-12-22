@@ -46,6 +46,10 @@ task k3s:up
 ```
 
 runner は `http://127.0.0.1:18080` で待ち受ける。PaaS の鍵は `compose.k3s.yaml` にある検証用の値。
+
+検証用の環境は2つまで同時に立てられる(作業ツリーを2つ使うとき、順番を待たないため)。環境変数 `K3S_SLOT`(0 か 1。既定 0)で選び、
+`task k3s:up`、`task e2e`、`task k3s:down` のどれにも同じ値を付ける(例: `K3S_SLOT=1 task e2e`)。
+スロット 1 は、compose のプロジェクトが `launchs-k3s-1`、Kubernetes の API が 16444、PostgreSQL が 15434、runner が 18082、logger が 18083、Docker のネットワークが `172.30.0.0/16` になる(値は `Taskfile.yml` の1か所で決める)。`task k3s:down` は、自分のスロットだけを消す。
 [api.http](../runner/docs/api.http) を開いて、上から順に「Send Request」を押す。
 
 | リクエスト | 期待する結果 |

@@ -1,5 +1,5 @@
 # 各ノードの Fluent Bit(検証用の環境。task k3s:up が適用する)。
-# 設定は ConfigMap fluent-bit-config(fluent-bit.yaml と shape.lua)、受け取りの鍵は Secret fluent-bit-ingest
+# 設定は ConfigMap fluent-bit-config(fluent-bit.yaml)、受け取りの鍵は Secret fluent-bit-ingest
 # として、task k3s:up が別に作る。鍵はこのファイルに書かない。
 # 権限は dev-docs/rbac.md の Fluent Bit のとおり(pods と namespaces を読むだけ)。
 # クラスタの中で動かす本番の manifest(logger の NetworkPolicy を含む)は段階 10 で仕上げる。
@@ -62,6 +62,7 @@ spec:
           env:
             # logger のアドレス。検証用の環境では、Docker のネットワークの固定のアドレス(compose.k3s.yaml)
             - name: LOGGER_HOST
+              # 検証用の環境では、task k3s:fluent-bit がスロットの logger のアドレスに置き換える
               value: "172.28.0.50"
             - name: LOGGER_PORT
               value: "8080"
