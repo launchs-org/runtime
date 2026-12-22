@@ -49,7 +49,7 @@ func TestTenantStep_Run(test *testing.T) {
 	test.Run("削除を受け付けていれば消し、そうでなければ作る", func(test *testing.T) {
 		cluster := &fakeTenantCluster{}
 		source := &fakeTenantSource{tenants: []model.Tenant{{ID: "a"}, {ID: "b", DeleteRequested: true}}}
-		if err := NewTenantStep(source, cluster, rules).Run(test.Context()); err != nil {
+		if err := NewTenantStep(source, cluster, rules, NewTenantResults()).Run(test.Context()); err != nil {
 			test.Fatal(err)
 		}
 		if len(cluster.calls) != 2 || cluster.calls[0] != "apply a" || cluster.calls[1] != "delete b" {
@@ -59,20 +59,41 @@ func TestTenantStep_Run(test *testing.T) {
 	test.Run("1つの Tenant が失敗しても、他の Tenant の反映を続け、失敗を返す", func(test *testing.T) {
 		cluster := &fakeTenantCluster{failOn: "a"}
 		source := &fakeTenantSource{tenants: []model.Tenant{{ID: "a"}, {ID: "b"}}}
-		err := NewTenantStep(source, cluster, rules).Run(test.Context())
+		err := NewTenantStep(source, cluster, rules, NewTenantResults()).Run(test.Context())
 		if err == nil || len(cluster.calls) != 2 {
 			test.Errorf("両方を試して失敗を返すはずが %v、%v でした", cluster.calls, err)
 		}
 	})
 	test.Run("一覧が読めなければ、何も反映せずに失敗する", func(test *testing.T) {
 		cluster := &fakeTenantCluster{}
-		if err := NewTenantStep(&fakeTenantSource{err: errors.New("DB が落ちました")}, cluster, rules).Run(test.Context()); err == nil || len(cluster.calls) != 0 {
+		if err := NewTenantStep(&fakeTenantSource{err: errors.New("DB が落ちました")}, cluster, rules, NewTenantResults()).Run(test.Context()); err == nil || len(cluster.calls) != 0 {
 			test.Errorf("失敗して何も呼ばないはずが %v、%v でした", cluster.calls, err)
 		}
 	})
 	test.Run("名前は tenant", func(test *testing.T) {
-		if NewTenantStep(nil, nil, rules).Name() != "tenant" {
+		if NewTenantStep(nil, nil, rules, nil).Name() != "tenant" {
 			test.Error("Name は tenant のはずです")
 		}
 	})
+}
+
+// TestTenantStep_RunRecordsFailures は、Tenant の失敗が、WorkloadStep に渡す記録に残ることを確かめる。
+func TestTenantStep_RunRecordsFailures(test *testing.T) {
+	rules, err := model.NewNetworkRules("kube-system", []string{"10.0.0.0/8"})
+	if err != nil {
+		test.Fatal(err)
+	}
+	results := NewTenantResults()
+	results.Fail("old")
+	step := NewTenantStep(&fakeTenantSource{tenants: []model.Tenant{{ID: "a"}, {ID: "b"}}}, &fakeTenantCluster{failOn: "a"}, rules, results)
+	if err := step.Run(test.Context()); err == nil {
+		test.Fatal("a の失敗を返すはずです")
+	}
+	if !results.Failed("a") || results.Failed("b") || results.Failed("old") {
+		test.Error("今回失敗した a だけが記録され、前の回の記録は消えるはずです")
+	}
+	listFails := NewTenantStep(&fakeTenantSource{err: errors.New("DB が落ちました")}, &fakeTenantCluster{}, rules, results)
+	if err := listFails.Run(test.Context()); err == nil || !results.Failed("b") {
+		test.Error("一覧を読めなければ、どの Tenant も失敗として記録するはずです")
+	}
 }

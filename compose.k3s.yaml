@@ -34,6 +34,10 @@ services:
     command: server --tls-san k3s --disable traefik --disable metrics-server
     # コンテナの中でコンテナを動かすために必要
     privileged: true
+    volumes:
+      # カーネルモジュールを読み込めるようにする。k3s の起動時と、task k3s:ip6tables の modprobe br_netfilter が使う
+      # (読み込まれていないと、同じノードの Pod どうしの通信に NetworkPolicy が効かないおそれがある)
+      - /lib/modules:/lib/modules:ro
     ports:
       # E2E テストがホストから接続するため(ホストからのみ)
       - "127.0.0.1:16443:6443"
@@ -79,6 +83,10 @@ services:
       EGRESS_BLOCKED_CIDRS: 10.42.0.0/16,10.43.0.0/16,172.28.0.0/16
       # 検証用の k3s は Traefik を kube-system に置くので、Ingress コントローラーの namespace はそこ
       INGRESS_NAMESPACE: kube-system
+      # runner と同じ鍵(検証用の環境だけで使う値)
+      SECRET_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
+      # 検証用の k3s には gVisor が無いので、空にして普通のランタイムで動かす
+      RUNTIME_CLASS_NAME: ""
 
   watcher:
     <<: *k3s-platform

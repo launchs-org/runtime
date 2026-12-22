@@ -1468,7 +1468,7 @@ components:
           type: string
           description: |
             コンテナの中の絶対パス。`/` で始まり、`..`、`//`、末尾の `/` を含まない整えた形にする。`/` だけの指定と、`:` を含む指定は 400。
-            全体で 4096 バイトまで、`/` で区切った1つの名前は 255 バイトまで。
+            全体で 1024 バイトまで(コンテナランタイムが前に付ける path と合わせて 4096 を超えると起動しないため)、`/` で区切った1つの名前は 255 バイトまで。
             `/proc`、`/sys`、`/dev` の下は 400。重複と、片方がもう片方の親になる組(`/a` と `/a/b`)も 400。100 個まで。
           example: /etc/nginx/conf.d/default.conf
         content:
@@ -1522,7 +1522,8 @@ components:
           default: 250
         memory_mib:
           type: integer
-          minimum: 1
+          minimum: 16
+          description: 16 以上(4 以下ではコンテナが起動できない)
           default: 256
         ephemeral_storage_mib:
           type: integer

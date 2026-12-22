@@ -29,3 +29,10 @@ const (
 	// WorkloadStatusStopped は、count が 0 で、Pod が残っていない。
 	WorkloadStatusStopped = "stopped"
 )
+
+// OwnedBy は、Kubernetes のものの印(ラベル)が、実行基盤が作った、この Workload のものを示すかを返す。
+// 自分のものとは、managed-by と workload-id の両方が合うもの。同じ名前でも、合わないものは、
+// 他の誰かのものなので、触らず、消えたものとして扱わない。reconciler、watcher、runner が同じ判定を使う。
+func (id WorkloadID) OwnedBy(labels map[string]string) bool {
+	return labels[LabelManagedBy] == ManagedByValue && labels[LabelWorkloadID] == id.String()
+}

@@ -34,7 +34,7 @@ func TestTenantManifest_Golden(test *testing.T) {
 		assertGolden(test, "namespace", namespaceManifest(testTenant()))
 	})
 	test.Run("ResourceQuota: requests だけを使い、limits.cpu を使わない", func(test *testing.T) {
-		manifest := resourceQuotaManifest(testTenant())
+		manifest := resourceQuotaManifest(testTenant(), 50)
 		assertGolden(test, "resourcequota", manifest)
 		for name := range manifest.Spec.Hard {
 			if strings.HasPrefix(string(name), "limits.") {
@@ -52,7 +52,7 @@ func TestTenantManifest_Labels(test *testing.T) {
 	tenant := testTenant()
 	for name, labels := range map[string]map[string]string{
 		"namespace":     namespaceManifest(tenant).Labels,
-		"resourcequota": resourceQuotaManifest(tenant).Labels,
+		"resourcequota": resourceQuotaManifest(tenant, 50).Labels,
 		"networkpolicy": networkPolicyManifest(tenant, testRules(test)).Labels,
 	} {
 		if labels[sharedmodel.LabelManagedBy] != "runner" || labels[sharedmodel.LabelTenantID] != tenant.ID.String() {
@@ -67,7 +67,7 @@ func TestTenantManifest_Labels(test *testing.T) {
 // TestManifest_Hash は、同じ入力なら同じハッシュ、違う入力なら違うハッシュになることを確かめる。
 func TestManifest_Hash(test *testing.T) {
 	hashOf := func(tenant model.Tenant) string {
-		hash, err := manifestHash(resourceQuotaManifest(tenant))
+		hash, err := manifestHash(resourceQuotaManifest(tenant, 50))
 		if err != nil {
 			test.Fatal(err)
 		}

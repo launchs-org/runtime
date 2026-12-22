@@ -2,6 +2,20 @@
 
 実行基盤を動かす人のための手順。2026-12-21 時点の設計で、まだ実装していないものを含む。
 
+## クラスタに求めること(利用者に公開する前に確かめる)
+
+NetworkPolicy だけでは、利用者のコンテナを閉じ込めきれない。次は、クラスタとノードの設定で満たす。
+
+| 求めること | 満たさないと起きること | 確かめ方 |
+|---|---|---|
+| CNI が、Pod のプロセスが動き始める前に NetworkPolicy を効かせる | 起動直後に、API サーバー、kubelet、実行基盤の DB に接続でき、その接続は後も使える(k3s の標準構成で実測) | 起動と同時に、塞いだ先へ何度も接続する Workload を動かし、1回もつながらないこと |
+| Pod からの IPv6(リンクローカルを含む)を止める | 同じノードの別の Tenant に届く(k3s の標準構成で実測) | Pod から `fe80::` の相手に接続できないこと。使わないなら、ノードの ip6tables で Pod のブリッジからの INPUT と FORWARD を捨てる |
+| ブリッジを使う CNI の場合、カーネルモジュール `br_netfilter` を読み込み、`net.bridge.bridge-nf-call-iptables` と `net.bridge.bridge-nf-call-ip6tables` を 1 にする | 同じノードの Pod どうしの通信(ブリッジの中)が iptables を通らず、NetworkPolicy が効かないおそれがある | `lsmod` に `br_netfilter` があり、`sysctl net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables` が 1 であること |
+| ノードから内部のアドレスとメタデータへの通信を、必要なものだけにする | digest で指定されたイメージの取得で、ノードが、利用者の決めたアドレスに要求を送る | ノードのファイアウォールの設定を見る |
+| RuntimeClass(gVisor など)で隔離する | カーネルの脆弱性で、コンテナからホストに抜けられる | `RUNTIME_CLASS_NAME` を設定し、起動時の警告が出ないこと |
+| 終わった Pod の片付けの基準(kube-controller-manager の `terminated-pod-gc-threshold`、既定 12500)を下げる(例: 500) | 追い出しを繰り返す Workload の、終わった Pod の記録が溜まり、クラスタ全体の読み書きが重くなる | kube-controller-manager の引数を見る |
+| kubelet の `podPidsLimit` を設定する | 1つのコンテナが、ノードのプロセスの数を使い切る | kubelet の設定を見る |
+
 ## Kubernetes のバージョンを上げる
 
 実行基盤は、バージョンごとに動かせる Kubernetes の範囲を持つ。migrate は起動時に確かめ、範囲の外なら失敗する(`dev-docs/concepts.md` の「Kubernetes のバージョン」)。

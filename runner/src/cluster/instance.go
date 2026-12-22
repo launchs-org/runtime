@@ -37,7 +37,7 @@ func (cluster *InstanceCluster) List(ctx context.Context, tenantID sharedmodel.T
 	for index := range pods.Items {
 		pod := &pods.Items[index]
 		// ラベルの選択は Kubernetes が行うが、他の Workload の Pod を返さないよう、手元でも確かめる
-		if pod.Labels[sharedmodel.LabelWorkloadID] != workloadID.String() {
+		if !workloadID.OwnedBy(pod.Labels) {
 			continue
 		}
 		instances = append(instances, model.NewInstance(observe(pod)))

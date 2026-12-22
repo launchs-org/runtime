@@ -12,7 +12,7 @@ const (
 	// maxFiles は、1つの Spec のファイルの最大の数。
 	maxFiles = 100
 	// maxFilePathBytes は、ファイルの path の最大のバイト数(Linux の PATH_MAX)。
-	maxFilePathBytes = 4096
+	maxFilePathBytes = 1024
 	// maxPathElementBytes は、path の1つの要素の最大のバイト数(Linux の NAME_MAX)。
 	maxPathElementBytes = 255
 )
@@ -66,7 +66,7 @@ func filePathProblem(raw string) string {
 	case raw == "" || raw[0] != '/':
 		return "/ で始まる絶対パスにしてください"
 	case len(raw) > maxFilePathBytes:
-		return "4096 バイト以下にしてください"
+		return "1024 バイト以下にしてください"
 	case strings.ContainsRune(raw, 0):
 		return "NUL 文字は使えません"
 	case strings.Contains(raw, ":"):

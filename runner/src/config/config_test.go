@@ -100,12 +100,12 @@ func TestConfig_Limits(test *testing.T) {
 	test.Run("環境変数で変えられる", func(test *testing.T) {
 		test.Setenv("MAX_COUNT", "5")
 		test.Setenv("MAX_CPU_MILLIS", "8000")
-		test.Setenv("MAX_MEMORY_MIB", "1")
+		test.Setenv("MAX_MEMORY_MIB", "16")
 		test.Setenv("MAX_EPHEMERAL_STORAGE_MIB", "2")
 		test.Setenv("MAX_DEPLOY_TIMEOUT_SECONDS", "3")
 		cfg, err := Load()
 		limits := cfg.Limits
-		if err != nil || limits.MaxCount != 5 || limits.MaxCPUMillis != 8000 || limits.MaxMemoryMiB != 1 || limits.MaxEphemeralStorageMiB != 2 || limits.MaxDeployTimeoutSeconds != 3 {
+		if err != nil || limits.MaxCount != 5 || limits.MaxCPUMillis != 8000 || limits.MaxMemoryMiB != 16 || limits.MaxEphemeralStorageMiB != 2 || limits.MaxDeployTimeoutSeconds != 3 {
 			test.Errorf("変えた値のはずが %+v、%v でした", limits, err)
 		}
 	})
@@ -169,5 +169,18 @@ func TestConfig_RegistryAllowedCIDRs(test *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestConfig_MemoryLimitBelowMinimum は、MAX_MEMORY_MIB が 16 未満なら起動を止めることを確かめる。
+// 16 未満の上限では、どんな値も通らず、省いた項目の既定値(上限の値)でもコンテナが起動できないため。
+func TestConfig_MemoryLimitBelowMinimum(test *testing.T) {
+	setRequiredEnv(test)
+	for raw, wantErr := range map[string]bool{"15": true, "1": true, "16": false} {
+		test.Setenv("MAX_MEMORY_MIB", raw)
+		_, err := Load()
+		if (err != nil) != wantErr || (err != nil && !strings.Contains(err.Error(), "MAX_MEMORY_MIB")) {
+			test.Errorf("MAX_MEMORY_MIB=%s の失敗が %v のはずが %v でした", raw, wantErr, err)
+		}
 	}
 }

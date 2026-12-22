@@ -41,7 +41,7 @@
 | secrets | `""` | create, delete | 版ごとの秘密の値、Workload の鍵 |
 
 - ConfigMap と Secret には、読む権限(get、list、watch)を与えない。全 namespace の Secret を API で読めないようにするため。
-  - 版ごとの ConfigMap と Secret は `immutable: true` で中身が変わらないので、あるかどうかを読まなくてよい。作って `AlreadyExists` が返れば、作ってあるとみなす。
+  - 版ごとの ConfigMap と Secret は `immutable: true` で中身が変わらず、名前に持ち主の Deployment の UID が入るので、あるかどうかを読まなくてよい。作って `AlreadyExists` が返れば、作ってあるとみなす。
   - 持ち主(Deployment か Job)の ownerReferences を付けるので、DB に無いものを消すときも、持ち主を消せば Kubernetes が消す。
 - 作る順番: ConfigMap と Secret の持ち主に Deployment(か Job)の UID が要るが、Deployment を先に作ると、ConfigMap と Secret ができる前に Pod が起動しようとして `CreateContainerConfigError` になる(watcher はこれをすぐに失敗と判断する)。そこで次の順で作る。
   - 新しい Workload: Deployment を `replicas: 0`(Job は `suspend: true`)で作る → その UID を持ち主にして ConfigMap と Secret を作る → Deployment の `replicas` を `count` にする(Job は `suspend: false` にする)。

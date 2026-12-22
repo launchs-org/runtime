@@ -58,8 +58,11 @@ task down          # 停止
 | 名前 | デフォルト | 内容 |
 |---|---|---|
 | `PAAS_API_KEY` | ローカル開発用の値 | PaaS の鍵(runner) |
-| `SECRET_ENCRYPTION_KEY` | なし(必須) | 秘密の値を暗号化する鍵(runner)。base64 で 32 バイト(`openssl rand -base64 32`)。`.env` に書く |
+| `SECRET_ENCRYPTION_KEY` | なし(必須) | 秘密の値を暗号化する鍵(runner)と復号する鍵(reconciler)。同じ値にする。base64 で 32 バイト(`openssl rand -base64 32`)。`.env` に書く |
+| `RUNTIME_CLASS_NAME` | 空 | 利用者のコンテナを隔離するための RuntimeClass の名前(reconciler。gVisor など)。空なら隔離せずに動かし、起動時に警告を出す |
 | `REGISTRY_ALLOWED_CIDRS` | 空 | レジストリへの接続を、公開のアドレスでなくても許す範囲(runner)。カンマ区切りの CIDR(例: `10.0.0.0/8,fd00::/8`)。空なら、内部のアドレス(ループバック、プライベート、リンクローカルなど)には接続しない。読めない値があれば起動しない |
+| `MAX_PODS_PER_TENANT` | `50` | Tenant の Pod の数の上限(reconciler。ResourceQuota の `pods`) |
+| `DEFAULT_QUOTA_*` | `dev-docs/concepts.md` の Tenant | Tenant の quota を省いたときの既定値(runner。CPU、メモリ、一時的なディスク、Volume、Workload の数) |
 | `MAX_COUNT` ほか `MAX_*` | `dev-docs/concepts.md` の「指定できる値の上限」 | PaaS が指定できる値の上限(runner) |
 | `DATABASE_URL` | compose の PostgreSQL | 接続文字列 |
 | `KUBECONFIG_PATH` | `~/.kube/config` | `task up` でコンテナに渡す kubeconfig |

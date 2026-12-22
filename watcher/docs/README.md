@@ -4,7 +4,8 @@ Kubernetes の状態を読んで DB に書き戻すサービス(Kubernetes → D
 
 - 複数台で動かしてよい。PostgreSQL のロック(`pg_advisory_lock`)で選んだリーダーの1台だけが仕事をする。
 - 起動時と、リーダーになるたびに、DB に記録したクラスタと接続先が同じかを確かめ、違えば何もせずに止まる。
-- 仕事(状態の判断、job の結果の記録、削除の完了の確認)は、段階 1 以降で足す(`dev-docs/plan.md`)。
+- 仕事: Tenant の状態と、Workload の状態(`status`、`ready_count`、`observed_spec_version`、`observed_generation`)の書き戻し、消え終わった行の削除。読むのは Deployment と Pod だけ。判断のしかたは `dev-docs/architecture.md` の「Workload の反映(段階 2b)」にある。
+- 持ち主(managed-by と workload-id)の違う同じ名前のものは、行を消さずに失敗にする。job の結果の記録は段階 4。
 
 ## 環境変数
 

@@ -1,29 +1,25 @@
 package model
 
-import "fmt"
+import (
+	"fmt"
+
+	sharedmodel "github.com/launchs-org/shared/model"
+)
 
 // maxPorts は、1つの Spec のポートの最大の数。
 const maxPorts = 50
 
-// Protocol は、ポートの protocol。http と tcp は、どちらも TCP で通信する。
-type Protocol string
+// Protocol は、ポートの protocol(shared/model と同じもの。reconciler と同じ意味で使う)。
+type Protocol = sharedmodel.Protocol
 
 const (
 	// ProtocolHTTP は、Route で外に出せる TCP のポート。
-	ProtocolHTTP Protocol = "http"
+	ProtocolHTTP = sharedmodel.ProtocolHTTP
 	// ProtocolTCP は、同じ Tenant の中だけで使う TCP のポート。
-	ProtocolTCP Protocol = "tcp"
+	ProtocolTCP = sharedmodel.ProtocolTCP
 	// ProtocolUDP は、同じ Tenant の中だけで使う UDP のポート。
-	ProtocolUDP Protocol = "udp"
+	ProtocolUDP = sharedmodel.ProtocolUDP
 )
-
-// transport は、L4 のプロトコル(tcp か udp)を返す。http と tcp は同じ TCP なので、同じ番号は同時に使えない。
-func (protocol Protocol) transport() string {
-	if protocol == ProtocolUDP {
-		return "udp"
-	}
-	return "tcp"
-}
 
 // PortInput は、API で受け取ったポート。
 type PortInput struct {
@@ -64,7 +60,7 @@ func newPorts(list *problemList, prefix string, inputs []PortInput) []Port {
 		if !ok {
 			continue
 		}
-		binding := fmt.Sprintf("%s/%d", port.protocol.transport(), port.number)
+		binding := fmt.Sprintf("%s/%d", port.protocol.Transport(), port.number)
 		switch {
 		case names[port.name]:
 			list.add(field+".name", "同じ name のポートがあります")

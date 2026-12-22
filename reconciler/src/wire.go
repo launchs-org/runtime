@@ -15,6 +15,7 @@ import (
 	"github.com/launchs-org/reconciler/repository"
 	reconcilerservice "github.com/launchs-org/reconciler/service"
 	"github.com/launchs-org/shared/database"
+	"github.com/launchs-org/shared/secret"
 	"github.com/launchs-org/shared/service"
 	"github.com/launchs-org/shared/telemetry"
 )
@@ -72,9 +73,17 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	if err := database.Instrument(db, monitoring.TracerProvider(), monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
-	clusterClient, err := cluster.NewClient(cfg.KubeContext, monitoring.TracerProvider())
+	cipher, err := secret.NewCipher(cfg.SecretEncryptionKey)
+	if err != nil {
+		return nil, fmt.Errorf("秘密の値の鍵: %w", err)
+	}
+	clusterClient, err := cluster.NewClient(cfg.KubeContext, cfg.RuntimeClassName, cfg.MaxPodsPerTenant, monitoring.TracerProvider())
 	if err != nil {
 		return nil, fmt.Errorf("Kubernetes クライアント作成: %w", err)
+	}
+	if cfg.RuntimeClassName == "" {
+		// 隔離したランタイムを使わないと、利用者のコンテナがホストのカーネルを直接使う。検証用の環境以外では必ず指定する
+		slog.WarnContext(ctx, "RUNTIME_CLASS_NAME が空です。利用者のコンテナを隔離せずに動かします")
 	}
 	// 意図しないクラスタに向いていないか確認できるように接続先を出力する
 	slog.InfoContext(ctx, "Kubernetes 接続先", "host", clusterClient.Host())
@@ -91,8 +100,12 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	if err := leader.Observe(monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
+	// Tenant の反映が失敗した Tenant を、Workload の反映に伝える(2つの Step で同じものを使う)
+	tenantResults := reconcilerservice.NewTenantResults()
 	steps := []service.Step{
-		reconcilerservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient, cfg.Network),
+		reconcilerservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient, cfg.Network, tenantResults),
+		// Tenant の用意(namespace、通信の制限、上限)の後に、中の Workload を反映する
+		reconcilerservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, cipher.Open, tenantResults),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
 	return &application{telemetry: monitoring, leader: leader, loop: loop}, nil

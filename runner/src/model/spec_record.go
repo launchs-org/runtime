@@ -12,31 +12,15 @@ import (
 // 置き場所(Slot)を一緒に渡す。暗号文を別の場所に写されても復号できないようにするため。
 type Sealer func(value secret.Value, slot secret.Slot) (secret.Sealed, error)
 
-// EnvRecord は、DB の env(jsonb)の1項目。秘密の値は、value ではなく暗号文(ciphertext と key_id)を持つ。
-// 秘密の値が平文で DB に入らないよう、秘密の項目では Value を nil にする。
-type EnvRecord struct {
-	Name       string  `json:"name"`
-	Value      *string `json:"value,omitempty"`
-	Secret     bool    `json:"secret,omitempty"`
-	Ciphertext string  `json:"ciphertext,omitempty"`
-	KeyID      string  `json:"key_id,omitempty"`
-}
-
-// FileRecord は、DB の files(jsonb)の1項目。env と同じ形で、value が content になる。
-type FileRecord struct {
-	Path       string  `json:"path"`
-	Content    *string `json:"content,omitempty"`
-	Secret     bool    `json:"secret,omitempty"`
-	Ciphertext string  `json:"ciphertext,omitempty"`
-	KeyID      string  `json:"key_id,omitempty"`
-}
-
-// PortRecord は、DB の ports(jsonb)の1項目。
-type PortRecord struct {
-	Name     string `json:"name"`
-	Port     int    `json:"port"`
-	Protocol string `json:"protocol"`
-}
+// EnvRecord、FileRecord、PortRecord は、DB の jsonb の項目(shared/model と同じもの。reconciler が読む形と食い違わないため)。
+type (
+	// EnvRecord は、DB の env(jsonb)の1項目。
+	EnvRecord = sharedmodel.EnvRecord
+	// FileRecord は、DB の files(jsonb)の1項目。
+	FileRecord = sharedmodel.FileRecord
+	// PortRecord は、DB の ports(jsonb)の1項目。
+	PortRecord = sharedmodel.PortRecord
+)
 
 // SpecRecord は、DB の specs の1行と Spec を行き来するための値。runner の repository が使う。
 type SpecRecord struct {

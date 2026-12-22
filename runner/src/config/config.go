@@ -145,6 +145,10 @@ func loadLimits() (runnermodel.Limits, error) {
 		}
 		*item.target = value
 	}
+	// メモリの下限より小さい上限では、どんな値も通らず、省いた項目の既定値(上限の値)でもコンテナが起動できない
+	if limits.MaxMemoryMiB < runnermodel.MinMemoryMiB {
+		return runnermodel.Limits{}, fmt.Errorf("MAX_MEMORY_MIB は %d 以上にしてください(これより小さいとコンテナが起動できません): %d", runnermodel.MinMemoryMiB, limits.MaxMemoryMiB)
+	}
 	return limits, nil
 }
 

@@ -242,6 +242,8 @@ tasks:
     cmds:
       # 先にクラスタと DB を起動して、使える状態になるまで待つ
       - "{{.K3S_COMPOSE}} up -d --wait k3s postgres"
+      # IPv6 の通信を、ノードで塞ぐ(下の k3s:ip6tables)。Pod が動く前に済ませる
+      - task: k3s:ip6tables
       - mkdir -p .k3s
       # 実行基盤のコンテナ用: 接続先を、コンテナから届くホスト名 k3s にする
       - "{{.K3S_COMPOSE}} exec -T k3s cat /etc/rancher/k3s/k3s.yaml | sed 's#https://127.0.0.1:6443#https://k3s:6443#' > .k3s/kubeconfig"
@@ -258,6 +260,26 @@ tasks:
       # API が応答するまで待つ
       - curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors --fail http://127.0.0.1:18080/healthz
       - echo "起動しました http://127.0.0.1:18080(リクエストは runner/docs/api.http)"
+
+  k3s:ip6tables:
+    desc: 検証用の k3s のノードで、Pod のブリッジ(cni0)からの IPv6 を塞ぐ(何度実行しても、規則は1つずつ)
+    cmds:
+      # k3s 付属の NetworkPolicy(kube-router)は IPv4 だけを制限し、IPv6 のリンクローカルのアドレスで、他の Tenant の Pod に届く
+      # (2026-12-22 に実測。dev-docs/operations.md の「クラスタに求めること」)。検証用のクラスタでは、ノードの ip6tables で、
+      # Pod のブリッジから入る IPv6 を、ノード宛て(INPUT)も、Pod どうし(FORWARD)も落とす。
+      # Pod どうしの通信は、ブリッジの中で行われるので、bridge-nf-call-ip6tables を 1 にして、ip6tables を通す。
+      # -C で確かめてから足すので、何度実行しても規則は1つだけ(冪等)
+      # 先に br_netfilter を読み込む。読み込まれていないと、bridge-nf-call-* の設定が無く、同じノードの Pod どうし
+      # (ブリッジの中の通信)が iptables を通らないので、IPv4 の NetworkPolicy も効かないおそれがある。
+      # 飛ばさずに必ず読み込み、できなければ失敗にする(読み込み済みなら modprobe は何もしない)
+      - >-
+        {{.K3S_COMPOSE}} exec -T k3s sh -c
+        'modprobe br_netfilter &&
+        sysctl -w net.bridge.bridge-nf-call-iptables=1 net.bridge.bridge-nf-call-ip6tables=1 >/dev/null &&
+        for chain in INPUT FORWARD; do
+        ip6tables -C $chain -i cni0 -j DROP 2>/dev/null || ip6tables -I $chain 1 -i cni0 -j DROP;
+        done'
+        || { echo "br_netfilter を読み込めませんでした。ホストで sudo modprobe br_netfilter を実行してから、もう一度実行してください" >&2; exit 1; }
 
   k3s:down:
     desc: 検証用の環境を削除(クラスタと DB のデータも消える)

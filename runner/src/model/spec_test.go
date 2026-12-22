@@ -124,6 +124,8 @@ func TestNewSpec_Numbers(test *testing.T) {
 		{"cpu_millis が負なら断る", func(input *SpecInput) { input.Resources.CPUMillis = intPtr(-1) }, "spec.resources.cpu_millis"},
 		{"cpu_millis が上限 + 1 なら断る", func(input *SpecInput) { input.Resources.CPUMillis = intPtr(4001) }, "spec.resources.cpu_millis"},
 		{"memory_mib が上限 + 1 なら断る", func(input *SpecInput) { input.Resources.MemoryMiB = intPtr(8193) }, "spec.resources.memory_mib"},
+		{"memory_mib が 15 なら断る(コンテナが起動できない小ささ)", func(input *SpecInput) { input.Resources.MemoryMiB = intPtr(15) }, "spec.resources.memory_mib"},
+		{"memory_mib が 16 なら通る", func(input *SpecInput) { input.Resources.MemoryMiB = intPtr(16) }, ""},
 		{"memory_mib が上限ちょうどなら通る", func(input *SpecInput) { input.Resources.MemoryMiB = intPtr(8192) }, ""},
 		{"ephemeral_storage_mib が 0 なら断る", func(input *SpecInput) { input.Resources.EphemeralStorageMiB = intPtr(0) }, "spec.resources.ephemeral_storage_mib"},
 		{"ephemeral_storage_mib が上限 + 1 なら断る", func(input *SpecInput) { input.Resources.EphemeralStorageMiB = intPtr(10241) }, "spec.resources.ephemeral_storage_mib"},

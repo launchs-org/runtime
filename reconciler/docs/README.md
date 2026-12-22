@@ -4,7 +4,8 @@ DB の「あるべき状態」を Kubernetes に反映するサービス(DB → 
 
 - 複数台で動かしてよい。PostgreSQL のロック(`pg_advisory_lock`)で選んだリーダーの1台だけが仕事をする。
 - 起動時と、リーダーになるたびに、DB に記録したクラスタと接続先が同じかを確かめ、違えば何もせずに止まる。
-- 仕事(Tenant、Workload などの反映)は、段階 1 以降で足す(`dev-docs/plan.md`)。
+- 仕事: Tenant の反映(namespace、ResourceQuota、NetworkPolicy)と、Workload の反映(Deployment、ConfigMap、Secret、Service)。作る順番、差の見つけ方、復号のしかたは `dev-docs/architecture.md` の「Workload の反映(段階 2b)」にある。
+- Kubernetes の更新は `update`(resourceVersion 付き)だけで、ConfigMap と Secret は読まない(`dev-docs/rbac.md`)。
 
 ## 環境変数
 
@@ -14,3 +15,7 @@ DB の「あるべき状態」を Kubernetes に反映するサービス(DB → 
 | `KUBECONFIG` | kubeconfig のパス。無ければ Pod の ServiceAccount を使う |
 | `KUBE_CONTEXT` | kubeconfig のコンテキスト。空なら current-context |
 | `RECONCILE_INTERVAL` | DB とクラスタを見比べる間隔。既定 `3s` |
+| `SECRET_ENCRYPTION_KEY` | 秘密の値を復号する鍵(base64 で 32 バイト。runner と同じ値。必須) |
+| `RUNTIME_CLASS_NAME` | 利用者のコンテナを隔離する RuntimeClass の名前。空なら付けない(起動時に警告) |
+| `INGRESS_NAMESPACE` / `EGRESS_BLOCKED_CIDRS` | Tenant の通信の制限(必須) |
+| `MAX_PODS_PER_TENANT` | Tenant の Pod の数の上限(ResourceQuota の `pods`)。既定 `50` |

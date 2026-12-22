@@ -394,7 +394,10 @@ runner、reconciler、watcher、logger、migrate は、OpenTelemetry(OTel)でメ
 - 公開に使うホスト名の DNS は、Ingress コントローラーに向いている。実行基盤は DNS を操作しない。
 - ReadWriteMany に対応したストレージ(Longhorn など)がある。
 - 利用者のコンテナを隔離するための RuntimeClass(gVisor など)がある。
-- NetworkPolicy が効く CNI を使っている(k3s の標準構成は対応している)。
+- NetworkPolicy が効く CNI を使っている。利用者に公開する環境では、次の2つを満たすこと。
+  - Pod のプロセスが動き始める前に制限が効く(後から効く CNI では、起動直後に張った接続が残る)。
+  - IPv6 とリンクローカルの通信も止める(使わないなら、ノードで Pod からの IPv6 を捨てる)。
+  - k3s の標準構成(組み込みの kube-router)は、どちらも満たさない(2026-12-22 に実測)。開発と検証にだけ使う。
 - 実行基盤の PostgreSQL のバックアップは、実行基盤の外(運用)で取る。DB が常に正なので、古いバックアップから戻すと、その後に作ったものはクラスタから消える。
 - runner、reconciler、watcher、migrate の権限は(詳しくは `dev-docs/rbac.md`。logger は Kubernetes の権限を持たない。Fluent Bit は Pod のラベルを読む権限だけ)、上の表のとおり分けたうえで、使う種類(Namespace、Deployment、Job、Pod、Service、Ingress、PVC、ConfigMap、Secret、NetworkPolicy、ResourceQuota、Event)と操作だけを ClusterRole で許す。migrate は作り方の移行で置き換えを行うので、reconciler と同じ書き込みの権限が要る。watcher は失敗の理由(空きノードが無い、上限超過など)を Event から読む。cluster-admin は使わない。乗っ取られたときの被害を小さくするため。
 
