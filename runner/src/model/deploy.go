@@ -27,7 +27,7 @@ func (state DeployState) NextVersion() int {
 // ポートの有無も切り替わるので、応答の internal_address が新しい版のものになる。
 // あるべき状態が変わるので、generation を 1 増やす(watcher が見直すまで progressing になる)。
 func (workload *Workload) Deploy(spec Spec, now time.Time) error {
-	if err := workload.CheckAcceptsChange(); err != nil {
+	if err := workload.CheckAcceptsSpecChange(); err != nil {
 		return err
 	}
 	workload.switchSpec(spec.Version(), len(spec.Ports()) > 0, now)
@@ -39,7 +39,7 @@ func (workload *Workload) Deploy(spec Spec, now time.Time) error {
 // 今の版を指したときは何も変えない(PaaS が送り直しても、generation と updated_at が動かず、progressing に戻らないようにするため)。
 // 新しい版は作らない。
 func (workload *Workload) Rollback(version int, target *SpecRecord, now time.Time) error {
-	if err := workload.CheckAcceptsChange(); err != nil {
+	if err := workload.CheckAcceptsSpecChange(); err != nil {
 		return err
 	}
 	if target == nil {

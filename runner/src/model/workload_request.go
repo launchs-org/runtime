@@ -12,6 +12,7 @@ type WorkloadInput struct {
 
 // WorkloadRequest は、確かめ終えた Workload の作成の要求。
 type WorkloadRequest struct {
+	kind  sharedmodel.WorkloadType
 	name  Name
 	count Count
 	spec  Spec
@@ -19,11 +20,11 @@ type WorkloadRequest struct {
 
 // NewWorkloadRequest は、作成の要求を確かめて作る。
 // name、type、count、Spec のすべての誤りを集めて、項目の場所つきで InputError にする。
-// 台数は long_running だけの項目なので、省くと断る。job は段階 4 までは作れない。
+// 台数は long_running だけの項目なので、long_running では省くと断り、job では送ると断る。
 func NewWorkloadRequest(input WorkloadInput, limits Limits) (WorkloadRequest, error) {
 	list := &problemList{}
 	kind := sharedmodel.WorkloadType(input.Type)
-	request := WorkloadRequest{spec: newSpec(list, "spec", input.Spec, limits, kind)}
+	request := WorkloadRequest{kind: kind, spec: newSpec(list, "spec", input.Spec, limits, kind)}
 
 	if message := nameProblem(input.Name); message != "" {
 		list.add("name", message)
@@ -38,7 +39,9 @@ func NewWorkloadRequest(input WorkloadInput, limits Limits) (WorkloadRequest, er
 			request.count = Count(*input.Count)
 		}
 	case sharedmodel.WorkloadTypeJob:
-		list.add("type", "job はまだ使えません")
+		if input.Count != nil {
+			list.add("count", "job では使えません")
+		}
 	default:
 		list.add("type", "long_running か job にしてください")
 	}
@@ -47,6 +50,9 @@ func NewWorkloadRequest(input WorkloadInput, limits Limits) (WorkloadRequest, er
 	}
 	return request, nil
 }
+
+// Type は Workload の種類を返す。
+func (request WorkloadRequest) Type() sharedmodel.WorkloadType { return request.kind }
 
 // Name は Workload の name を返す。
 func (request WorkloadRequest) Name() Name { return request.name }

@@ -237,7 +237,10 @@ func TestSpec_EveryFieldIsCompared(test *testing.T) {
 		}, false},
 		"stopGraceSeconds":     {func(spec *Spec) { spec.stopGraceSeconds++ }, false},
 		"deployTimeoutSeconds": {func(spec *Spec) { spec.deployTimeoutSeconds++ }, false},
-		"createdAt":            {func(spec *Spec) { spec.createdAt = spec.createdAt.Add(time.Hour) }, true},
+		// job だけの項目。job はデプロイできないので、比べることが無い
+		"retries":        {func(spec *Spec) { spec.retries = new(int) }, true},
+		"timeoutSeconds": {func(spec *Spec) { spec.timeoutSeconds = new(int) }, true},
+		"createdAt":      {func(spec *Spec) { spec.createdAt = spec.createdAt.Add(time.Hour) }, true},
 	}
 	if fields := reflect.TypeFor[Spec]().NumField(); len(cases) != fields {
 		test.Fatalf("Spec の項目は %d 個なのに、表は %d 個です。足した項目を比べるか、比べないと決めて表に足してください", fields, len(cases))

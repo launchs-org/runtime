@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-22 21:15 JST
+最終更新: 2026-12-22 22:18 JST
 
 [← コードの索引](README.md)
 
@@ -503,12 +503,13 @@ runner だけが使うモデルを持つ
 | `NewSpec` | 関数 | long_running の Spec を確かめて作る |
 | `fieldPath` | 関数 | 項目の場所を作る |
 | `newSpec` | 関数 | Spec の各項目を確かめて、不正を list に集める |
+| `Spec.addLongRunningFields` | メソッド | long_running だけの項目を確かめて入れ、job の項目が送られていたら断る |
 | `newImage` | 関数 | イメージの書き方の、レジストリに問い合わせる前の確認を行う |
 | `commandGroup` | 構造体 | コマンドの並びと、その項目の場所 |
 | `checkCommand` | 関数 | command と args と、ヘルスチェックの command の確認に、NUL が無いことと、個数と合計の大きさを確かめる |
 | `secondsRange` | 構造体 | 秒数の既定値と、許す範囲 |
-| `pickSeconds` | 関数 | 秒数を確かめる |
-| `checkUnsupported` | 関数 | まだ使えない項目と、job の項目が long_running に送られたら断る |
+| `pickSeconds` | 関数 | 秒数(や回数)を確かめる |
+| `checkUnsupported` | 関数 | まだ使えない項目が送られたら断る |
 | `Spec.contentBytes` | メソッド | env の value と files の content の、UTF-8 のバイト数の合計を返す(秘密の値も暗号化する前の大きさで数える) |
 | `Spec.Publish` | メソッド | 版とイメージの digest を決めた Spec を返す |
 | `Spec.Version` | メソッド | 版を返す |
@@ -538,6 +539,14 @@ runner だけが使うモデルを持つ
 | `sameEnv` | 関数 | 環境変数の一覧が、並び順を無視して同じかを返す |
 | `sameFiles` | 関数 | ファイルの一覧が、並び順を無視して同じかを返す |
 | `samePorts` | 関数 | ポートの一覧が、並び順を無視して同じかを返す |
+
+### [spec_job.go](../../../runner/src/model/spec_job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Spec.addJobFields` | メソッド | job だけの項目を確かめて入れ、long_running の項目が送られていたら断る |
+| `Spec.Retries` | メソッド | job がやり直す回数を返す |
+| `Spec.TimeoutSeconds` | メソッド | job の実行時間の上限を返す |
 
 ### [spec_record.go](../../../runner/src/model/spec_record.go)
 
@@ -656,6 +665,13 @@ runner だけが使うモデルを持つ
 | `DecodeSpecCursor` | 関数 | Encode した文字列を元に戻す |
 | `SpecPage` | 構造体 | Spec の一覧の1ページ分 |
 
+### [workload_job.go](../../../runner/src/model/workload_job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Workload.CheckLongRunning` | メソッド | long_running だけの操作ができるかを確かめる |
+| `Workload.CheckAcceptsSpecChange` | メソッド | 台数や版を変えてよいかを確かめる |
+
 ### [workload_request.go](../../../runner/src/model/workload_request.go)
 
 | 名前 | 種類 | 何をするか |
@@ -663,6 +679,7 @@ runner だけが使うモデルを持つ
 | `WorkloadInput` | 構造体 | API で受け取った Workload の作成の要求 |
 | `WorkloadRequest` | 構造体 | 確かめ終えた Workload の作成の要求 |
 | `NewWorkloadRequest` | 関数 | 作成の要求を確かめて作る |
+| `WorkloadRequest.Type` | メソッド | Workload の種類を返す |
 | `WorkloadRequest.Name` | メソッド | Workload の name を返す |
 | `WorkloadRequest.Count` | メソッド | 台数を返す |
 | `WorkloadRequest.Spec` | メソッド | Spec(まだ版と digest が決まっていない)を返す |

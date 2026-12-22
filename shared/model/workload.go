@@ -14,7 +14,7 @@ type WorkloadType string
 const (
 	// WorkloadTypeLongRunning は、動かし続ける Workload(Deployment で動かす)。
 	WorkloadTypeLongRunning WorkloadType = "long_running"
-	// WorkloadTypeJob は、1回実行して終わる Workload(Job で動かす。段階 4 で作る)。
+	// WorkloadTypeJob は、1回実行して終わる Workload(Job で動かす)。
 	WorkloadTypeJob WorkloadType = "job"
 )
 
@@ -28,6 +28,10 @@ const (
 	WorkloadStatusDegraded = "degraded"
 	// WorkloadStatusStopped は、count が 0 で、Pod が残っていない。
 	WorkloadStatusStopped = "stopped"
+	// WorkloadStatusSucceeded は、job が成功して終わった。
+	WorkloadStatusSucceeded = "succeeded"
+	// WorkloadStatusFailed は、job が失敗して終わった。
+	WorkloadStatusFailed = "failed"
 )
 
 // OwnedBy は、Kubernetes のものの印(ラベル)が、実行基盤が作った、この Workload のものを示すかを返す。

@@ -71,7 +71,9 @@ type specResponse struct {
 	Resources            resourcesResponse    `json:"resources"`
 	HealthCheck          *healthCheckResponse `json:"health_check,omitempty"`
 	StopGraceSeconds     int                  `json:"stop_grace_seconds"`
-	DeployTimeoutSeconds int                  `json:"deploy_timeout_seconds"`
+	DeployTimeoutSeconds int                  `json:"deploy_timeout_seconds,omitempty"` // long_running だけ
+	Retries              *int                 `json:"retries,omitempty"`                // job だけ
+	TimeoutSeconds       *int                 `json:"timeout_seconds,omitempty"`        // job だけ
 	Mounts               []struct{}           `json:"mounts"`
 	APIPermissions       []struct{}           `json:"api_permissions"`
 	CreatedAt            string               `json:"created_at"`
@@ -83,7 +85,7 @@ func newSpecResponse(spec model.Spec) specResponse {
 	response := specResponse{
 		Version: spec.Version(), Image: spec.Image().String(), ImageDigest: spec.ImageDigest().String(), Command: spec.Command(), Args: spec.Args(),
 		Env: []envResponse{}, Files: []fileResponse{}, Ports: []portBody{},
-		StopGraceSeconds: spec.StopGraceSeconds(), DeployTimeoutSeconds: spec.DeployTimeoutSeconds(),
+		StopGraceSeconds: spec.StopGraceSeconds(), DeployTimeoutSeconds: spec.DeployTimeoutSeconds(), Retries: spec.Retries(), TimeoutSeconds: spec.TimeoutSeconds(),
 		Mounts: []struct{}{}, APIPermissions: []struct{}{}, CreatedAt: spec.CreatedAt().UTC().Format(time.RFC3339Nano),
 		Resources: resourcesResponse{
 			CPUMillis: spec.Resources().CPUMillis, MemoryMiB: spec.Resources().MemoryMiB, EphemeralStorageMiB: spec.Resources().EphemeralStorageMiB,

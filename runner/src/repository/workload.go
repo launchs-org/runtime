@@ -57,9 +57,9 @@ func (repo *WorkloadRepository) Create(ctx context.Context, workload model.Workl
 		if err != nil {
 			return err
 		}
-		// 削除中の行も、消え終わるまで数える(Kubernetes ではまだ動いているため)
+		// 削除中の行も、消え終わるまで数える(Kubernetes ではまだ動いているため)。終わった job は、何も動いていないので数えない
 		var existing int64
-		if err := tx.Table("workloads").Where("tenant_id = ?", row.TenantID).Count(&existing).Error; err != nil {
+		if err := tx.Table("workloads").Where("tenant_id = ? AND NOT (type = 'job' AND finished_at IS NOT NULL)", row.TenantID).Count(&existing).Error; err != nil {
 			return fmt.Errorf("workloads の数の取得: %w", err)
 		}
 		if err := tenant.AdmitWorkload(int(existing)); err != nil {

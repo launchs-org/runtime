@@ -1,6 +1,6 @@
 # 段階 4: job
 
-- 状態: 下書き
+- 状態: 承認済み(2026-12-22)
 - ブランチ: `runner/job`(4a: API と DB)、続けて `reconciler/job`(4b: 実行、結果の記録、片付け)
 - 元の計画: `dev-docs/plan.md` の段階 4
 

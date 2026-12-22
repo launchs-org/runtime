@@ -39,7 +39,8 @@ func TestWorkloadRequest_New(test *testing.T) {
 		{"count が省略なら断る", WorkloadInput{Name: "api", Type: "long_running", Spec: validSpecInput()}, "count"},
 		{"count が負なら断る", WorkloadInput{Name: "api", Type: "long_running", Count: intPtr(-1), Spec: validSpecInput()}, "count"},
 		{"count が上限 + 1 なら断る", WorkloadInput{Name: "api", Type: "long_running", Count: intPtr(101), Spec: validSpecInput()}, "count"},
-		{"type が job ならまだ使えない", WorkloadInput{Name: "api", Type: "job", Spec: validSpecInput()}, "type"},
+		{"job は count なしで通る", WorkloadInput{Name: "api", Type: "job", Spec: validSpecInput()}, ""},
+		{"job に count があれば断る", WorkloadInput{Name: "api", Type: "job", Count: intPtr(1), Spec: validSpecInput()}, "count"},
 		{"retries は long_running では断る", WorkloadInput{Name: "api", Type: "long_running", Count: intPtr(1), Spec: SpecInput{Image: "nginx:1", Retries: intPtr(1)}}, "spec.retries"},
 		{"type が知らない値なら断る", WorkloadInput{Name: "api", Type: "cron", Count: intPtr(1), Spec: validSpecInput()}, "type"},
 		{"type が空なら断る", WorkloadInput{Name: "api", Count: intPtr(1), Spec: validSpecInput()}, "type"},
@@ -58,14 +59,7 @@ func TestWorkloadRequest_New(test *testing.T) {
 		})
 	}
 
-	// job の Workload に retries を付けても、long_running の項目だという指摘は出さない(type の指摘だけで十分)
-	jobInput := SpecInput{Image: "nginx:1", Retries: intPtr(1), TimeoutSeconds: intPtr(10)}
-	_, err := NewWorkloadRequest(WorkloadInput{Name: "api", Type: "job", Spec: jobInput}, testLimits())
-	if fields := problemFields(err); !hasField(fields, "type") || hasField(fields, "spec.retries") || hasField(fields, "spec.timeout_seconds") {
-		test.Errorf("job なら type だけが断られるはずが %v でした", fields)
-	}
-
-	_, err = NewWorkloadRequest(WorkloadInput{Name: "BAD", Type: "x"}, testLimits())
+	_, err := NewWorkloadRequest(WorkloadInput{Name: "BAD", Type: "x"}, testLimits())
 	fields := problemFields(err)
 	for _, want := range []string{"name", "type", "spec.image"} {
 		if !hasField(fields, want) {

@@ -10,7 +10,7 @@ import (
 )
 
 // specRow は、specs の行のうち、runner が書く列(dev-docs/database.md)。specs の列は runner だけが書く。
-// image_pull_auth、api_permissions、retries、timeout_seconds は、まだ使えない項目なので、持たず NULL のままにする。
+// image_pull_auth、api_permissions は、まだ使えない項目なので、持たず NULL のままにする。
 // jsonb の列は、JSON の文字列のバイト列で持つ。秘密の値は、暗号化した形(ciphertext と key_id)だけが入る。
 type specRow struct {
 	WorkloadID           string    `gorm:"column:workload_id;primaryKey"`
@@ -27,7 +27,9 @@ type specRow struct {
 	MemoryMiB            int       `gorm:"column:memory_mib"`
 	EphemeralStorageMiB  int       `gorm:"column:ephemeral_storage_mib"`
 	StopGraceSeconds     int       `gorm:"column:stop_grace_seconds"`
-	DeployTimeoutSeconds int       `gorm:"column:deploy_timeout_seconds"`
+	DeployTimeoutSeconds *int      `gorm:"column:deploy_timeout_seconds"` // long_running だけ
+	Retries              *int      `gorm:"column:retries"`                // job だけ
+	TimeoutSeconds       *int      `gorm:"column:timeout_seconds"`        // job だけ
 	CreatedAt            time.Time `gorm:"column:created_at"`
 }
 
@@ -47,7 +49,10 @@ func newSpecRow(record model.SpecRecord) (specRow, error) {
 	row := specRow{
 		WorkloadID: record.WorkloadID.String(), Version: record.Version, Image: record.Image, ImageDigest: record.ImageDigest,
 		CPUMillis: record.CPUMillis, MemoryMiB: record.MemoryMiB, EphemeralStorageMiB: record.EphemeralStorageMiB,
-		StopGraceSeconds: record.StopGraceSeconds, DeployTimeoutSeconds: record.DeployTimeoutSeconds, CreatedAt: record.CreatedAt,
+		StopGraceSeconds: record.StopGraceSeconds, Retries: record.Retries, TimeoutSeconds: record.TimeoutSeconds, CreatedAt: record.CreatedAt,
+	}
+	if record.DeployTimeoutSeconds > 0 {
+		row.DeployTimeoutSeconds = &record.DeployTimeoutSeconds
 	}
 	var err error
 	if row.Command, err = marshalOptional(record.Command); err != nil {
@@ -80,7 +85,10 @@ func (row specRow) record() (model.SpecRecord, error) {
 	record := model.SpecRecord{
 		WorkloadID: sharedmodel.WorkloadID(row.WorkloadID), Version: row.Version, Image: row.Image, ImageDigest: row.ImageDigest,
 		CPUMillis: row.CPUMillis, MemoryMiB: row.MemoryMiB, EphemeralStorageMiB: row.EphemeralStorageMiB,
-		StopGraceSeconds: row.StopGraceSeconds, DeployTimeoutSeconds: row.DeployTimeoutSeconds, CreatedAt: row.CreatedAt.UTC(),
+		StopGraceSeconds: row.StopGraceSeconds, Retries: row.Retries, TimeoutSeconds: row.TimeoutSeconds, CreatedAt: row.CreatedAt.UTC(),
+	}
+	if row.DeployTimeoutSeconds != nil {
+		record.DeployTimeoutSeconds = *row.DeployTimeoutSeconds
 	}
 	targets := []struct {
 		name   string

@@ -10,6 +10,8 @@ type Limits struct {
 	MaxMemoryMiB            int
 	MaxEphemeralStorageMiB  int
 	MaxDeployTimeoutSeconds int
+	MaxJobRetries           int // job の retries
+	MaxJobTimeoutSeconds    int // job の timeout_seconds
 }
 
 // maxStopGraceSeconds は、止めるときの猶予の上限。変えられない(concepts.md)。
