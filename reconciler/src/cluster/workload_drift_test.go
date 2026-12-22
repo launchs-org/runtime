@@ -147,6 +147,8 @@ func TestClient_ApplyWorkloadRestoresService(test *testing.T) {
 		}, func(service *corev1.Service) bool {
 			return service.Spec.Type == corev1.ServiceTypeClusterIP && service.Spec.Ports[0].NodePort == 0
 		}},
+		{"type は ClusterIP のまま nodePort だけ付けられたら消す", func(service *corev1.Service) { service.Spec.Ports[0].NodePort = 30081 },
+			func(service *corev1.Service) bool { return service.Spec.Ports[0].NodePort == 0 }},
 		{"selector を変えられたら戻す", func(service *corev1.Service) { service.Spec.Selector = map[string]string{"app": "other"} },
 			func(service *corev1.Service) bool {
 				return service.Spec.Selector[sharedmodel.LabelWorkloadID] == testWorkloadID() && len(service.Spec.Selector) == 1

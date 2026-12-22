@@ -75,7 +75,7 @@ Authorization: Bearer {{paasApiKey}}
 
 # ---------------------------------------------------------------- Workload(段階 2: long_running だけ。Spec は v1 だけ)
 
-### Workload を作る(202、status は progressing。memory_mib は 16 以上、files の path は合計 1024 バイトまで。image はタグで送ると digest に固定される。Tenant を作った後で送る)
+### Workload を作る(202、status は progressing。memory_mib は 16 以上、files の 1つの path は 1024 バイトまで。image はタグで送ると digest に固定される。Tenant を作った後で送る)
 # @name createWorkload
 POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
 Authorization: Bearer {{paasApiKey}}
