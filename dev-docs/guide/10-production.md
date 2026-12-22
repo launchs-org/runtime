@@ -68,12 +68,13 @@ manifest ができた後も、この順番は変わらない。
 2. イメージの脆弱性を確かめ(CI の `task image:scan` と同じ trivy)、レジストリに送る。使うときは digest で指定する
 3. PostgreSQL のバックアップを取る
 4. **`migrate` を 1 回動かし、成功を待つ。** 失敗したら、ここで止める
-5. `logger`、`runner`、`reconciler`、`watcher` を出す。複数台でもよい。その後で Fluent Bit を各ノードに置く
-6. [出した後に見るもの](#出した後に見るもの)を確かめる
+5. `reconciler` のイメージの `migrate-manifests` を 1 回動かし、成功を待つ(最初の導入では、することが無いのですぐ終わる)
+6. `logger`、`runner`、`reconciler`、`watcher` を出す。複数台でもよい。その後で Fluent Bit を各ノードに置く
+7. [出した後に見るもの](#出した後に見るもの)を確かめる
 
 ## 新しい版に上げる
 
-- 順番は最初と同じ。必ず `migrate` が先。
+- 先に `runner`、`reconciler`、`watcher` を止める。後の順番は最初と同じ(`migrate` → `migrate-manifests` → ほか)。手順は [operations.md](../operations.md)。
 - Pod の作り方(manifest)が変わる版では、利用者の Workload がローリング更新になることがある。PR に書いてあるかを確かめる。
 - Kubernetes を上げるときは、先に実行基盤を対応する版にする(手順は [operations.md](../operations.md))。
 

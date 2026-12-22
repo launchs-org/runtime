@@ -61,9 +61,12 @@ tasks:
     desc: すべてのサービスをビルドして起動
     cmds:
       # コードの変更が反映されるように毎回ビルドする
-      - docker compose up -d --build
+      - docker compose build
+      # 作り方の移行(migrate-manifests)の間、古いものを動かしたままにしない。利用者の Workload は動き続ける
+      - docker compose stop runner reconciler watcher
+      - docker compose up -d
       # 接続先クラスタを確認できるように起動ログを表示する
-      - docker compose logs migrate runner reconciler watcher logger
+      - docker compose logs migrate migrate-manifests runner reconciler watcher logger
 
   down:
     desc: すべてのサービスを停止(データは残る)
@@ -310,8 +313,9 @@ tasks:
       - "{{.K3S_COMPOSE}} build runner"
       - "{{.K3S_COMPOSE}} build"
       # クラスタを作り直すと証明書と kube-system の UID が変わるので、実行基盤は必ず作り直す。
-      # migrate が先に終わってから、他のサービスが起動する
-      - "{{.K3S_COMPOSE}} up -d --build --force-recreate otel-collector migrate runner reconciler watcher logger"
+      # migrate と migrate-manifests が先に終わってから、他のサービスが起動する。古い reconciler は、作り方の移行と取り合わないよう先に止める
+      - "{{.K3S_COMPOSE}} stop runner reconciler watcher"
+      - "{{.K3S_COMPOSE}} up -d --force-recreate otel-collector migrate migrate-manifests runner reconciler watcher logger"
       # API が応答するまで待つ
       - curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors --fail http://127.0.0.1:{{.K3S_RUNNER_PORT}}/healthz
       - curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors --fail http://127.0.0.1:{{.K3S_LOGGER_PORT}}/healthz
@@ -374,7 +378,7 @@ tasks:
   k3s:logs:
     desc: 検証用の実行基盤のログを表示し続ける
     cmds:
-      - "{{.K3S_COMPOSE}} logs -f migrate runner reconciler watcher logger"
+      - "{{.K3S_COMPOSE}} logs -f migrate migrate-manifests runner reconciler watcher logger"
 
   e2e:
     desc: 検証用の環境を起動して E2E テストを実行する
@@ -401,6 +405,10 @@ tasks:
       E2E_LOGGER_INGEST_KEY:
         sh: cat "{{.ROOT_DIR}}/.k3s/logger-ingest-key"
       E2E_LOGGER_CONTAINER: "{{.K3S_PROJECT}}-logger-1"
+      # 止めている間に変わったものに追いつくことと、作り方の移行を確かめる
+      E2E_RECONCILER_CONTAINER: "{{.K3S_PROJECT}}-reconciler-1"
+      E2E_WATCHER_CONTAINER: "{{.K3S_PROJECT}}-watcher-1"
+      E2E_MIGRATION_CONTAINER: "{{.K3S_PROJECT}}-migrate-manifests-1"
       # Docker のネットワークの範囲(Tenant の NetworkPolicy が塞ぐはずの範囲)
       E2E_DOCKER_CIDR: "{{.K3S_SUBNET}}"
     cmds:

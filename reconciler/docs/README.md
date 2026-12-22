@@ -19,5 +19,6 @@ DB の「あるべき状態」を Kubernetes に反映するサービス(DB → 
 | `RUNTIME_CLASS_NAME` | 利用者のコンテナを隔離する RuntimeClass の名前。空なら付けない(起動時に警告) |
 | `LAUNCHS_API_URL` / `LAUNCHS_API_CIDRS` | Workload から見た実行基盤の API の URL と、通信を許すアドレスの範囲(必須) |
 | `CLEANUP_INTERVAL` / `SPEC_HISTORY_LIMIT` | 片付けの間隔(既定 1m)と、Workload ごとに残す版の数(既定 10) |
+| `MANIFEST_MIGRATION_PARALLEL` | `migrate-manifests` で、一度に置き換える Workload の数(既定 5) |
 | `INGRESS_NAMESPACE` / `EGRESS_BLOCKED_CIDRS` | Tenant の通信の制限(必須) |
 | `MAX_PODS_PER_TENANT` | Tenant の Pod の数の上限(ResourceQuota の `pods`)。既定 `50` |

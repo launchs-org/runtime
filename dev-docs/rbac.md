@@ -52,10 +52,13 @@
 - Pod の権限も与えない。job を消すときは、Job を消せば Pod は Kubernetes が消す。再起動は Pod のひな形の注釈で行う。
 - ConfigMap、Secret、Service の ownerReferences には `blockOwnerDeletion: true` を付ける。Deployment を Foreground で消すと、これらが消え終わるまで Deployment が残るので、watcher は Deployment が無くなったことだけを見れば、消え終わったと判断できる。
 
-### migrate(書き込み)
+### migrate(読むだけ)
 
-- reconciler と同じ ClusterRole を、別の ServiceAccount に付ける。作り方の移行で置き換えを行い、ローリング更新が終わったかを読んで確かめるため。
-- クラスタの ID を初めて記録するのも migrate(namespaces の get で足りる)。
+| 種類 | API グループ | 操作 | 使うところ |
+|---|---|---|---|
+| namespaces | `""` | get(`resourceNames: [kube-system]`) | クラスタの ID の記録と確認 |
+
+- 作り方の移行(置き換え)は、reconciler のイメージの `migrate-manifests` が、reconciler の ServiceAccount で行う(2026-12-23 に変更。manifest の組み立てが reconciler にあるため)。そのため、migrate に書き込みの権限は要らない。
 - Kubernetes のバージョンの確認は `/version` を読むだけで、どの認証済みの利用者にも許されている(`system:discovery`)ので、権限を足さない。
 
 ### watcher(読むだけ)
@@ -97,8 +100,8 @@
 
 ## 受け入れているリスク
 
-- reconciler と migrate は全 namespace に Deployment や Job を作れる。乗っ取られると、kube-system などにも Pod を作り、その namespace の Secret をマウントして読めるので、クラスタ全体が取られる。
+- reconciler は全 namespace に Deployment や Job を作れる。乗っ取られると、kube-system などにも Pod を作り、その namespace の Secret をマウントして読めるので、クラスタ全体が取られる。
   - RBAC では namespace をラベルで絞れないため、RBAC だけでは防げない。
   - ValidatingAdmissionPolicy で Tenant の namespace だけに絞る案と、Tenant ごとに RoleBinding を作る案は、2026-12-19 に採らないと判断した。必要になったら ValidatingAdmissionPolicy を足す(k3s v1.34 で使える)。
-  - それまでは、reconciler と migrate を外から触れないようにして守る(どちらも API を持たない、reconciler と migrate への通信を NetworkPolicy で塞ぐ、イメージを digest で固定する)。
+  - それまでは、reconciler を外から触れないようにして守る(API を持たない、reconciler への通信を NetworkPolicy で塞ぐ、イメージを digest で固定する)。
 - runner と watcher は全 namespace の Pod を読める。Pod には、ConfigMap や Secret を使わずに直接書いた環境変数が含まれるので、他の namespace の Pod のものも読める。

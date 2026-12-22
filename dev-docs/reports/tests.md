@@ -2,10 +2,10 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、本物の PostgreSQL を使うものが 124 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 709 本。うち E2E(検証用の k3s)が 62 本、本物の PostgreSQL を使うものが 126 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
-## e2e(60 本)
+## e2e(62 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -18,6 +18,8 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestDeploy_PortChanges` | デプロイでポートが変わる間の通信を確かめる。 - 番号を変えるデプロイの途中(新しい版が起動に失敗して、古い版が動き続ける間)は、Service に古い番号も残り、 同じ Tenant から古い番号で、古い版の Pod に届き続ける。入れ替えが終わったら、新しい番号だけになる - ポートを無くすと、入れ替えが終わってから Service が消え、足すと作られる - 同じ番号の TCP と UDP のポートを持てる |  |
 | `TestDeploy_VersionsAndRollback` | デプロイと巻き戻しの流れを確かめる。 - 中身を変えると版が増え、反映が追いついてから running になり、新しい中身が届く - 同じ中身(秘密の値を含む)を送り直しても、版が増えず、DB も Pod も変わらない - 巻き戻すと前の版の中身で動き、版は増えない。その後のデプロイは、一番大きい版 + 1 |  |
 | `TestDeploy_Rejections` | デプロイと巻き戻しの断り方を確かめる。 入力の誤りの場所に spec. が付かないこと、イメージが無いときの場所が image であること、削除中は 409 になること。 |  |
+| `TestDowntime_CatchesUp` | reconciler と watcher を止めている間に変わったものに、再開した後で追いつくことを確かめる。 実行基盤を止めるので、並べて動かさない。 |  |
+| `TestDowntime_ManifestMigration` | 作り方の変わった(注釈のハッシュが違う)Workload だけが、移行で置き換わることを確かめる。 実行基盤を止めるので、並べて動かさない。 |  |
 | `TestRunner_HealthzWithoutKey` | (コメント無し。名前のとおり) |  |
 | `TestRunner_APIRejectsMissingOrWrongKey` | (コメント無し。名前のとおり) |  |
 | `TestRunner_UnknownPathIsNotFound` | (コメント無し。名前のとおり) |  |
@@ -207,7 +209,7 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestIsHealthcheck_Args` | healthcheck の引数のときだけ true になることを確かめる。 |  |
 | `TestHealthcheck_WithoutTelemetry` | ヘルスチェックのときだけ、監視のデータを送らない設定になることを確かめる。 ヘルスチェックのプロセスが、動いているリーダーと同じ名前で gauge の 0 を送り、値を乱さないため。 |  |
 
-## reconciler/src/cluster(83 本)
+## reconciler/src/cluster(84 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -259,6 +261,7 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestWorkloadManifest_Hash` | 同じ入力なら同じハッシュ、中身が変われば違うハッシュになることを確かめる。 |  |
 | `TestDeploymentManifest_Mounts` | PVC のマウントと、専有のときだけ Recreate になることを確かめる。 |  |
 | `TestDeploymentManifest_KeepExclusive` | Volume を使っていた版からの置き換えだけを Recreate にすることを確かめる。 |  |
+| `TestClient_Outdated` | 注釈のハッシュが違うときだけ、置き換えが要ると返し、入れ替えが終わったかを Deployment の様子で返すことを確かめる。 |  |
 | `TestProbe_Manifest` | 確認の種類ごとの probe(http、tcp、command)と、省いたときの形を確かめる。 |  |
 | `TestProbe_ManifestTCP` | tcp の確認が、ポートの番号だけの probe になることを確かめる。 |  |
 | `TestProbe_ManifestCommand` | command の確認で、$ が $$ になることを確かめる。 |  |
@@ -327,7 +330,7 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestWorkload_OpenSecrets` | 復号した Workload が返ることと、失敗の扱い、元の Workload を変えないことを確かめる。 |  |
 | `TestWorkloadRecord_RestoreFailures` | Spec が無いとき、読めなかったとき、値が無いときに失敗することを確かめる。 |  |
 
-## reconciler/src/repository(13 本)
+## reconciler/src/repository(14 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -336,6 +339,7 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestCleanupRepository_OldVersions` | 残す版、今の版、反映の途中、鍵の残る版を片付けず、名前の指紋が反映のときと同じになることを確かめる。 | 使う |
 | `TestCleanupRepository_ExistingIDs` | 削除を受け付けた行も、あるものとして返すことを確かめる。 | 使う |
 | `TestWorkloadRepository_Jobs` | job の読み込みと、始めた記録(最初の時刻を残す。削除中と記録済みは始めない)を確かめる。 | 使う |
+| `TestManifestMigrationRepository_MarkFailed` | degraded と理由を書くことと、後から変えられた行を変えないこと、反映が終わったかを読めることを確かめる。 | 使う |
 | `TestRouteRepository_List` | 向け先の、反映し終わった版と今の版のポートを分けて読むことと、削除中は作らないことを確かめる。 | 使う |
 | `TestTenantRepository_List` | 行を、上限と削除の受け付けごと読めることと、何も書かないことを確かめる。 | 使う |
 | `TestVolumeRepository_List` | Tenant の状態つきで読むことと、削除中は作らないことを確かめる。 | 使う |
@@ -345,7 +349,7 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestWorkloadRepository_ListTenantCreating` | status が creating の Tenant(と NULL)の Workload を、反映の対象にしないことを確かめる。 | 使う |
 | `TestWorkloadRepository_ListCurrentVersion` | 版が2つある Workload で、今の版(spec_version)の Spec を読むことを確かめる。 | 使う |
 
-## reconciler/src/service(14 本)
+## reconciler/src/service(17 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -355,6 +359,9 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestCleanupStep_OldVersions` | Kubernetes のものを先に消し、消せなければ行を残すことを確かめる。 |  |
 | `TestCleanupStep_Interval` | 間隔が過ぎるまで何もしないことを確かめる。 |  |
 | `TestJobStep_Run` | 実行と片付けの呼び分けと、片付いた job を問い合わせ直さないことを確かめる。 |  |
+| `TestManifestMigration_Run` | 置き換える対象、同時の数、失敗の記録と、残りが続くことを確かめる。 |  |
+| `TestManifestMigration_Parallel` | 一度に置き換える数を超えないことを確かめる。 |  |
+| `TestManifestMigration_Stopped` | 止められたら失敗と記録せずにエラーを返すことと、一覧を読めなければ失敗することを確かめる。 |  |
 | `TestRouteStep_Run` | 状態ごとの呼び分けと、1つの失敗で他を止めないことを確かめる。 |  |
 | `TestTenantStep_Run` | Tenant を作る・消す手順と、失敗の扱いを確かめる。 |  |
 | `TestTenantStep_RunRecordsFailures` | Tenant の失敗が、WorkloadStep に渡す記録に残ることを確かめる。 |  |
@@ -699,7 +706,7 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestWorkloadService_ListSpecsRejects` | Spec の一覧の limit が 0 以下と、壊れた cursor を断ることを確かめる。 |  |
 | `TestWorkloadService_Get` | 取得と、無い Workload のエラーを確かめる。 |  |
 
-## shared/database(11 本)
+## shared/database(12 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -709,6 +716,7 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestInstrument_PoolMetrics` | 接続の数と待ちのメトリクスが出ることを確かめる。 | 使う |
 | `TestLeader_ObserveConnectionLoss` | 接続が切れて止まれば gauge が 0 になり、もう一度リーダーになれば 1 に戻ることを確かめる。 | 使う |
 | `TestLeader_Observe` | リーダーの間だけ gauge が 1 になり、止まれば 0 に戻ることを確かめる。 | 使う |
+| `TestLeader_RunOnce` | 1回だけ動くこと、結果を返すこと、別の台がリーダーなら動かさずに失敗することを確かめる。 | 使う |
 | `TestLeader_OnlyOneAtATime` | (コメント無し。名前のとおり) | 使う |
 | `TestLeader_TakesOverWhenConnectionIsLost` | (コメント無し。名前のとおり) | 使う |
 | `TestLeader_NamesAreIndependent` | (コメント無し。名前のとおり) | 使う |

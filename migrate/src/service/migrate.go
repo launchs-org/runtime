@@ -54,7 +54,7 @@ func NewMigrateService(version VersionReader, migrator Migrator, identifier Clus
 //  4. まだ記録が無ければ記録する(初めて動いたとき)
 //  5. 記録とクラスタが同じかを確かめる。違えばエラーにして、他のサービスを起動させない
 //
-// 作り方の移行(manifest の置き換え)は、段階 9 で 5 の後に足す。
+// 作り方の移行(manifest の置き換え)は、この後に、reconciler のイメージの migrate-manifests が行う。
 func (svc *MigrateService) Run(ctx context.Context) error {
 	if err := svc.checkKubernetesVersion(ctx); err != nil {
 		return err

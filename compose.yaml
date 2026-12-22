@@ -9,6 +9,9 @@ x-platform: &platform
     # マイグレーションと、DB とクラスタの組み合わせの確認が成功してから起動する
     migrate:
       condition: service_completed_successfully
+    # 作り方の移行が終わってから起動する(起動した reconciler が、一斉に置き換えないように)
+    migrate-manifests:
+      condition: service_completed_successfully
   # 止まったままにならないように、落ちたら再起動する
   restart: unless-stopped
   volumes:
@@ -98,7 +101,7 @@ services:
     build:
       context: .
       dockerfile: reconciler/Dockerfile
-    environment:
+    environment: &reconciler-environment
       <<: *platform-environment
       RECONCILE_INTERVAL: ${RECONCILE_INTERVAL:-3s}
       # Tenant から出る通信で塞ぐ範囲と、Ingress コントローラーの namespace。クラスタごとに違うので、
@@ -122,6 +125,24 @@ services:
       SPEC_HISTORY_LIMIT: ${SPEC_HISTORY_LIMIT:-}
       # Tenant の Pod の数の上限(ResourceQuota の pods)。空なら既定値(50)
       MAX_PODS_PER_TENANT: ${MAX_PODS_PER_TENANT:-}
+      # 作り方の移行で、一度に置き換える Workload の数。空なら既定値(5)
+      MANIFEST_MIGRATION_PARALLEL: ${MANIFEST_MIGRATION_PARALLEL:-}
+
+  # 作り方(manifest の組み立て方)が変わった Workload を、少しずつ置き換えて終了する。migrate の後、他のサービスより先に1回だけ動かす。
+  # 古い reconciler が動いていると失敗するので、先に止める(task up と task k3s:up は止めてから動かす)
+  migrate-manifests:
+    build:
+      context: .
+      dockerfile: reconciler/Dockerfile
+    command: ["migrate-manifests"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment: *reconciler-environment
+    volumes:
+      - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/kube/config:ro
 
   # Kubernetes の状態を読んで DB に書き戻す(Kubernetes → DB)
   watcher:
