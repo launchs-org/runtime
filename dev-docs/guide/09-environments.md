@@ -1,6 +1,6 @@
 # 9. 環境と設定
 
-最終更新: 2026-12-22 19:17 JST
+最終更新: 2026-12-22 21:30 JST
 
 [← ブランチから PR まで](08-workflow.md) | [目次](README.md) | [次: 本番に出す →](10-production.md)
 
@@ -88,6 +88,7 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | `MAX_MEMORY_MIB` | 8192 | メモリの上限(16 以上) |
 | `MAX_EPHEMERAL_STORAGE_MIB` | 10240 | 一時的なディスクの上限 |
 | `MAX_DEPLOY_TIMEOUT_SECONDS` | 3600 | `deploy_timeout_seconds` の上限(30 以上) |
+| `MAX_LOG_FOLLOWS` | 200 | runner の1台が同時にできるログの追尾の数 |
 | `DEFAULT_QUOTA_CPU_MILLIS` | 2000 | Tenant の上限を省いたときの CPU |
 | `DEFAULT_QUOTA_MEMORY_MIB` | 4096 | 同、メモリ |
 | `DEFAULT_QUOTA_EPHEMERAL_STORAGE_MIB` | 10240 | 同、一時的なディスク |

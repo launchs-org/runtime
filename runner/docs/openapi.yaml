@@ -635,9 +635,15 @@ paths:
           `cursor` を渡すときは、ほかの絞り込みも同じものを渡す。`since` の有無が合わない cursor は 400。
           1ページは `limit` 件か、`message` の合計 8MiB の早い方で区切る。
           読んでいる間に古い時刻の行が後から入ると、進んだ位置より前のものは出ない。
-        - `follow=true`: **まだ使えない(400)。** Server-Sent Events(`text/event-stream`)で、新しいログを流し続ける。
-          各イベントの `data` は LogEntry の JSON、`id` はそのログの cursor。
-          切れたら `Last-Event-ID` ヘッダーに最後の `id` を付けて繋ぎ直すと、続きから受け取れる。
+        - `follow=true`: Server-Sent Events(`text/event-stream`)で、ログを流し続ける。
+          各イベントの `data` は LogEntry の JSON、`id` は続きの位置(一覧の `cursor` とは別の値)。
+          切れたら `Last-Event-ID` ヘッダーに最後の `id` を付けて繋ぎ直すと、抜けも重複も無く続きから受け取れる。
+          `Last-Event-ID` が無ければ `since` から、どちらも無ければ、つないだ後のものから。
+          つないだ直後と 15 秒ごとに、`id` だけのイベントを送る。
+          `until`、`cursor`、`limit` は一緒に使えない(400)。`follow` でないときの `Last-Event-ID` は無視する。
+          順番は保存された順で、時刻の順とは限らない。同じ PostgreSQL に長い書き込みのトランザクションがある間は遅れる。
+          Workload が消えると、10 秒後に閉じる。runner が止まるときも閉じるので、繋ぎ直すこと。
+          同時の追尾が runner の1台の上限(`MAX_LOG_FOLLOWS`、既定 200)を超えると 429(`rate_limited`、`Retry-After`)。
 
         Workload の鍵: `workload.logs`
       operationId: getWorkloadLogs
@@ -674,7 +680,7 @@ paths:
                 type: string
                 example: |
                   id: 01997a3e-...
-                  data: {"time":"2026-12-19T03:00:00Z","instance":"api-7d9f-abcde","spec_version":2,"stream":"stdout","message":"listening on :8080"}
+                  data: {"time":"2026-12-19T03:00:00Z","instance":"api-7d9f-abcde","spec_version":2,"stream":"stdout","message":"listening on :8080","partial":false}
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -682,6 +688,8 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
         "404":
+          $ref: "#/components/responses/Error"
+        "429":
           $ref: "#/components/responses/Error"
 
   /api/v1/tenants/{tenant_id}/logs:

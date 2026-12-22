@@ -93,3 +93,22 @@ logger、DB、Fluent Bit を途中で止めても、ログの取りこぼしが�
 
 確かめていないこと: 大量の行があるときの応答の時間(絞り込みが `instance` や `stream` だけのとき、索引の無い列で読み飛ばす)。壊して確かめる(ミューテーション)はしていない。
 
+---
+
+## まとめ(7b の追尾)
+
+`GET /workloads/{id}/logs?follow=true`(SSE)を足した。
+
+| 確かめたこと | テスト |
+|---|---|
+| 先に始めたトランザクションが後からコミットしても、抜けも重複も無い | `TestLogTailRepository_ReadAfterInCommitOrder` |
+| 位置の進め方、Workload が消えた後の閉じ方、上限、停止と切断 | `TestLogFollowService_Follow`、`TestLogFollowService_FollowErrors` |
+| サーバーの読み書きの期限を超えて届く、429 と `Retry-After`、`HEAD` は 405 | `TestLogController_Follow`、`TestLogController_FollowHead` |
+| 本物の環境で、つなぎ直しで抜けが無く、同じ行が2回来ない。30 秒を超える。消すと閉じる | `TestLogsAPI_Follow` |
+
+レビュー(`/code-review`、low)の指摘は 1 件: `HEAD` が追尾を始めて枠を持ち続ける。405 で断るようにした。
+
+E2E の 1 回目は失敗した。ほかのテストが logger を止めるので送り直しが起き、行が出力の順と入れ替わった(抜けも重複も無い)。追尾は保存された順に返す仕様なので、テストの期待を直した。
+
+確かめていないこと: 同時に多数(上限の 200)つないだときの、DB の負荷と遅れ。runner を止めたときに追尾が閉じることは、本物の環境では確かめていない(単体で `Close` を確かめた)。
+

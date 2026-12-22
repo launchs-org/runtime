@@ -33,10 +33,22 @@ type Observer struct {
 	errors   metric.Int64Counter
 	duration metric.Float64Histogram
 	now      func() time.Time // 応答時間を測る時計(テストで決められるように外から渡す)
+	// longLived は、長くつなぎ続ける呼び出し(ログの追尾など)かを返す。nil なら、どれも普通の呼び出し
+	longLived func(*http.Request) bool
+}
+
+// Option は Observer の追加の設定。
+type Option func(observer *Observer)
+
+// WithLongLived は、longLived が true を返す呼び出しを、区間と応答時間の対象から外す。
+// 何分も続く呼び出しを混ぜると応答時間が意味を持たなくなり、区間も終わらないまま溜まるため。
+// 呼び出しの数、エラーの数、ログは残す。
+func WithLongLived(longLived func(*http.Request) bool) Option {
+	return func(observer *Observer) { observer.longLived = longLived }
 }
 
 // NewObserver は Observer を作る。scope は計測の範囲の名前(サービスごと)、now は応答時間を測る時計。
-func NewObserver(scope string, tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, now func() time.Time) (*Observer, error) {
+func NewObserver(scope string, tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, now func() time.Time, options ...Option) (*Observer, error) {
 	meter := meterProvider.Meter(scope)
 	requests, err := meter.Int64Counter("launchs.api.requests",
 		metric.WithDescription("API の呼び出しの数(パスのひな形と HTTP の番号ごと)"))
@@ -53,13 +65,17 @@ func NewObserver(scope string, tracerProvider trace.TracerProvider, meterProvide
 	if err != nil {
 		return nil, fmt.Errorf("応答時間のメトリクスの作成: %w", err)
 	}
-	return &Observer{
+	observer := &Observer{
 		tracer:   tracerProvider.Tracer(scope),
 		requests: requests,
 		errors:   errorCount,
 		duration: duration,
 		now:      now,
-	}, nil
+	}
+	for _, option := range options {
+		option(observer)
+	}
+	return observer, nil
 }
 
 // Wrap は next を計測つきの handler にして返す。
@@ -74,8 +90,12 @@ func (observer *Observer) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		ctx := propagation.TraceContext{}.Extract(request.Context(), propagation.HeaderCarrier(request.Header))
-		ctx, span := observer.tracer.Start(ctx, normalizeMethod(request.Method), trace.WithSpanKind(trace.SpanKindServer))
-		defer span.End()
+		longLived := observer.longLived != nil && observer.longLived(request)
+		var span trace.Span // 長くつなぎ続ける呼び出しでは nil
+		if !longLived {
+			ctx, span = observer.tracer.Start(ctx, normalizeMethod(request.Method), trace.WithSpanKind(trace.SpanKindServer))
+			defer span.End()
+		}
 
 		recorder := &statusRecorder{ResponseWriter: writer, status: http.StatusOK}
 		started := observer.now()
@@ -110,20 +130,24 @@ type apiCall struct {
 
 // record は、1回の呼び出しの結果を、区間、メトリクス、ログに残す。
 func (observer *Observer) record(ctx context.Context, span trace.Span, call apiCall) {
-	span.SetName(call.method + " " + call.route)
 	attributes := []attribute.KeyValue{
 		attribute.String("http.request.method", call.method),
 		attribute.String("http.route", call.route),
 		attribute.Int("http.response.status_code", call.status),
 	}
-	span.SetAttributes(attributes...)
-	if call.status >= http.StatusInternalServerError {
-		span.SetStatus(codes.Error, http.StatusText(call.status))
+	if span != nil {
+		span.SetName(call.method + " " + call.route)
+		span.SetAttributes(attributes...)
+		if call.status >= http.StatusInternalServerError {
+			span.SetStatus(codes.Error, http.StatusText(call.status))
+		}
 	}
 
 	options := metric.WithAttributes(attributes...)
 	observer.requests.Add(ctx, 1, options)
-	observer.duration.Record(ctx, call.elapsed.Seconds(), options)
+	if span != nil {
+		observer.duration.Record(ctx, call.elapsed.Seconds(), options)
+	}
 	if call.status >= http.StatusBadRequest {
 		observer.errors.Add(ctx, 1, options)
 	}

@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-22 18:49 JST
+最終更新: 2026-12-22 21:13 JST
 
 [← コードの索引](README.md)
 
@@ -112,6 +112,8 @@ HTTP の呼び出しの計測(区間、数、応答時間、エラーの数)を�
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Observer` | 構造体 | API の呼び出しを計測する |
+| `Option` | 型 | Observer の追加の設定 |
+| `WithLongLived` | 関数 | longLived が true を返す呼び出しを、区間と応答時間の対象から外す |
 | `NewObserver` | 関数 | Observer を作る |
 | `Observer.Wrap` | メソッド | next を計測つきの handler にして返す |
 | `apiCall` | 構造体 | 計測する1回の API の呼び出しの結果 |

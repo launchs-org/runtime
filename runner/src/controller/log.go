@@ -17,12 +17,14 @@ type LogService interface {
 
 // LogController はログの API を担当する。
 type LogController struct {
-	logs LogService
+	logs    LogService
+	follows LogFollowService
+	now     func() time.Time // 追尾の書き込みの期限に使う時計
 }
 
 // NewLogController は LogController を作る。
-func NewLogController(logs LogService) *LogController {
-	return &LogController{logs: logs}
+func NewLogController(logs LogService, follows LogFollowService, now func() time.Time) *LogController {
+	return &LogController{logs: logs, follows: follows, now: now}
 }
 
 // logResponse はログの1行の応答(runner/docs/openapi.yaml の LogEntry)。
@@ -44,6 +46,10 @@ func (ctrl *LogController) listByWorkload(writer http.ResponseWriter, request *h
 	}
 	input, ok := logInputFrom(writer, request)
 	if !ok {
+		return
+	}
+	if input.Follow == "true" {
+		ctrl.follow(writer, request, id, input)
 		return
 	}
 	page, err := ctrl.logs.ListByWorkload(request.Context(), id, input)
@@ -84,7 +90,7 @@ func logInputFrom(writer http.ResponseWriter, request *http.Request) (model.LogQ
 	return model.LogQueryInput{
 		Since: query.Get("since"), Until: query.Get("until"), Instance: query.Get("instance"),
 		Stream: query.Get("stream"), WorkloadID: query.Get("workload_id"), Cursor: query.Get("cursor"),
-		Follow: query.Get("follow"), Limit: limit,
+		Follow: query.Get("follow"), Limit: limit, LimitGiven: query.Get("limit") != "",
 	}, true
 }
 
@@ -92,14 +98,19 @@ func logInputFrom(writer http.ResponseWriter, request *http.Request) (model.LogQ
 func writeLogPage(writer http.ResponseWriter, page model.LogPage, withWorkloadID bool) {
 	items := make([]logResponse, 0, len(page.Items))
 	for _, entry := range page.Items {
-		item := logResponse{
-			Time: entry.Time.UTC().Format(time.RFC3339Nano), Instance: entry.Instance, SpecVersion: entry.SpecVersion,
-			Stream: string(entry.Stream), Message: entry.Message, Partial: entry.Partial,
-		}
-		if withWorkloadID {
-			item.WorkloadID = entry.WorkloadID.String()
-		}
-		items = append(items, item)
+		items = append(items, newLogResponse(entry, withWorkloadID))
 	}
 	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
+}
+
+// newLogResponse は、ログの1行を応答の形にする。
+func newLogResponse(entry model.LogEntry, withWorkloadID bool) logResponse {
+	response := logResponse{
+		Time: entry.Time.UTC().Format(time.RFC3339Nano), Instance: entry.Instance, SpecVersion: entry.SpecVersion,
+		Stream: string(entry.Stream), Message: entry.Message, Partial: entry.Partial,
+	}
+	if withWorkloadID {
+		response.WorkloadID = entry.WorkloadID.String()
+	}
+	return response
 }

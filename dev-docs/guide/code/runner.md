@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-22 20:57 JST
+最終更新: 2026-12-22 21:15 JST
 
 [← コードの索引](README.md)
 
@@ -43,8 +43,11 @@ runner のエントリーポイント
 | `wire` | 関数 | 設定から部品を下の層から順に組み立てる |
 | `wireWithTelemetry` | 関数 | 監視ができた後の部品を組み立てる |
 | `wireWithDatabase` | 関数 | DB に接続した後の部品を組み立てる |
+| `wireLogFollows` | 関数 | ログの追尾を組み立てる |
+| `isFollow` | 関数 | ログの追尾の呼び出しかを返す |
 | `newServer` | 関数 | タイムアウトを設定した HTTP サーバーを作る |
 | `application.close` | メソッド | 組み立てた部品が持つ接続を閉じる |
+| `application.closeDatabases` | メソッド | DB の接続を閉じる |
 
 ## runner/src/cluster
 
@@ -83,6 +86,7 @@ runner が使う Kubernetes の操作を持つ
 | `ParseCIDRs` | 関数 | カンマ区切りの CIDR の一覧を読む |
 | `loadDefaultQuota` | 関数 | Tenant の上限の既定値を環境変数から読む |
 | `loadLimits` | 関数 | PaaS が指定できる値の上限を環境変数から読む(dev-docs/concepts.md の「指定できる値の上限」) |
+| `positiveInt` | 関数 | 1 以上の整数の環境変数を読む |
 | `getEnv` | 関数 | 環境変数の値を返す |
 
 ## runner/src/controller
@@ -147,6 +151,18 @@ HTTP の入出力を担当する
 | `LogController.listByTenant` | メソッド | GET /api/v1/tenants/{tenant_id}/logs |
 | `logInputFrom` | 関数 | クエリから絞り込みの値を読む |
 | `writeLogPage` | 関数 | ログの1ページを返す |
+| `newLogResponse` | 関数 | ログの1行を応答の形にする |
+
+### [log_follow.go](../../../runner/src/controller/log_follow.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `LogFollowService` | interface | controller が必要とする追尾の手順(service.LogFollowService が満たす) |
+| `eventStream` | 構造体 | Server-Sent Events の送り先(model.LogSink) |
+| `eventStream.Position` | メソッド | 位置だけのイベントを送る |
+| `eventStream.Entries` | メソッド | 行を1つずつのイベントにして送る |
+| `eventStream.send` | メソッド | 応答を始めていなければ始めてから、送り切る |
+| `LogController.follow` | メソッド | GET /api/v1/workloads/{workload_id}/logs?follow=true |
 
 ### [request.go](../../../runner/src/controller/request.go)
 
@@ -415,6 +431,19 @@ runner だけが使うモデルを持つ
 | `LogPage` | 構造体 | ログの一覧の1ページ分 |
 | `NewLogPage` | 関数 | 読んだ向きの順に並んだ行から、応答の1ページを作る |
 
+### [log_follow.go](../../../runner/src/model/log_follow.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `LogPosition` | 構造体 | 追尾の位置 |
+| `LogPosition.Encode` | メソッド | Last-Event-ID に使う、中身を見せない文字列にする |
+| `LogPosition.After` | メソッド | position が other より後ろかを返す |
+| `decodeLogPosition` | 関数 | Encode した文字列を元に戻す |
+| `LogFollow` | 構造体 | 検証を通った追尾の条件 |
+| `NewLogFollow` | 関数 | 追尾の条件を検証する |
+| `LogBatch` | 構造体 | 追尾の1回の読み込みの結果 |
+| `LogSink` | interface | 追尾の送り先(controller が満たし、service が使う) |
+
 ### [name.go](../../../runner/src/model/name.go)
 
 | 名前 | 種類 | 何をするか |
@@ -678,6 +707,17 @@ runner が使う DB の操作を持つ
 | `NewLogRepository` | 関数 | LogRepository を作る |
 | `LogRepository.List` | メソッド | 条件に合う行を、読む向きの順に返す |
 
+### [log_tail.go](../../../runner/src/repository/log_tail.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `tailView` | 構造体 | 追尾の読み込みの1行 |
+| `LogTailRepository` | 構造体 | 追尾のために logs を読む |
+| `NewLogTailRepository` | 関数 | LogTailRepository を作る |
+| `LogTailRepository.Horizon` | メソッド | この番号より前のトランザクションがすべて終わっている、という番号を返す |
+| `LogTailRepository.ReadAfter` | メソッド | after より後の行を (xid、id) の順に返す |
+| `newLogBatch` | 関数 | 読んだ行を model の値にする |
+
 ### [spec.go](../../../runner/src/repository/spec.go)
 
 | 名前 | 種類 | 何をするか |
@@ -806,6 +846,35 @@ runner の手順を組み立てる
 | `LogService.ListByWorkload` | メソッド | Workload のログを1ページ分返す |
 | `LogService.ListByTenant` | メソッド | Tenant のログを1ページ分返す |
 | `LogService.list` | メソッド | 条件どおりに読んで、1ページにする |
+
+### [log_follow.go](../../../runner/src/service/log_follow.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `LogTail` | interface | 追尾が必要とするログの読み出し(repository が満たす) |
+| `FollowTiming` | 構造体 | 追尾の間隔 |
+| `LogFollowSettings` | 構造体 | LogFollowService が使う部品 |
+| `LogFollowService` | 構造体 | ログの追尾の手順を組み立てる |
+| `NewLogFollowService` | 関数 | LogFollowService を作る |
+| `LogFollowService.Close` | メソッド | すべての追尾を終わらせる |
+| `LogFollowService.Follow` | メソッド | Workload のログを sink に送り続ける |
+| `LogFollowService.acquire` | メソッド | 追尾の枠を1つ取る |
+| `LogFollowService.release` | メソッド | 追尾の枠を返す |
+| `tailState` | 構造体 | 1本の追尾の進み具合 |
+| `LogFollowService.stream` | メソッド | 始まりの位置を送ってから、新しい行を読んで送り続ける |
+| `LogFollowService.deliver` | メソッド | 読んだ結果を送り、位置を進める |
+| `LogFollowService.start` | メソッド | 読み始める位置を決める |
+| `LogFollowService.read` | メソッド | 上限の時間つきで1回読む |
+| `LogFollowService.wait` | メソッド | 次に読むまで待つ |
+
+### [log_follow_metrics.go](../../../runner/src/service/log_follow_metrics.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `FollowMetrics` | 構造体 | ログの追尾の数と時間を記録する |
+| `NewFollowMetrics` | 関数 | FollowMetrics を作る |
+| `FollowMetrics.opened` | メソッド | 追尾が始まったことを記録する |
+| `FollowMetrics.closed` | メソッド | 追尾が終わったことと、つないでいた時間を記録する |
 
 ### [rollback.go](../../../runner/src/service/rollback.go)
 

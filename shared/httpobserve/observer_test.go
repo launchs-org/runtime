@@ -331,3 +331,24 @@ func newTestRouter(_, _ any) http.Handler {
 	root.HandleFunc("/", func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNotFound) })
 	return root
 }
+
+// TestObserver_LongLived は、長くつなぎ続ける呼び出しを、区間と応答時間に入れず、数には入れることを確かめる。
+func TestObserver_LongLived(test *testing.T) {
+	spans := tracetest.NewSpanRecorder()
+	reader := metric.NewManualReader()
+	observer, err := NewObserver("launchs.test.api", sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)),
+		metric.NewMeterProvider(metric.WithReader(reader)), time.Now, WithLongLived(func(*http.Request) bool { return true }))
+	if err != nil {
+		test.Fatal(err)
+	}
+	observed := &observedRouter{handler: observer.Wrap(newTestRouter(nil, nil)), spans: spans, reader: reader}
+	observed.serve(test, http.MethodGet, "/api/v1/anything", nil)
+
+	metrics := observed.collect(test)
+	if _, found := metrics["launchs.api.request.duration"]; found || len(spans.Ended()) != 0 {
+		test.Errorf("区間と応答時間は記録しないはずが、区間 %d 個、%v でした", len(spans.Ended()), found)
+	}
+	if _, found := metrics["launchs.api.requests"]; !found {
+		test.Error("呼び出しの数は記録するはずです")
+	}
+}
