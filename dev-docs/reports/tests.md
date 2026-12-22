@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 635 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 112 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 637 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 113 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(52 本)
@@ -411,7 +411,7 @@ Go のテストの関数は 635 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestInstanceController_List` | Instance の一覧と、Kubernetes に届かないときの 503 を確かめる。 |  |
 | `TestWorkloadController_RequiresAuth` | Workload の API も、鍵が無ければ 401 になることを確かめる。 |  |
 
-## runner/src/model(87 本)
+## runner/src/model(88 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -437,6 +437,7 @@ Go のテストの関数は 635 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestPaaSKey_Matches` | (コメント無し。名前のとおり) |  |
 | `TestPrincipal_NewPaaSPrincipal` | (コメント無し。名前のとおり) |  |
 | `TestWorkload_Restart` | 再起動が restart_generation と generation を 1 ずつ増やし、版と台数は変えず、 削除中なら断ることを確かめる。 |  |
+| `TestWorkload_SupersededVersions` | 反映が終わるまでは外れた版を覚え、終わった後の最初の変更で空にすることを確かめる。 |  |
 | `TestRoute_Address` | host と path の決まりを確かめる。 |  |
 | `TestRoute_InputProblems` | 誤りをまとめて返すことと、ID の読み方を確かめる。 |  |
 | `TestRoute_Status` | 状態の決め方を確かめる。付け替えた後を見るまでは ready にしない。 |  |
@@ -525,7 +526,7 @@ Go のテストの関数は 635 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestClient_Pinned` | docker.io の省略形が補われ、レジストリの名前から書く形になることを確かめる。 |  |
 | `TestClassify_Cancel` | 呼び出し側の取り消しも「問い合わせられない」になる(イメージが無いとは言わない)ことを確かめる。 |  |
 
-## runner/src/repository(66 本)
+## runner/src/repository(67 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -537,6 +538,7 @@ Go のテストの関数は 635 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestWorkloadRepository_Mounts` | 保存と読み出し、専有の決まり、使っている間の削除、終わった job を数えないことを確かめる。 | 使う |
 | `TestWorkloadRepository_RollbackToDeletedVolume` | 消した Volume を使う版に戻せず、同じ name で作り直すと戻せることを確かめる。 | 使う |
 | `TestWorkloadRepository_MountConcurrent` | 同時に作っても、専有の Volume は1つの Workload だけが使うことを確かめる。 | 使う |
+| `TestWorkloadRepository_UnsettledMounts` | 反映が終わらないまま切り替えられた途中の版の Volume も、 今の版への反映が終わるまで、使用中とみなすことを確かめる。 | 使う |
 | `TestRouteRepository_HostConcurrent` | 複数の Tenant が同時に同じ host を作っても、1つの Tenant だけが使えることを確かめる。 | 使う |
 | `TestRouteRepository_TargetDeletedConcurrently` | 向け先の削除と同時に作っても、宙に浮いた Route が残らないことを確かめる。 | 使う |
 | `TestRouteRepository_Constraint` | アプリの確認を通らなくても、DB の制約が host の取り合いを断ることを確かめる。 | 使う |

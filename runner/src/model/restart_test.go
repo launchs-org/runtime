@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -60,4 +61,35 @@ func TestWorkload_Restart(test *testing.T) {
 			test.Errorf("ErrNotSupportedForJob のはずが %v でした", err)
 		}
 	})
+}
+
+// TestWorkload_SupersededVersions は、反映が終わるまでは外れた版を覚え、終わった後の最初の変更で空にすることを確かめる。
+func TestWorkload_SupersededVersions(test *testing.T) {
+	zero, settled := 0, int64(1)
+	workload := RestoreWorkload(WorkloadRecord{
+		Type: sharedmodel.WorkloadTypeLongRunning, SpecVersion: 1, Generation: 1, RestartGeneration: &zero, SettledGeneration: &settled, SupersededVersions: []int{9},
+	})
+	check := func(step string, want ...int) {
+		test.Helper()
+		if got := workload.Record().SupersededVersions; !slices.Equal(got, want) {
+			test.Fatalf("%s: %v のはずが %v でした", step, want, got)
+		}
+	}
+	for _, version := range []int{2, 1, 2, 3} {
+		if err := workload.Rollback(version, &SpecRecord{Version: version}, time.Now()); err != nil {
+			test.Fatal(err)
+		}
+	}
+	check("反映が終わらないまま切り替えた", 1, 2)
+	if err := workload.Restart(time.Now()); err != nil {
+		test.Fatal(err)
+	}
+	check("反映の途中の再起動", 1, 2)
+	record := workload.Record()
+	record.SettledGeneration = &record.Generation
+	workload = RestoreWorkload(record)
+	if err := workload.Restart(time.Now()); err != nil {
+		test.Fatal(err)
+	}
+	check("反映が終わった後の再起動")
 }

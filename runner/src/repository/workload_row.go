@@ -13,17 +13,18 @@ import (
 // watcher の列(status、reasons、observed_spec_version、observed_generation、ready_count、unready_since、exit_code、finished_at)は持たない。
 // 持つと、保存のたびに watcher の書いた値を上書きしてしまうため。
 type workloadRow struct {
-	ID                string     `gorm:"column:id;primaryKey"`
-	TenantID          string     `gorm:"column:tenant_id"`
-	Name              string     `gorm:"column:name"`
-	Type              string     `gorm:"column:type"`
-	Count             *int       `gorm:"column:count"`
-	SpecVersion       int        `gorm:"column:spec_version"`
-	RestartGeneration *int       `gorm:"column:restart_generation"`
-	Generation        int64      `gorm:"column:generation"`
-	DeleteRequestedAt *time.Time `gorm:"column:delete_requested_at"`
-	CreatedAt         time.Time  `gorm:"column:created_at"`
-	UpdatedAt         time.Time  `gorm:"column:updated_at"`
+	ID                 string     `gorm:"column:id;primaryKey"`
+	TenantID           string     `gorm:"column:tenant_id"`
+	Name               string     `gorm:"column:name"`
+	Type               string     `gorm:"column:type"`
+	Count              *int       `gorm:"column:count"`
+	SpecVersion        int        `gorm:"column:spec_version"`
+	RestartGeneration  *int       `gorm:"column:restart_generation"`
+	Generation         int64      `gorm:"column:generation"`
+	SupersededVersions []int      `gorm:"column:superseded_versions;serializer:json"`
+	DeleteRequestedAt  *time.Time `gorm:"column:delete_requested_at"`
+	CreatedAt          time.Time  `gorm:"column:created_at"`
+	UpdatedAt          time.Time  `gorm:"column:updated_at"`
 }
 
 // TableName は GORM に、この構造体が workloads テーブルの行であることを伝える。
@@ -41,6 +42,8 @@ type workloadView struct {
 	RestartGeneration   *int       `gorm:"column:restart_generation"`
 	Generation          int64      `gorm:"column:generation"`
 	DeleteRequestedAt   *time.Time `gorm:"column:delete_requested_at"`
+	SupersededVersions  []int      `gorm:"column:superseded_versions;serializer:json"`
+	SettledGeneration   *int64     `gorm:"column:settled_generation"`
 	Status              *string    `gorm:"column:status"`
 	Reasons             []byte     `gorm:"column:reasons"`
 	ObservedSpecVersion *int       `gorm:"column:observed_spec_version"`
@@ -58,7 +61,7 @@ type workloadView struct {
 const workloadsTable = "workloads AS w"
 
 // workloadColumns は、workloadView に読む列。Tenant の削除中かと、今の版にポートがあるかは、結合した表から求める。
-const workloadColumns = "w.id, w.tenant_id, w.name, w.type, w.count, w.spec_version, w.restart_generation, w.generation, w.delete_requested_at, " +
+const workloadColumns = "w.id, w.tenant_id, w.name, w.type, w.count, w.spec_version, w.restart_generation, w.generation, w.superseded_versions, w.settled_generation, w.delete_requested_at, " +
 	"w.status, w.reasons, w.observed_spec_version, w.ready_count, w.observed_generation, w.exit_code, w.finished_at, w.created_at, w.updated_at, " +
 	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, (COALESCE(jsonb_array_length(s.ports), 0) > 0) AS has_ports"
 
@@ -75,6 +78,7 @@ func (view workloadView) record() (model.WorkloadRecord, error) {
 		Type: sharedmodel.WorkloadType(view.Type), Count: view.Count, SpecVersion: view.SpecVersion,
 		RestartGeneration: view.RestartGeneration, Generation: view.Generation, DeleteRequestedAt: utcPointer(view.DeleteRequestedAt),
 		CreatedAt: view.CreatedAt.UTC(), UpdatedAt: view.UpdatedAt.UTC(),
+		SupersededVersions: view.SupersededVersions, SettledGeneration: view.SettledGeneration,
 		Status: view.Status, Reasons: reasons, ObservedSpecVersion: view.ObservedSpecVersion, ReadyCount: view.ReadyCount, ObservedGeneration: view.ObservedGeneration,
 		ExitCode: view.ExitCode, FinishedAt: utcPointer(view.FinishedAt),
 		TenantDeleting: view.TenantDeleting, HasPorts: view.HasPorts,
@@ -84,8 +88,11 @@ func (view workloadView) record() (model.WorkloadRecord, error) {
 // newWorkloadRow は、model の Workload から、書く行を作る。
 func newWorkloadRow(workload model.Workload) workloadRow {
 	record := workload.Record()
+	// nil は JSON の null になるので、空の配列にする
+	superseded := append([]int{}, record.SupersededVersions...)
 	return workloadRow{
-		ID: record.ID.String(), TenantID: record.TenantID.String(), Name: record.Name, Type: string(record.Type),
+		SupersededVersions: superseded,
+		ID:                 record.ID.String(), TenantID: record.TenantID.String(), Name: record.Name, Type: string(record.Type),
 		Count: record.Count, SpecVersion: record.SpecVersion, RestartGeneration: record.RestartGeneration, Generation: record.Generation,
 		DeleteRequestedAt: record.DeleteRequestedAt, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
 	}

@@ -2,7 +2,7 @@
 
 # コードの索引
 
-最終更新: 2026-12-23 03:28 JST
+最終更新: 2026-12-23 04:05 JST
 
 どのファイルに、どの型と関数があり、何をするか。テストのコードは載せない。
 
@@ -11,7 +11,7 @@
 | 文書 | 範囲 | ファイル | 型と関数 |
 |---|---|---|---|
 | [migrate](migrate.md) | `migrate/` | 11 | 40 |
-| [runner](runner.md) | `runner/` | 92 | 674 |
+| [runner](runner.md) | `runner/` | 93 | 675 |
 | [reconciler](reconciler.md) | `reconciler/` | 35 | 208 |
 | [watcher](watcher.md) | `watcher/` | 26 | 150 |
 | [logger](logger.md) | `logger/` | 18 | 113 |
