@@ -70,7 +70,7 @@
 
 | 層 | ファイル | 中身 |
 |---|---|---|
-| migrate | `migrate/migration` の 00004 の SQL | `settled_generation` |
+| migrate | `migrate/migration` の 00005 の SQL | `settled_generation` |
 | runner | `runner/src` | ヘルスチェックの値、`POST /restart`、`deploy_timeout_seconds` の下限 |
 | reconciler | `reconciler/src` の repository、model、cluster | probe、`minReadySeconds`、`launchs.org/restart-generation` |
 | watcher | `watcher/src` の model、service、repository、cluster、wire | 状態の判断、理由、`unready_since`、時計 |

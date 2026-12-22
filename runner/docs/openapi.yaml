@@ -1588,7 +1588,7 @@ components:
           type: string
           maxLength: 2048
           pattern: "^/"
-          description: "`http` で必須。GET するパス(`/` で始まり、2048 バイトまで。NUL は 400)"
+          description: "`http` で必須。GET するパス(`/` で始まり、2048 バイトまで。制御文字(0x00〜0x1f、0x7f)、空白、`#` は 400)"
           example: /healthz
         command:
           type: array

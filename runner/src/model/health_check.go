@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -231,9 +232,15 @@ func checkProbePath(list *problemList, prefix, path string) {
 		list.add(field, "/ で始めてください")
 	case len(path) > maxProbePathBytes:
 		list.add(field, fmt.Sprintf("%d バイト以下にしてください", maxProbePathBytes))
-	case strings.ContainsRune(path, 0):
-		list.add(field, "NUL 文字は使えません")
+	case strings.IndexFunc(path, unsafePathRune) >= 0:
+		list.add(field, "制御文字、空白、# は使えません")
 	}
+}
+
+// unsafePathRune は、確認のパスに使えない文字(制御文字、空白、#)かを返す。
+// kubelet が組み立てる URL が壊れたり、# 以降が落ちて別のパスを確かめたりしないようにするため。
+func unsafePathRune(char rune) bool {
+	return char < 0x20 || char == 0x7f || unicode.IsSpace(char) || char == '#'
 }
 
 // probeCommands は、ヘルスチェックの command の確認のコマンドを、項目の場所つきで返す(command と args に足して数えるため)。

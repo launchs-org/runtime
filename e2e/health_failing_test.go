@@ -11,14 +11,17 @@ import (
 func TestHealth_CrashLoopKeepsOldVersion(test *testing.T) {
 	test.Parallel()
 	tenantRow := createReadyTenant(test, "e2e-health-crash", nil)
-	created := createWorkload(test, tenantRow.ID, workloadBody("web", 1, map[string]any{"ports": httpPort(), "deploy_timeout_seconds": 60}))
+	created := createWorkload(test, tenantRow.ID, workloadBody("server", 1, portServerFields(80, "p80", map[string]any{"deploy_timeout_seconds": 60})))
 	waitDeployed(test, created.ID, 1, 1)
+	probe := createWorkload(test, tenantRow.ID, workloadBody("probe", 1, map[string]any{"command": []string{"sh"}, "args": []string{"-c", portProbeScript}}))
+	waitDeployed(test, probe.ID, 1, 1)
+	waitRecentLogs(test, tenantRow.ID, probe.ID, "R80 p80", 60*time.Second)
 	oldPods := podIdentities(test, tenantRow.ID, created.ID)
 
 	// すぐに終わらせる。数秒動いて落ちる中身は、負荷で kubelet が遅れると、準備できて 10 秒たったと見えることがあり、確かめが不安定になる
-	deploySpec(test, created.ID, map[string]any{
+	deploySpec(test, created.ID, portServerFields(80, "p80-new", map[string]any{
 		"deploy_timeout_seconds": 60, "command": []string{"sh"}, "args": []string{"-c", "echo UP; exit 1"},
-	})
+	}))
 	waitReason(test, created.ID, "crash_loop", 90*time.Second)
 	degraded := waitDegraded(test, created.ID, "deploy_timeout", 120*time.Second)
 	if codes := reasonCodes(degraded); len(codes) != 2 || codes[0] != "crash_loop" || codes[1] != "deploy_timeout" {
@@ -28,9 +31,11 @@ func TestHealth_CrashLoopKeepsOldVersion(test *testing.T) {
 		current := podIdentities(test, tenantRow.ID, created.ID)
 		return containsString(current, oldPods[0]), "今の Pod: " + joinPorts(current, true)
 	})
+	// 同じ Tenant から、古い番号で、古い版に届き続ける
+	waitRecentLogs(test, tenantRow.ID, probe.ID, "R80 p80", 30*time.Second)
 
 	// 正しい中身を送ると running に戻り、理由は消える
-	deploySpec(test, created.ID, map[string]any{"ports": httpPort(), "files": []map[string]any{{"path": "/tmp/fixed", "content": "ok"}}})
+	deploySpec(test, created.ID, portServerFields(80, "p80-fixed", nil))
 	waitDeployed(test, created.ID, 3, 1)
 	if current := getWorkload(test, created.ID); len(current.Reasons) != 0 {
 		test.Errorf("running に戻れば reasons は空のはずが %v でした", reasonCodes(current))
@@ -49,8 +54,8 @@ func TestHealth_OutOfMemory(test *testing.T) {
 		"deploy_timeout_seconds": 600, "command": []string{"tail"}, "args": []string{"/dev/zero"},
 		"resources": map[string]any{"memory_mib": 16},
 	})
-	// 検証用の k3s(Docker の中の containerd)は、メモリ不足で kill されたコンテナを、OOMKilled でなく Error(終了コード 137)と
-	// 報告することがある(runtime の環境の差で、実行基盤では直せない)。そのときは、確かめられないことを示して飛ばす
+	// コンテナの最初のプロセスそのもの(tail)がメモリを使い切る。sh を通すと、kill されるのが子になる。
+	// 検証用の k3s の runtime が Error(137)と報告する環境では、このテストは失敗になる(飛ばさない)
 	var degraded workload
 	eventually(test, 150*time.Second, "degraded で reasons に oom_killed が入ること", func() (bool, string, error) {
 		degraded = getWorkload(test, created.ID)
@@ -58,7 +63,7 @@ func TestHealth_OutOfMemory(test *testing.T) {
 			return true, "", nil
 		}
 		if killedWithoutOOMReport(test, tenantRow.ID, created.ID) {
-			test.Skipf("この環境の runtime は、メモリ不足の kill を OOMKilled と報告しません(Error / 137)。理由の対応は単体テストで確かめています: %s", describePods(test, tenantRow.ID, created.ID))
+			test.Fatalf("メモリ不足で kill されたのに、runtime が OOMKilled と報告しません(Error / 137)。飛ばさずに失敗にします: %s", describePods(test, tenantRow.ID, created.ID))
 		}
 		return false, summarize(degraded) + " | " + describePods(test, tenantRow.ID, created.ID), nil
 	})
