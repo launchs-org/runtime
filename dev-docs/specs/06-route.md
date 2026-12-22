@@ -22,7 +22,7 @@
 | 複数の Route が当たるとき | path の長い方。Traefik はルールの文字数で決めるので、`Exact` が `/` の Route に負けることがある。注釈 `traefik.ingress.kubernetes.io/router.priority` に、1000 + path の長さを書く |
 | 向け先が動いていないとき | 503。Traefik は、そのために設定(`allowEmptyServices`)が要る |
 | `ready` の判断 | Ingress が今の `generation` で作られていれば `ready`。`routes` に `generation`(runner。付け替えるたびに +1)と `observed_generation`(watcher)を持ち、違う間は `creating` を返す。付け替えた直後に、古い向け先のまま `ready` と返さないため。Ingress には注釈 `launchs.org/route-generation` を付ける |
-| 向け先のポートの番号 | 反映し終わった版(`observed_spec_version`)に、その name の `http` のポートがあればその番号、無ければ今の版の番号。同じ name で番号を変えるデプロイの途中で、まだ動いていない番号に向けないため |
+| 向け先のポートの番号 | 切り替えの途中は、前の版(反映し終わった版、次に新しい順)の、その name の `http` のポートのうち、今の Service が受けているもの。無ければ今の版の番号。同じ name で番号を変えるデプロイの途中で、まだ動いていない番号に向けないため |
 | 削除と競合 | Route が向いている Workload の削除、使っているポートを無くすデプロイと巻き戻しは 409。`http` でなくすのも同じ。Workload の行をロックして確かめる。削除を受け付けた Route は数えない(もう通信は要らないため)。その行が残っている間、watcher は Workload の行を消さずに待つ(外部キーがあるため) |
 | 同時に同じ host を作る | host ごとの `pg_advisory_xact_lock` で順番にする。排他制約だけだと、2つの挿入が互いを待ってデッドロックになることがあるため。制約は安全網として残す |
 | 削除中の Route の host と path | 行が消えるまで使用中とみなす(409) |
@@ -39,13 +39,13 @@
 
 ## 受け入れ条件
 
-- [ ] (E2E)Route を作ると、その host と path で Workload に届く。path の前方一致で振り分けられる。`/api` の Route は `/apix` に当たらず、短い path でも長い方が勝つ
-- [ ] (E2E)付け替えると新しい向け先に届く。向け先が `count: 0` なら 503
-- [ ] (E2E)WebSocket が通る
-- [ ] (E2E)他の Tenant の host は 409(`host_taken`)、同じ host と path は 409(`route_conflict`)、`job` は 409、`http` でないポートは 400
-- [ ] (E2E)Route が向いている Workload の削除、ポートを無くすデプロイと巻き戻しは 409。Tenant の削除は全部消える
-- [ ] (DB)2つの Tenant が同時に同じ host を作ると片方が断られる。Route の作成と向け先の削除が同時でも、宙に浮いた Route が残らない
-- [ ] `task check` と `task e2e` が通る
+- [x] (E2E)Route を作ると、その host と path で Workload に届く。path の前方一致で振り分けられる。`/api` の Route は `/apix` に当たらず、短い path でも長い方が勝つ
+- [x] (E2E)付け替えると新しい向け先に届く。向け先が `count: 0` なら 503
+- [x] (E2E)WebSocket が通る
+- [x] (E2E)他の Tenant の host は 409(`host_taken`)、同じ host と path は 409(`route_conflict`)、`job` は 409、`http` でないポートは 400
+- [x] (E2E)Route が向いている Workload の削除、ポートを無くすデプロイと巻き戻しは 409。Tenant の削除は全部消える
+- [x] (DB)2つの Tenant が同時に同じ host を作ると片方が断られる。Route の作成と向け先の削除が同時でも、宙に浮いた Route が残らない
+- [x] `task check` と `task e2e` が通る
 
 ## テストケース
 

@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-23 04:29 JST
+最終更新: 2026-12-23 04:51 JST
 
 [← コードの索引](README.md)
 
@@ -65,6 +65,12 @@ watcher が使う Kubernetes の操作を持つ
 |---|---|---|
 | `Client.ObserveJob` | メソッド | job の Job と Pod を読んで、様子を返す(読むだけ) |
 | `jobObservation` | 関数 | Job から、動かしているか、終わったかを取り出す |
+
+### [route.go](../../../watcher/src/cluster/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Client.ObserveRoute` | メソッド | Route の Ingress を読んで、様子を返す(読むだけ) |
 
 ### [tenant.go](../../../watcher/src/cluster/tenant.go)
 
@@ -181,6 +187,18 @@ watcher が使うモデルを持つ(Kubernetes の様子から、Tenant の状�
 | `Workload.wasDegraded` | メソッド | DB にある状態が、今の generation を見て判断した degraded かを返す |
 | `Workload.deployTimeout` | メソッド | 反映を待つ時間を返す |
 
+### [route.go](../../../watcher/src/model/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Route` | 構造体 | DB の Route のうち、watcher が判断するのに要るもの |
+| `Route.Namespace` | メソッド | Route がある namespace 名を返す |
+| `Route.Action` | メソッド | この Route にこの回に行うことを決める |
+| `IngressObservation` | 構造体 | Kubernetes にある Route の Ingress の様子 |
+| `RouteState` | 構造体 | 判断した Route の状態 |
+| `IngressObservation.Judge` | メソッド | Route の状態を判断する |
+| `Route.Matches` | メソッド | DB にある状態が、判断した状態と同じかを返す |
+
 ### [tenant.go](../../../watcher/src/model/tenant.go)
 
 | 名前 | 種類 | 何をするか |
@@ -252,6 +270,17 @@ watcher が使う DB の操作を持つ
 | `WorkloadRepository.ListJobs` | メソッド | DB にあるすべての job の Workload を、作った順に返す |
 | `WorkloadRepository.UpdateJobState` | メソッド | job の状態と結果を1回の更新で書く |
 
+### [route.go](../../../watcher/src/repository/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `routeView` | 構造体 | watcher が読む routes の列 |
+| `RouteRepository` | 構造体 | Route の状態の読み書き |
+| `NewRouteRepository` | 関数 | RouteRepository を作る |
+| `RouteRepository.List` | メソッド | すべての Route を作った順に返す |
+| `RouteRepository.UpdateState` | メソッド | 判断した状態を1回の更新で書く |
+| `RouteRepository.Delete` | メソッド | 消え終わった Route の行を消す |
+
 ### [tenant.go](../../../watcher/src/repository/tenant.go)
 
 | 名前 | 種類 | 何をするか |
@@ -314,6 +343,18 @@ watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
 | `JobStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `JobStep.Run` | メソッド | すべての job の状態を確かめて書き戻す |
 | `JobStep.observe` | メソッド | 1つの job の様子を見て、必要なら DB に書く |
+
+### [route.go](../../../watcher/src/service/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RouteStore` | interface | Route の読み書き(repository が満たす) |
+| `RouteObserver` | interface | Kubernetes にある Route の Ingress を読む(cluster が満たす) |
+| `RouteStep` | 構造体 | Route の状態を DB に書き戻す仕事(shared/service の Step) |
+| `NewRouteStep` | 関数 | RouteStep を作る |
+| `RouteStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `RouteStep.Run` | メソッド | すべての Route の状態を確かめて書き戻す |
+| `RouteStep.observe` | メソッド | 1つの Route の様子を見て、必要なら DB に書く |
 
 ### [tenant.go](../../../watcher/src/service/tenant.go)
 
