@@ -39,13 +39,13 @@
 
 ## 受け入れ条件
 
-- [ ] (E2E)Route を作ると、その host と path で Workload に届く。path の前方一致で振り分けられる。`/api` の Route は `/apix` に当たらず、短い path でも長い方が勝つ
-- [ ] (E2E)付け替えると新しい向け先に届く。向け先が `count: 0` なら 503
-- [ ] (E2E)WebSocket が通る
-- [ ] (E2E)他の Tenant の host は 409(`host_taken`)、同じ host と path は 409(`route_conflict`)、`job` は 409、`http` でないポートは 400
-- [ ] (E2E)Route が向いている Workload の削除、ポートを無くすデプロイと巻き戻しは 409。Tenant の削除は全部消える
-- [ ] (DB)2つの Tenant が同時に同じ host を作ると片方が断られる。Route の作成と向け先の削除が同時でも、宙に浮いた Route が残らない
-- [ ] `task check` と `task e2e` が通る
+- [x] (E2E)Route を作ると、その host と path で Workload に届く。path の前方一致で振り分けられる。`/api` の Route は `/apix` に当たらず、短い path でも長い方が勝つ
+- [x] (E2E)付け替えると新しい向け先に届く。向け先が `count: 0` なら 503
+- [x] (E2E)WebSocket が通る
+- [x] (E2E)他の Tenant の host は 409(`host_taken`)、同じ host と path は 409(`route_conflict`)、`job` は 409、`http` でないポートは 400
+- [x] (E2E)Route が向いている Workload の削除、ポートを無くすデプロイと巻き戻しは 409。Tenant の削除は全部消える
+- [x] (DB)2つの Tenant が同時に同じ host を作ると片方が断られる。Route の作成と向け先の削除が同時でも、宙に浮いた Route が残らない
+- [x] `task check` と `task e2e` が通る
 
 ## テストケース
 

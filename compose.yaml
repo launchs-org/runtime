@@ -109,6 +109,8 @@ services:
       RUNTIME_CLASS_NAME: ${RUNTIME_CLASS_NAME:-}
       STORAGE_CLASS_NAME: ${STORAGE_CLASS_NAME:-}
       SHARED_STORAGE_CLASS_NAME: ${SHARED_STORAGE_CLASS_NAME:-}
+      # Route の Ingress の種類(IngressClass の名前)。空ならクラスタの既定
+      INGRESS_CLASS_NAME: ${INGRESS_CLASS_NAME:-}
       # Tenant の Pod の数の上限(ResourceQuota の pods)。空なら既定値(50)
       MAX_PODS_PER_TENANT: ${MAX_PODS_PER_TENANT:-}
 

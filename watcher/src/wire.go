@@ -93,6 +93,8 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	}
 	steps := []service.Step{
 		watcherservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient),
+		// Route の行が残っている間は、向け先の Workload の行を消せないので、先に動かす
+		watcherservice.NewRouteStep(repository.NewRouteRepository(db), clusterClient),
 		watcherservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, now),
 		watcherservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, now),
 		watcherservice.NewVolumeStep(repository.NewVolumeRepository(db), clusterClient),
