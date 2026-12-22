@@ -34,6 +34,8 @@ type workload struct {
 	Reasons             []reason `json:"reasons"`
 	ReadyCount          int      `json:"ready_count"`
 	InternalAddress     *string  `json:"internal_address"`
+	ExitCode            *int     `json:"exit_code"`
+	FinishedAt          *string  `json:"finished_at"`
 }
 
 // reason は、API の Workload の理由。

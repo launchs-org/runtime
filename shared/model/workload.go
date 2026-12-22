@@ -66,6 +66,10 @@ const (
 	ReasonReadinessFailed = "readiness_failed"
 	// ReasonDeployTimeout は、deploy_timeout_seconds の間に、反映が終わらなかった。
 	ReasonDeployTimeout = "deploy_timeout"
+	// ReasonJobTimeout は、job が timeout_seconds を超えた。
+	ReasonJobTimeout = "job_timeout"
+	// ReasonJobFailed は、job がやり直しても成功しなかったか、実行の途中で Job が無くなった。
+	ReasonJobFailed = "job_failed"
 	// ReasonInstancesUnavailable は、反映の後に、使える Instance が count に足りない状態が 60 秒続いた。
 	ReasonInstancesUnavailable = "instances_unavailable"
 )
@@ -75,7 +79,7 @@ func ReasonOrder() []string {
 	return []string{
 		ReasonInvalidImageName, ReasonCreateContainerConfigError, ReasonOOMKilled, ReasonQuotaExceeded, ReasonUnschedulable,
 		ReasonCreateFailed, ReasonEvicted, ReasonImagePullFailed, ReasonCrashLoop, ReasonReadinessFailed,
-		ReasonDeployTimeout, ReasonInstancesUnavailable,
+		ReasonDeployTimeout, ReasonInstancesUnavailable, ReasonJobTimeout, ReasonJobFailed,
 	}
 }
 

@@ -236,7 +236,8 @@ paths:
 
         - `long_running`: `count` は必須。0 なら `stopped` から始まる。
         - `job`: `count` は送らない(送ると 400)。作ったら1回だけ実行する。`ports`、`health_check`、`deploy_timeout_seconds` は送れない(400。空の `[]` と `{}` は省略と同じ)。
-          **実行と結果の記録は段階 4b(作るだけでは、まだ動かない)。**
+          `retries`(既定 3)回までやり直し、`timeout_seconds`(既定 3600。やり直し全部の合計)を超えたら止める。
+          終わると `status` が `succeeded` か `failed` になり、`exit_code` と `finished_at` が入る。30 秒後に Instance を消す(ログは残る)。
 
         **まだ使えない項目**: 空でない `spec.mounts`、空でない `spec.api_permissions`、
         `spec.image_pull_auth`。黙って捨てずに、400(`invalid_request`、`details` に項目名)で「まだ使えません」と返す。空の配列は通す。

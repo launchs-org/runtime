@@ -41,7 +41,7 @@ func TestReasonCode_Order(test *testing.T) {
 		}
 		seen[code] = true
 	}
-	if len(seen) != 12 {
-		test.Errorf("12 個のはずが %d 個でした", len(seen))
+	if len(seen) != 14 {
+		test.Errorf("14 個のはずが %d 個でした", len(seen))
 	}
 }

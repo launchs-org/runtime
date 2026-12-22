@@ -94,6 +94,7 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	steps := []service.Step{
 		watcherservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient),
 		watcherservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, now),
+		watcherservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, now),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
 	return &application{telemetry: monitoring, leader: leader, loop: loop}, nil

@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-22 22:34 JST
 
 [← コードの索引](README.md)
 
@@ -53,6 +53,13 @@ watcher が使う Kubernetes の操作を持つ
 | `Client` | 構造体 | watcher の Kubernetes クライアント |
 | `NewClient` | 関数 | Client を作る(この時点ではまだクラスタと通信しない) |
 
+### [job.go](../../../watcher/src/cluster/job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Client.ObserveJob` | メソッド | job の Job と Pod を読んで、様子を返す(読むだけ) |
+| `jobObservation` | 関数 | Job から、動かしているか、終わったかを取り出す |
+
 ### [tenant.go](../../../watcher/src/cluster/tenant.go)
 
 | 名前 | 種類 | 何をするか |
@@ -97,6 +104,23 @@ watcher が使う Kubernetes の操作を持つ
 ## watcher/src/model
 
 watcher が使うモデルを持つ(Kubernetes の様子から、Tenant の状態を判断する決まり)
+
+### [job.go](../../../watcher/src/model/job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Job` | 構造体 | DB に書かれた job の Workload のうち、watcher が判断するのに要るもの |
+| `Job.Namespace` | メソッド | Workload がある namespace 名を返す |
+| `Job.Action` | メソッド | この job にこの回に行うことを決める |
+| `JobObservation` | 構造体 | Kubernetes にある job のものの様子 |
+| `JobState` | 構造体 | 判断した job の状態 |
+| `JobObservation.Judge` | メソッド | job の状態を判断する |
+| `JobObservation.judgeRunning` | メソッド | Job の条件がまだ終わりでないときの判断 |
+| `Job.carriedCodes` | メソッド | DB にある理由の code を返す |
+| `JobState.finish` | メソッド | 終わった状態にする |
+| `JobObservation.problemCodes` | メソッド | Instance に見つかった理由を集める |
+| `JobObservation.lastExitCode` | メソッド | 最後に終わった Instance の終了コードを返す |
+| `Job.Matches` | メソッド | DB にある状態が、判断した状態と同じかを返す |
 
 ### [judge.go](../../../watcher/src/model/judge.go)
 
@@ -178,6 +202,14 @@ watcher が使うモデルを持つ(Kubernetes の様子から、Tenant の状�
 
 watcher が使う DB の操作を持つ
 
+### [job.go](../../../watcher/src/repository/job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `jobView` | 構造体 | watcher が読む job の列 |
+| `WorkloadRepository.ListJobs` | メソッド | DB にあるすべての job の Workload を、作った順に返す |
+| `WorkloadRepository.UpdateJobState` | メソッド | job の状態と結果を1回の更新で書く |
+
 ### [tenant.go](../../../watcher/src/repository/tenant.go)
 
 | 名前 | 種類 | 何をするか |
@@ -205,6 +237,18 @@ watcher が使う DB の操作を持つ
 ## watcher/src/service
 
 watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
+
+### [job.go](../../../watcher/src/service/job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `JobStore` | interface | job の読み書き(repository が満たす) |
+| `JobObserver` | interface | Kubernetes にある job のものの様子を読む(cluster が満たす。読むだけ) |
+| `JobStep` | 構造体 | job の状態と結果を DB に書き戻す仕事(shared/service の Step) |
+| `NewJobStep` | 関数 | JobStep を作る |
+| `JobStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `JobStep.Run` | メソッド | すべての job の状態を確かめて書き戻す |
+| `JobStep.observe` | メソッド | 1つの job の様子を見て、必要なら DB に書く |
 
 ### [tenant.go](../../../watcher/src/service/tenant.go)
 

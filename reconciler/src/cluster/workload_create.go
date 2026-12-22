@@ -47,7 +47,7 @@ func (client *Client) createDeployment(ctx context.Context, workload model.Workl
 // 秘密の値は、ここで初めて復号する(作らない回は復号しない)。
 // 読まずに作り、AlreadyExists は「作ってある」とみなして続ける(名前に持ち主の UID が入っていて、中身は immutable。
 // 読む権限を与えないための決まり。dev-docs/rbac.md)。ConfigMap と Secret の中身はログに出さない。
-func (client *Client) createConfig(ctx context.Context, workload model.Workload, open model.Opener, owner *appsv1.Deployment) error {
+func (client *Client) createConfig(ctx context.Context, workload model.Workload, open model.Opener, owner metav1.Object) error {
 	opened, err := workload.OpenSecrets(open)
 	if err != nil {
 		return fmt.Errorf("秘密の値の復号: %w", err)

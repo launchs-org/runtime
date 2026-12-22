@@ -33,14 +33,14 @@ type application struct {
 
 // wire は、設定から部品を下の層から順に組み立てる。
 // 監視を最初に作り、以降のログにトレースの ID が付くようにする。
-func wire(ctx context.Context, cfg config.Config) (*application, error) {
+func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*application, error) {
 	monitoring, err := telemetry.Setup(ctx, cfg.Telemetry, os.Stdout)
 	if err != nil {
 		return nil, fmt.Errorf("監視の初期化: %w", err)
 	}
 	slog.SetDefault(monitoring.Logger())
 
-	app, err := wireWithTelemetry(ctx, cfg, monitoring)
+	app, err := wireWithTelemetry(ctx, cfg, monitoring, now)
 	if err != nil {
 		monitoring.Close() // 組み立てに失敗したので、ここまでのログとトレースを送ってから止める
 		return nil, err
@@ -50,7 +50,7 @@ func wire(ctx context.Context, cfg config.Config) (*application, error) {
 
 // wireWithTelemetry は、監視ができた後の部品を組み立てる。
 // 認証の間違いと、DB とクラスタの取り違えに、リーダーになる前(起動時)に気づけるよう、組み立ての途中で確かめる。
-func wireWithTelemetry(ctx context.Context, cfg config.Config, monitoring *telemetry.Telemetry) (*application, error) {
+func wireWithTelemetry(ctx context.Context, cfg config.Config, monitoring *telemetry.Telemetry, now func() time.Time) (*application, error) {
 	db, err := database.Open(cfg.DatabaseURL, database.WithMaxOpenConns(10))
 	if err != nil {
 		return nil, fmt.Errorf("データベース接続: %w", err)
@@ -59,7 +59,7 @@ func wireWithTelemetry(ctx context.Context, cfg config.Config, monitoring *telem
 	if err != nil {
 		return nil, fmt.Errorf("コネクションプールの取得: %w", err)
 	}
-	app, err := wireWithDatabase(ctx, cfg, db, monitoring)
+	app, err := wireWithDatabase(ctx, cfg, db, monitoring, now)
 	if err != nil {
 		_ = sqlDB.Close() // 組み立てに失敗したので閉じるだけ。閉じる失敗は打つ手が無い
 		return nil, err
@@ -69,7 +69,7 @@ func wireWithTelemetry(ctx context.Context, cfg config.Config, monitoring *telem
 }
 
 // wireWithDatabase は、DB に接続した後の部品(クラスタの接続、リーダー、仕事の繰り返し)を組み立てる。
-func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monitoring *telemetry.Telemetry) (*application, error) {
+func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monitoring *telemetry.Telemetry, now func() time.Time) (*application, error) {
 	if err := database.Instrument(db, monitoring.TracerProvider(), monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
@@ -106,6 +106,7 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 		reconcilerservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient, cfg.Network, tenantResults),
 		// Tenant の用意(namespace、通信の制限、上限)の後に、中の Workload を反映する
 		reconcilerservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, cipher.Open, tenantResults),
+		reconcilerservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, cipher.Open, tenantResults, now),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
 	return &application{telemetry: monitoring, leader: leader, loop: loop}, nil
