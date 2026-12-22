@@ -110,12 +110,16 @@
 - 2026-12-22(決めたこと): 公開のアドレスかの判断は netip の IsGlobalUnicast だけに頼らず、範囲の一覧(CGNAT、198.18/15、240/4、NAT64、6to4 など)も見る。6to4(2002::/16)は、公開のアドレスを指していても全体を断る(今は使われず、内部を指す抜け道になるため)。
 - 2026-12-22: 段階 2b(reconciler、watcher、E2E)を reconciler/workload で実装した。Workload の反映は、Deployment を replicas 0 で作ってから、持ち主つきで ConfigMap と Secret、Service、ハッシュ付きの置き換えの順(途中で落ちたらハッシュが無いので続きから)。Deployment を作る直前に DB の行を読み直す。Service は selector とポートだけを比べる。持ち主(workload-id)の違うものは、reconciler は触らず、watcher は無いものとして扱う(削除が終わらなくならないため)。watcher の stopped は、count 0 で Pod が無く、Deployment があれば replicas も 0 のとき。E2E は nginx:1.27-alpine だけを使い、通信の制限は同じ Pod から届くはずの先にも届くことを確かめる。
 
+- 2026-12-22: 段階 2b のレビューの指摘を直した。ConfigMap と Secret の名前に持ち主の UID の先頭 8 文字を入れ、置き換えの前に読み直して UID と世代を確かめる。差の検出は注釈のハッシュ(台数を除く)と DeepDerivative と、0 値の別の比較。復号は作る直前だけ。台数がそろうまで ConfigMap と Secret を毎回作ろうとする。所有の判定は `WorkloadID.OwnedBy` の1つ。Tenant の反映が失敗した回は、その Tenant の Workload を反映しない(削除は行う。`TenantResults`)。watcher は終わった Pod を数えず、持ち主の違うものは失敗にし、新しい世代の判断を古い判断で上書きしない。ResourceQuota に pods、NET_RAW を外す、QPS 100。runner は files の path 合計 1024 バイト、memory_mib 16 以上(`MAX_MEMORY_MIB` が 16 未満なら起動しない)。k3s は `task k3s:ip6tables` でノードの IPv6 を塞ぐ。informer への移行は段階 9。
+- 2026-12-22(決めたこと): ハッシュは台数を除いた中身で作り、台数は replicas そのもので比べる(台数だけを変える回と、新しい中身を作る回を区別し、0 台や台数を減らす回が復号に頼らないため)。
+
 ## まだ無いもの
 
 - 段階 3 以降のすべて(Spec の送信、失敗の判断、job、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
 - Workload の鍵による認証(今は PaaS の鍵だけ)。
 - クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
 - architecture.drawio は段階 0 より前の形のまま。
+- CNI の問題(利用者の判断待ち): k3s 標準の NetworkPolicy(kube-router)は、Pod の起動から約 1 秒の間は制限が効かず、IPv6 のリンクローカルで別の Tenant に届く。コードでは直せない(`dev-docs/concepts.md` の「前提」、`dev-docs/operations.md`)。検証用の k3s は IPv6 だけノードで塞ぐ。起動直後の約 1 秒の穴は塞いでいない。
 
 ## 考慮事項
 

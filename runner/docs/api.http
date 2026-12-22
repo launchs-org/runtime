@@ -75,7 +75,7 @@ Authorization: Bearer {{paasApiKey}}
 
 # ---------------------------------------------------------------- Workload(段階 2: long_running だけ。Spec は v1 だけ)
 
-### Workload を作る(202、status は progressing。image はタグで送ると digest に固定される。Tenant を作った後で送る)
+### Workload を作る(202、status は progressing。memory_mib は 16 以上、files の path は合計 1024 バイトまで。image はタグで送ると digest に固定される。Tenant を作った後で送る)
 # @name createWorkload
 POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
 Authorization: Bearer {{paasApiKey}}
@@ -104,7 +104,7 @@ Content-Type: application/json
 ### 作った Workload の ID(上のリクエストを送った後で使える)
 @workloadId = {{createWorkload.response.body.$.id}}
 
-### Workload を取得する(反映は reconciler の仕事なので、2a の間は progressing のまま)
+### Workload を取得する(作った直後は progressing。reconciler が Kubernetes に反映し、watcher が揃ったと確かめると running になる)
 GET {{baseUrl}}/api/v1/workloads/{{workloadId}}
 Authorization: Bearer {{paasApiKey}}
 
