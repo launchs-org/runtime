@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 607 本。うち E2E(検証用の k3s)が 50 本、本物の PostgreSQL を使うものが 102 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 608 本。うち E2E(検証用の k3s)が 50 本、本物の PostgreSQL を使うものが 102 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(50 本)
@@ -50,7 +50,7 @@ Go のテストの関数は 607 本。うち E2E(検証用の k3s)が 50 本、�
 | `TestTenant_ListAndGet` | 一覧と取得が同じ内容で、limit と cursor で区切れることを確かめる。 |  |
 | `TestTenant_Delete` | 削除すると deleting になり、namespace が消えた後で 404 になることと、削除中の変更が 409 になることを確かめる。 |  |
 | `TestTenant_RestoresNamespaceLabels` | Tenant の namespace から Pod Security のラベルを手で外されても、 reconciler が戻すことを確かめる。外されたままだと、特権コンテナや hostPath を Kubernetes が拒否しなくなる。 |  |
-| `TestVolume_Lifecycle` | 作ると ready になり、減らせず、上限を超えられず、増やせないストレージでは理由が出て、 削除すると PVC と行が消えることを確かめる。 |  |
+| `TestVolume_Lifecycle` | 作ると ready になり、減らせず、上限を超えられず、削除すると PVC と行が消えることを確かめる。 |  |
 | `TestWorkload_EnvAndFiles` | env と files が、秘密の値も含めてコンテナに届き、$(NAME) を含む args がそのまま届くことと、 秘密の値が API の応答と DB に平文で無く、Kubernetes では Secret にだけ入っていることを確かめる。 |  |
 | `TestWorkload_ScaleUpFromZeroContent` | env と files を持つ Workload を 0 台で作り、台数を増やすと、 設定の無い Pod が起動に失敗せず(増やす前に ConfigMap と Secret を作る)、中身が、秘密の値も含めて届くことを確かめる。 |  |
 | `TestWorkload_SelfHeal` | Deployment を手で消されても(Background で消す。Pod は後から消える)、 reconciler が同じ中身で作り直し、running に戻ることを確かめる。 作り直した Deployment は UID が違うので、ConfigMap と Secret の名前も新しくなり、古いものとぶつからない。 |  |
@@ -769,7 +769,7 @@ Go のテストの関数は 607 本。うち E2E(検証用の k3s)が 50 本、�
 |---|---|---|
 | `TestConfig_LoadRequiresDatabaseURL` | 接続文字列が無ければ起動を止めることを確かめる。 秘密の値で既定値を持たせないため、無いまま動き出さないようにする(conventions.md の「設定」)。 |  |
 
-## watcher/src/model(23 本)
+## watcher/src/model(24 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -791,6 +791,7 @@ Go のテストの関数は 607 本。うち E2E(検証用の k3s)が 50 本、�
 | `TestTenantObservation_Judge` | Kubernetes の様子から状態を判断する決まりを確かめる。 |  |
 | `TestTenant_Matches` | DB の状態と判断が同じかの比べ方を確かめる。 |  |
 | `TestClaimObservation_Judge` | ready、resizing、理由、失われた場合を確かめる。 |  |
+| `TestClaimObservation_JudgeGone` | 使えていた PVC が無くなったら creating に戻すことを確かめる。 |  |
 | `TestVolume_Matches` | 同じ判断は書かないことと、行うことの決め方を確かめる。 |  |
 | `TestWorkloadObservation_Judge` | 様子から status、ready_count、observed_spec_version、observed_generation が決まることを確かめる。 |  |
 | `TestWorkloadObservation_JudgeKeepsObservedVersion` | 反映が終わっていないとき、すでに DB にある反映済みの版を変えないことを確かめる。 |  |

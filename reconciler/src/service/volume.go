@@ -27,11 +27,12 @@ type VolumeCluster interface {
 type VolumeStep struct {
 	source  VolumeSource
 	cluster VolumeCluster
+	results *TenantResults
 }
 
 // NewVolumeStep は VolumeStep を作る。
-func NewVolumeStep(source VolumeSource, cluster VolumeCluster) *VolumeStep {
-	return &VolumeStep{source: source, cluster: cluster}
+func NewVolumeStep(source VolumeSource, cluster VolumeCluster, results *TenantResults) *VolumeStep {
+	return &VolumeStep{source: source, cluster: cluster, results: results}
 }
 
 // Name はログと区間に出す、仕事の名前。
@@ -60,6 +61,10 @@ func (step *VolumeStep) reconcile(ctx context.Context, volume model.Volume) erro
 	case model.WorkloadDelete:
 		return step.cluster.DeleteVolume(ctx, volume)
 	case model.WorkloadApply:
+		// 同じ回に Tenant の反映が失敗していれば、作らない(上限が古いままのことがあるため)。削除は行う
+		if step.results.Failed(volume.TenantID) {
+			return nil
+		}
 		return step.cluster.ApplyVolume(ctx, volume, func(ctx context.Context) (bool, error) {
 			return step.source.Wanted(ctx, volume.ID)
 		})

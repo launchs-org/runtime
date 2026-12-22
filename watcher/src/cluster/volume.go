@@ -22,12 +22,12 @@ func (client *Client) ObserveVolume(ctx context.Context, volume model.Volume) (m
 	if err != nil {
 		return model.ClaimObservation{}, fmt.Errorf("PVC の取得: %w", err)
 	}
-	// 持ち主の違うものは、無いものとせず失敗にする(Workload と同じ)
+	// 持ち主の違うものは、この Volume の PVC ではない。失敗にすると、削除中の行が消せなくなるので、様子として返す
 	if !volume.ID.OwnedBy(claim.Labels) {
-		return model.ClaimObservation{}, fmt.Errorf("PVC %s: %w", volume.Name, ErrNotOwned)
+		return model.ClaimObservation{Foreign: true}, nil
 	}
 	return model.ClaimObservation{
-		Found: true, Bound: claim.Status.Phase == corev1.ClaimBound, Lost: claim.Status.Phase == corev1.ClaimLost,
+		Found: true, Terminating: claim.DeletionTimestamp != nil, Bound: claim.Status.Phase == corev1.ClaimBound, Lost: claim.Status.Phase == corev1.ClaimLost,
 		RequestedGiB: wholeGiB(claim.Spec.Resources.Requests[corev1.ResourceStorage]),
 		CapacityGiB:  wholeGiB(claim.Status.Capacity[corev1.ResourceStorage]),
 		ResizeError:  claim.Annotations[sharedmodel.AnnotationResizeError],

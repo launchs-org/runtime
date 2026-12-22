@@ -13,11 +13,13 @@ func TestClaimObservation_Judge(test *testing.T) {
 		reason      string
 	}{
 		{name: "PVC が無ければ書かない"},
-		{name: "Pending でも使える", observation: ClaimObservation{Found: true, RequestedGiB: 3}, status: VolumeReady, observed: 3},
+		{name: "Pending でも使える。容量を変えた後も ready", observation: ClaimObservation{Found: true, RequestedGiB: 2}, status: VolumeReady, observed: 3},
 		{name: "Bound は実際の容量", observation: ClaimObservation{Found: true, Bound: true, RequestedGiB: 3, CapacityGiB: 3}, status: VolumeReady, observed: 3},
 		{name: "容量が足りなければ resizing", observation: ClaimObservation{Found: true, Bound: true, RequestedGiB: 3, CapacityGiB: 2}, status: VolumeResizing, observed: 2},
-		{name: "断られた理由を出す", observation: ClaimObservation{Found: true, Bound: true, RequestedGiB: 2, CapacityGiB: 2, ResizeError: "増やせません"},
+		{name: "断られた理由を出す", observation: ClaimObservation{Found: true, Bound: true, RequestedGiB: 3, CapacityGiB: 2, ResizeError: "増やせません"},
 			status: VolumeResizing, observed: 2, reason: "増やせません"},
+		{name: "消している途中", observation: ClaimObservation{Found: true, Terminating: true, RequestedGiB: 3}, status: VolumeCreating, observed: 3, reason: claimTerminating},
+		{name: "別の PVC", observation: ClaimObservation{Foreign: true}, status: VolumeCreating, observed: 3, reason: claimForeign},
 		{name: "足りていれば理由は出さない", observation: ClaimObservation{Found: true, RequestedGiB: 3, ResizeError: "古い"}, status: VolumeReady, observed: 3},
 		{name: "失われた", observation: ClaimObservation{Found: true, Lost: true, RequestedGiB: 3}, status: VolumeCreating, observed: 3, reason: claimLost},
 	}
@@ -35,6 +37,15 @@ func TestClaimObservation_Judge(test *testing.T) {
 				test.Errorf("%s、%d、%q のはずが %s、%d、%q でした", testCase.status, testCase.observed, testCase.reason, state.Status, state.ObservedSizeGiB, reason)
 			}
 		})
+	}
+}
+
+// TestClaimObservation_JudgeGone は、使えていた PVC が無くなったら creating に戻すことを確かめる。
+func TestClaimObservation_JudgeGone(test *testing.T) {
+	ready := VolumeReady
+	state, known := ClaimObservation{}.Judge(Volume{SizeGiB: 3, Status: &ready})
+	if !known || state.Status != VolumeCreating {
+		test.Errorf("creating のはずが %v、%+v でした", known, state)
 	}
 }
 

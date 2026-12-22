@@ -2,8 +2,10 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -16,6 +18,13 @@ import (
 
 // resizeRefused は、容量を増やすのを断られたときに、PVC の注釈に書く文(Volume の reason になる)。
 const resizeRefused = "このストレージは容量を増やせません"
+
+var (
+	// ErrClaimNotOwned は、同じ名前の PVC があるが、この Volume のものではないことを表す。
+	ErrClaimNotOwned = errors.New("この Volume の PVC ではありません")
+	// ErrClaimTerminating は、PVC を消している途中で、まだ作り直せないことを表す。
+	ErrClaimTerminating = errors.New("PVC を消している途中です")
+)
 
 // VolumeClient は、Volume を PVC にする操作。
 type VolumeClient struct {
@@ -86,7 +95,8 @@ func (volumes *VolumeClient) ApplyVolume(ctx context.Context, volume model.Volum
 	}
 	current := existing.Spec.Resources.Requests[corev1.ResourceStorage]
 	want := gibibytes(volume.SizeGiB)
-	if want.Cmp(current) <= 0 {
+	// ディスクがまだ無い(Bound でない)PVC は、容量を変えられない(Kubernetes が断る)。ディスクができてから増やす
+	if want.Cmp(current) <= 0 || existing.Status.Phase != corev1.ClaimBound {
 		return nil
 	}
 	return volumes.expand(ctx, volume, existing, want)
@@ -104,7 +114,8 @@ func (volumes *VolumeClient) expand(ctx context.Context, volume model.Volume, ex
 	case err == nil:
 		slog.InfoContext(ctx, "PVC の容量を増やします", "volume_id", volume.ID.String(), "size_gib", volume.SizeGiB)
 		return nil
-	case !apierrors.IsForbidden(err) && !apierrors.IsInvalid(err):
+	// Tenant の上限(ResourceQuota)の超過も Forbidden になる。ストレージのせいではないので、理由を付けずにやり直す
+	case !apierrors.IsForbidden(err) && !apierrors.IsInvalid(err), strings.Contains(err.Error(), "exceeded quota"):
 		return fmt.Errorf("PVC の容量の変更: %w", err)
 	case existing.Annotations[sharedmodel.AnnotationResizeError] != "":
 		return nil
@@ -124,10 +135,10 @@ func (volumes *VolumeClient) expand(ctx context.Context, volume model.Volume, ex
 // checkClaimOwner は、PVC がこの Volume のもので、消している途中でないことを確かめる。
 func checkClaimOwner(claim *corev1.PersistentVolumeClaim, volume model.Volume) error {
 	if !volume.ID.OwnedBy(claim.Labels) {
-		return fmt.Errorf("PVC %s: %w", volume.Name, ErrNotOwned)
+		return fmt.Errorf("PVC %s: %w", volume.Name, ErrClaimNotOwned)
 	}
 	if claim.DeletionTimestamp != nil {
-		return fmt.Errorf("PVC %s: %w", volume.Name, ErrWorkloadTerminating)
+		return fmt.Errorf("PVC %s: %w", volume.Name, ErrClaimTerminating)
 	}
 	return nil
 }
@@ -143,7 +154,7 @@ func (volumes *VolumeClient) DeleteVolume(ctx context.Context, volume model.Volu
 		return fmt.Errorf("PVC の取得: %w", err)
 	}
 	if !volume.ID.OwnedBy(existing.Labels) {
-		return fmt.Errorf("PVC %s: %w", volume.Name, ErrNotOwned)
+		return fmt.Errorf("PVC %s: %w", volume.Name, ErrClaimNotOwned)
 	}
 	if existing.DeletionTimestamp != nil {
 		return nil

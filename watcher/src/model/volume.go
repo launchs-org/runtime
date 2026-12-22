@@ -12,8 +12,12 @@ const (
 	VolumeResizing = "resizing"
 )
 
-// claimLost は、PVC がもとのディスクを失ったときの reason。
-const claimLost = "Volume のディスクが失われました"
+// PVC が使えないときの reason。
+const (
+	claimLost        = "Volume のディスクが失われました"
+	claimTerminating = "Volume のディスクを消している途中です"
+	claimForeign     = "同じ名前の別の PVC があるので使えません"
+)
 
 // Volume は、DB の Volume のうち、watcher が判断するのに要るもの。
 type Volume struct {
@@ -47,7 +51,9 @@ func (volume Volume) Action() WorkloadAction {
 
 // ClaimObservation は、Kubernetes にある Volume の PVC の様子。
 type ClaimObservation struct {
-	Found        bool
+	Found        bool // この Volume の PVC がある
+	Foreign      bool // 同じ名前の、この Volume のものではない PVC がある
+	Terminating  bool // 消している途中
 	Bound        bool
 	Lost         bool
 	RequestedGiB int    // PVC が要求している容量
@@ -62,29 +68,38 @@ type VolumeState struct {
 	ObservedSizeGiB int
 }
 
-// Judge は、Volume の状態を判断する。PVC がまだ無ければ、書くことが無いので false。
+// Judge は、Volume の状態を判断する。PVC がまだ一度も無ければ、書くことが無いので false。
 //
 // Pending の PVC も使える(ready)とみなす。最初にマウントする Pod ができるまで、ディスクを作らないストレージがあるため。
-// 容量は、Bound なら実際の容量、まだなら要求の大きさ。size_gib より小さい間は resizing。
+// このときは、ディスクがまだ無いので、容量は size_gib のとおりになるとみなす(できた後で小さければ resizing)。
+// Bound なら実際の容量が size_gib より小さい間は resizing。
 func (observation ClaimObservation) Judge(volume Volume) (VolumeState, bool) {
-	if !observation.Found {
+	switch {
+	case observation.Foreign:
+		return unusable(claimForeign, volume.SizeGiB), true
+	case !observation.Found && volume.Status == nil:
 		return VolumeState{}, false
+	case !observation.Found:
+		// 前は使えたのに無くなった。reconciler が作り直すまで使えない
+		return VolumeState{Status: VolumeCreating, ObservedSizeGiB: volume.SizeGiB}, true
+	case observation.Lost:
+		return unusable(claimLost, observation.RequestedGiB), true
+	case observation.Terminating:
+		return unusable(claimTerminating, observation.RequestedGiB), true
 	}
-	state := VolumeState{Status: VolumeReady, ObservedSizeGiB: observation.RequestedGiB}
-	if observation.Bound && observation.CapacityGiB > 0 {
-		state.ObservedSizeGiB = observation.CapacityGiB
-	}
-	if state.ObservedSizeGiB < volume.SizeGiB {
-		state.Status = VolumeResizing
+	state := VolumeState{Status: VolumeReady, ObservedSizeGiB: volume.SizeGiB}
+	if observation.Bound && observation.CapacityGiB > 0 && observation.CapacityGiB < volume.SizeGiB {
+		state.Status, state.ObservedSizeGiB = VolumeResizing, observation.CapacityGiB
 		if observation.ResizeError != "" {
 			state.Reason = &observation.ResizeError
 		}
 	}
-	if observation.Lost {
-		lost := claimLost
-		state.Status, state.Reason = VolumeCreating, &lost
-	}
 	return state, true
+}
+
+// unusable は、理由のある、使えない状態を返す。
+func unusable(reason string, size int) VolumeState {
+	return VolumeState{Status: VolumeCreating, Reason: &reason, ObservedSizeGiB: size}
 }
 
 // Matches は、DB にある状態が、判断した状態と同じかを返す。

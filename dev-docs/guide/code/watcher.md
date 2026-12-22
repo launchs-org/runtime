@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-22 23:24 JST
+最終更新: 2026-12-22 23:29 JST
 
 [← コードの索引](README.md)
 
@@ -191,6 +191,7 @@ watcher が使うモデルを持つ(Kubernetes の様子から、Tenant の状�
 | `ClaimObservation` | 構造体 | Kubernetes にある Volume の PVC の様子 |
 | `VolumeState` | 構造体 | 判断した Volume の状態 |
 | `ClaimObservation.Judge` | メソッド | Volume の状態を判断する |
+| `unusable` | 関数 | 理由のある、使えない状態を返す |
 | `Volume.Matches` | メソッド | DB にある状態が、判断した状態と同じかを返す |
 
 ### [workload.go](../../../watcher/src/model/workload.go)

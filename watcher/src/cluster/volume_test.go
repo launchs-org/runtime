@@ -1,7 +1,6 @@
 package cluster
 
 import (
-	"errors"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -35,7 +34,7 @@ func TestClient_ObserveVolume(test *testing.T) {
 	}
 	claim.Labels = nil
 	client, _ = newTestClient(claim)
-	if _, err = client.ObserveVolume(test.Context(), volume); !errors.Is(err, ErrNotOwned) {
-		test.Errorf("ErrNotOwned のはずが %v でした", err)
+	if observation, err = client.ObserveVolume(test.Context(), volume); err != nil || !observation.Foreign || observation.Found {
+		test.Errorf("別の PVC のはずが %+v、%v でした", observation, err)
 	}
 }

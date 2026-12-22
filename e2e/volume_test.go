@@ -55,8 +55,7 @@ func waitVolume(test *testing.T, id, status string) volume {
 	return current
 }
 
-// TestVolume_Lifecycle は、作ると ready になり、減らせず、上限を超えられず、増やせないストレージでは理由が出て、
-// 削除すると PVC と行が消えることを確かめる。
+// TestVolume_Lifecycle は、作ると ready になり、減らせず、上限を超えられず、削除すると PVC と行が消えることを確かめる。
 func TestVolume_Lifecycle(test *testing.T) {
 	test.Parallel()
 	tenantRow := createReadyTenant(test, "e2e-volume", map[string]any{"volume_gib": 5})
@@ -79,13 +78,11 @@ func TestVolume_Lifecycle(test *testing.T) {
 	expectError(test, send(test, request{method: http.MethodPost, path: "/api/v1/tenants/" + tenantRow.ID + "/volumes",
 		body: map[string]any{"name": "data", "size_gib": 1}}), http.StatusConflict, "name_taken")
 
-	// 検証用の local-path は容量を増やせないので、resizing のまま理由が出る
+	// まだマウントしていないのでディスクが無く、容量の変更はそのまま受け付けて ready(ディスクができてから増やす)
 	expectStatus(test, resize(3), http.StatusAccepted)
-	eventually(test, volumeTimeout, "増やせない理由が出ること", func() (bool, string, error) {
-		response := send(test, request{method: http.MethodGet, path: path})
-		current := decodeVolume(test, response)
-		return current.Status == "resizing" && current.Reason != nil, current.Status, nil
-	})
+	if current := waitVolume(test, created.ID, "ready"); current.SizeGiB != 3 || current.Reason != nil {
+		test.Errorf("3GiB で理由なしのはずが %+v でした", current)
+	}
 
 	expectStatus(test, send(test, request{method: http.MethodDelete, path: path}), http.StatusAccepted)
 	eventually(test, volumeTimeout, "Volume と PVC が消えること", func() (bool, string, error) {

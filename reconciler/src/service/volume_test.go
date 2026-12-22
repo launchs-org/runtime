@@ -48,7 +48,7 @@ func TestVolumeStep_Run(test *testing.T) {
 		{ID: "a", TenantReady: true}, {ID: "waiting"}, {ID: "gone", DeleteRequested: true},
 		{ID: "tenant", TenantDeleting: true, DeleteRequested: true}, {ID: "b", TenantReady: true},
 	}}
-	step := NewVolumeStep(fake, fake)
+	step := NewVolumeStep(fake, fake, NewTenantResults())
 	if err := step.Run(test.Context()); !errors.Is(err, fake.err) {
 		test.Errorf("失敗が返るはずが %v でした", err)
 	}

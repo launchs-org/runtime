@@ -105,7 +105,7 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	steps := []service.Step{
 		reconcilerservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient, cfg.Network, tenantResults),
 		// Tenant の用意(namespace、通信の制限、上限)の後に、中の Volume と Workload を反映する(Volume はマウントより先)
-		reconcilerservice.NewVolumeStep(repository.NewVolumeRepository(db), cluster.NewVolumeClient(clusterClient, cfg.StorageClassName, cfg.SharedStorageClassName)),
+		reconcilerservice.NewVolumeStep(repository.NewVolumeRepository(db), cluster.NewVolumeClient(clusterClient, cfg.StorageClassName, cfg.SharedStorageClassName), tenantResults),
 		reconcilerservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, cipher.Open, tenantResults),
 		reconcilerservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, cipher.Open, tenantResults, now),
 	}

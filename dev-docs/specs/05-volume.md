@@ -17,7 +17,7 @@ Workload を消しても、中身を差し替えても残るデータの入れ�
 | 共有の Volume(`shared: true`)(2026-12-23、利用者) | 受け付ける。本番は Longhorn の予定。検証用の環境では確かめられないので、Longhorn のある環境で手で確かめる |
 | ストレージクラス | reconciler の環境変数 `STORAGE_CLASS_NAME`(専有)と `SHARED_STORAGE_CLASS_NAME`(共有)。空なら、クラスタの既定のストレージクラス。検証用の環境は `local-path` |
 | 容量を増やせないストレージ | runner は受け付ける(StorageClass を読む権限が無いため)。reconciler の更新が断られたら、`status` は `resizing` のままで、`reason` に「このストレージは容量を増やせません」を出す |
-| `ready` の判断 | PVC ができていて、`Bound` か、まだ使う Workload が無いので `Pending`(`local-path` は、最初にマウントする Pod ができるまで作られないため) |
+| `ready` の判断 | PVC ができていて、`Bound` か `Pending`(`local-path` は、最初にマウントする Pod ができるまで作られないため)。`Pending` の間の容量の変更は、ディスクができてから反映する(`Pending` の PVC は変えられないため。実装のレビューで分かった) |
 | `resizing` の判断 | PVC の実際の容量(`status.capacity`)が `size_gib` より小さい間。`Bound` でない PVC は、要求の大きさで判断する |
 | `job` の mounts | 使える(データの投入やマイグレーションのため)。専有の Volume の決まりは `long_running` と同じ。終わった job は数えない |
 | `path` の決まり | 絶対パス。`/` そのもの、`..`、同じ Spec の中の重なり(mounts どうし、files との重なり)は 400。個数は 10 まで |
@@ -66,5 +66,6 @@ Workload を消しても、中身を差し替えても残るデータの入れ�
 ## リスクと注意
 
 - Volume の削除はデータが戻らない。
+- ディスクの作成に失敗し続ける場合(ストレージクラスの名前の誤りなど)も、PVC は `Pending` なので `ready` と出る。Event を読まないと区別できない。
 - 検証用の環境は `local-path` なので、容量の増加と共有の Volume は E2E で確かめられない(Longhorn のある環境で手で確かめる)。
 - DB に行が無い PVC を消す仕組み(段階 9)ができるまで、競合で残った PVC は残る。

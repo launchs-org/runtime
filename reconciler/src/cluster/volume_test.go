@@ -32,6 +32,16 @@ func claimOf(test *testing.T, client *Client) *corev1.PersistentVolumeClaim {
 	return claim
 }
 
+// bind は、偽物の PVC を Bound にする。
+func bind(test *testing.T, client *Client) {
+	test.Helper()
+	claim := claimOf(test, client)
+	claim.Status.Phase = corev1.ClaimBound
+	if _, err := client.Clientset().CoreV1().PersistentVolumeClaims(claim.Namespace).UpdateStatus(test.Context(), claim, metav1.UpdateOptions{}); err != nil {
+		test.Fatal(err)
+	}
+}
+
 // TestVolumeClient_ApplyVolume は、PVC の形(専有と共有、ストレージクラス)、増やすだけであることを確かめる。
 func TestVolumeClient_ApplyVolume(test *testing.T) {
 	client, clientset := newTestClient()
@@ -61,6 +71,11 @@ func TestVolumeClient_ApplyVolume(test *testing.T) {
 	}
 	bigger := testVolume()
 	bigger.SizeGiB = 5
+	// ディスクができる前(Bound でない)は変えない
+	if err := volumes.ApplyVolume(test.Context(), bigger, alwaysWanted); err != nil || claimOf(test, client).Spec.Resources.Requests.Storage().String() != "2Gi" {
+		test.Fatalf("Bound でなければ 2Gi のままのはずが %v でした", err)
+	}
+	bind(test, client)
 	if err := volumes.ApplyVolume(test.Context(), bigger, alwaysWanted); err != nil || claimOf(test, client).Spec.Resources.Requests.Storage().String() != "5Gi" {
 		test.Errorf("5Gi に増えるはずが %v でした", err)
 	}
@@ -73,9 +88,14 @@ func TestVolumeClient_ApplyVolumeRefused(test *testing.T) {
 	if err := volumes.ApplyVolume(test.Context(), testVolume(), alwaysWanted); err != nil {
 		test.Fatal(err)
 	}
+	bind(test, client)
+	quota := true // 1回目は上限超過、その後はストレージが対応していない
 	clientset.PrependReactor("update", "persistentvolumeclaims", func(action clienttesting.Action) (bool, runtime.Object, error) {
 		claim := action.(clienttesting.UpdateAction).GetObject().(*corev1.PersistentVolumeClaim)
 		size := claim.Spec.Resources.Requests[corev1.ResourceStorage]
+		if size.Cmp(resource.MustParse("2Gi")) > 0 && quota {
+			return true, nil, apierrors.NewForbidden(corev1.Resource("persistentvolumeclaims"), "data", errors.New("exceeded quota: launchs-tenant"))
+		}
 		if size.Cmp(resource.MustParse("2Gi")) > 0 {
 			return true, nil, apierrors.NewForbidden(corev1.Resource("persistentvolumeclaims"), "data", errors.New("対応していません"))
 		}
@@ -83,6 +103,10 @@ func TestVolumeClient_ApplyVolumeRefused(test *testing.T) {
 	})
 	bigger := testVolume()
 	bigger.SizeGiB = 5
+	if err := volumes.ApplyVolume(test.Context(), bigger, alwaysWanted); err == nil || claimOf(test, client).Annotations[sharedmodel.AnnotationResizeError] != "" {
+		test.Fatalf("上限超過は、理由を付けずに失敗のはずが %v でした", err)
+	}
+	quota = false
 	for range 2 {
 		if err := volumes.ApplyVolume(test.Context(), bigger, alwaysWanted); err != nil {
 			test.Fatal(err)
@@ -113,10 +137,10 @@ func TestVolumeClient_Guards(test *testing.T) {
 	}
 	other := testVolume()
 	other.ID = "0190a1b2-0000-7000-8000-0000000000dd"
-	if err := volumes.ApplyVolume(test.Context(), other, alwaysWanted); !errors.Is(err, ErrNotOwned) {
-		test.Errorf("ErrNotOwned のはずが %v でした", err)
+	if err := volumes.ApplyVolume(test.Context(), other, alwaysWanted); !errors.Is(err, ErrClaimNotOwned) {
+		test.Errorf("ErrClaimNotOwned のはずが %v でした", err)
 	}
-	if err := volumes.DeleteVolume(test.Context(), other); !errors.Is(err, ErrNotOwned) {
+	if err := volumes.DeleteVolume(test.Context(), other); !errors.Is(err, ErrClaimNotOwned) {
 		test.Errorf("他のものは消さないはずが %v でした", err)
 	}
 	if err := volumes.DeleteVolume(test.Context(), testVolume()); err != nil || !slices.Contains(actionNames(clientset), "delete persistentvolumeclaims") {
