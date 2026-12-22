@@ -1,6 +1,6 @@
 # 9. 環境と設定
 
-最終更新: 2026-12-22 19:02 JST
+最終更新: 2026-12-22 19:17 JST
 
 [← ブランチから PR まで](08-workflow.md) | [目次](README.md) | [次: 本番に出す →](10-production.md)
 
@@ -29,24 +29,33 @@
 本物のクラスタにつながることがあるので、必要なときだけ使う。先に接続先を確かめる。
 
 ```sh
-kubectl config current-context
+kubectl --kubeconfig "${KUBECONFIG_PATH:-$HOME/.kube/config}" config current-context
 ```
+
+`task up` が使うのは `KUBECONFIG_PATH`(無ければ `~/.kube/config`)で、シェルの `KUBECONFIG` は見ない。`.env` に `KUBECONFIG_PATH` や `KUBE_CONTEXT` を書いたときは、そちらが優先されるので、その値も確かめる。
 
 リポジトリの根に `.env` を作る(Git には入らない)。次の 4 つは既定値が無く、書かないと、使うサービスが起動しない。
 
 ```sh
-SECRET_ENCRYPTION_KEY=   # openssl rand -base64 32 の結果
-EGRESS_BLOCKED_CIDRS=    # Pod、Service、ノードの範囲。例: 10.42.0.0/16,10.43.0.0/16
-LOGGER_INGEST_KEY=       # openssl rand -hex 32 の結果
-INGRESS_NAMESPACE=       # Ingress コントローラーの namespace
-KUBE_CONTEXT=            # 任意。使うコンテキストを固定する
+# openssl rand -base64 32 の結果
+SECRET_ENCRYPTION_KEY=
+# Pod、Service、ノードの範囲。例: 10.42.0.0/16,10.43.0.0/16
+EGRESS_BLOCKED_CIDRS=
+# openssl rand -hex 32 の結果
+LOGGER_INGEST_KEY=
+# Ingress コントローラーの namespace
+INGRESS_NAMESPACE=
+# 任意。使うコンテキストを固定するときだけ、行頭の # を外す
+# KUBE_CONTEXT=
 ```
+
+値と同じ行にコメントを書かない。値が空だと、コメントの文字がそのまま値になる。
 
 `task up` の後、ログの「Kubernetes 接続先」が思ったとおりかを必ず見る。クラスタを変えると、DB に記録したクラスタと合わずに止まる。これは取り違えを防ぐためで、故障ではない。
 
 ## ホストで直接動かす
 
-デバッガを使いたいときなど。設定は `.env` から読まれ、つながる先は普段の環境と同じ。
+デバッガを使いたいときなど。設定は `.env` から読まれ、つながる先は普段の環境と違うことがある(こちらはシェルの `KUBECONFIG` に従い、`KUBECONFIG_PATH` は見ない)。起動のログの「Kubernetes 接続先」を見る。
 
 ```sh
 task runner:run      # reconciler:run、watcher:run、migrate:run もある
