@@ -19,6 +19,7 @@ const (
 	codeClusterUnavailable   = "cluster_unavailable"
 	codeNameTaken            = "name_taken"
 	codeQuotaExceeded        = "quota_exceeded"
+	codeNotSupportedForJob   = "not_supported_for_job"
 	codeSpecTooLarge         = "spec_too_large"
 	codeImageNotFound        = "image_not_found"
 	codeRegistryUnavailable  = "registry_unavailable"

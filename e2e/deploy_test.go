@@ -32,11 +32,12 @@ func TestDeploy_VersionsAndRollback(test *testing.T) {
 	assertSameContentKeepsEverything(test, tenantRow.ID, created.ID)
 
 	// 中身を変える(秘密でない値): 版 2。応答の時点では、まだ反映されていないので progressing
+	// 送る前に控える(送った後だと、API の呼び出しの遅れの間に新しい Pod ができて、入れ替わりを見逃す)
+	before := podIdentities(test, tenantRow.ID, created.ID)
 	changed := deploySpec(test, created.ID, versionFields("two", "secret-one"))
 	if changed.SpecVersion != 2 || changed.Status != "progressing" {
 		test.Fatalf("版 2 で progressing のはずが %+v でした", changed)
 	}
-	before := podIdentities(test, tenantRow.ID, created.ID)
 	deployed := waitDeployed(test, created.ID, 2, 1)
 	if deployed.ObservedSpecVersion == nil || *deployed.ObservedSpecVersion != 2 {
 		test.Errorf("反映済みの版が 2 のはずが %+v でした", deployed)
@@ -158,7 +159,7 @@ func TestDeploy_Rejections(test *testing.T) {
 	}{
 		{"ポートの番号が範囲外", specBodyOf(map[string]any{"ports": []map[string]any{{"name": "web", "port": 0, "protocol": "http"}}}), "invalid_request", "ports[0].port"},
 		{"image が無い", map[string]any{}, "invalid_request", "image"},
-		{"まだ使えない項目", specBodyOf(map[string]any{"health_check": map[string]any{}}), "invalid_request", "health_check"},
+		{"ヘルスチェックが、無いポートを指す", specBodyOf(map[string]any{"health_check": map[string]any{"readiness": map[string]any{"type": "tcp", "port": "none"}}}), "invalid_request", "health_check.readiness.port"},
 		{"無いイメージ", map[string]any{"image": "docker.io/library/launchs-e2e-no-such-image:none"}, "image_not_found", "image"},
 		{"知らない項目", specBodyOf(map[string]any{"spec": map[string]any{"image": "x"}}), "invalid_request", "spec"},
 	}

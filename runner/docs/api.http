@@ -139,6 +139,25 @@ Content-Type: application/json
   "env": [{ "name": "MODE", "value": "blue" }]
 }
 
+### 中身を変えずに入れ替える(再起動。202)。restart_generation が 1 増え、版は作らない。全台が入れ替わるまで status は progressing
+POST {{baseUrl}}/api/v1/workloads/{{workloadId}}/restart
+Authorization: Bearer {{paasApiKey}}
+
+### ヘルスチェックつきのデプロイ。readiness を省くと、番号が一番小さい http か tcp のポートへの TCP 接続になる
+POST {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{
+  "image": "nginx:1.28-alpine",
+  "ports": [{ "name": "http", "port": 80, "protocol": "http" }],
+  "health_check": {
+    "readiness": { "type": "http", "port": "http", "path": "/", "initial_delay_seconds": 2 },
+    "liveness": { "type": "tcp", "port": "http", "period_seconds": 10, "failure_threshold": 3 }
+  },
+  "deploy_timeout_seconds": 60
+}
+
 ### 古い版に戻す(202)。新しい版は作らない。今の版を指したときは何もしない。版が無ければ 404
 POST {{baseUrl}}/api/v1/workloads/{{workloadId}}/rollback
 Authorization: Bearer {{paasApiKey}}

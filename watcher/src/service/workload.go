@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/watcher/model"
@@ -24,17 +25,20 @@ type WorkloadStore interface {
 // WorkloadObserver は、Kubernetes にある Workload のものの様子を読む(cluster が満たす。読むだけ)。
 type WorkloadObserver interface {
 	ObserveWorkload(ctx context.Context, workload model.Workload) (model.WorkloadObservation, error)
+	// ObserveFailedPods は、失敗で終わった Pod(追い出されたものなど)を返す。足りていない間だけ呼ぶ。
+	ObserveFailedPods(ctx context.Context, workload model.Workload) ([]model.PodObservation, error)
 }
 
 // WorkloadStep は、Workload の状態を DB に書き戻す仕事(shared/service の Step)。
 type WorkloadStep struct {
 	store    WorkloadStore
 	observer WorkloadObserver
+	now      func() time.Time // 時計。判断に今の時刻が要るので、テストで決められるよう外から受け取る
 }
 
 // NewWorkloadStep は WorkloadStep を作る。
-func NewWorkloadStep(store WorkloadStore, observer WorkloadObserver) *WorkloadStep {
-	return &WorkloadStep{store: store, observer: observer}
+func NewWorkloadStep(store WorkloadStore, observer WorkloadObserver, now func() time.Time) *WorkloadStep {
+	return &WorkloadStep{store: store, observer: observer, now: now}
 }
 
 // Name はログと区間に出す、仕事の名前。
@@ -81,10 +85,20 @@ func (step *WorkloadStep) observe(ctx context.Context, workload model.Workload) 
 		slog.InfoContext(ctx, "消え終わった Workload の行を削除します", "workload_id", workload.ID.String(), "tenant_id", workload.TenantID.String())
 		return step.store.Delete(ctx, workload.ID)
 	}
-	state := observation.Judge(workload)
+	now := step.now()
+	state := observation.Judge(workload, now)
+	if state.NeedsFailedPods {
+		// 足りていない間だけ、追い出された Pod も読んで、もう一度判断する(普段は読む量を増やさないため)
+		failed, err := step.observer.ObserveFailedPods(ctx, workload)
+		if err != nil {
+			return err
+		}
+		observation.Pods = append(observation.Pods, failed...)
+		state = observation.Judge(workload, now)
+	}
 	if workload.Matches(state) {
 		return nil
 	}
-	slog.InfoContext(ctx, "Workload の状態を更新します", "workload_id", workload.ID.String(), "status", state.Status, "ready_count", state.ReadyCount)
+	slog.InfoContext(ctx, "Workload の状態を更新します", "workload_id", workload.ID.String(), "status", state.Status, "ready_count", state.ReadyCount, "reasons", len(state.Reasons))
 	return step.store.UpdateState(ctx, workload.ID, state)
 }

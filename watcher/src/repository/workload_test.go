@@ -4,7 +4,9 @@ package repository
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -51,11 +53,43 @@ func TestWorkloadRepository_List(test *testing.T) {
 	}
 	first, second := workloads[0], workloads[1]
 	if first.ID != workloadOne || first.Count != 2 || first.SpecVersion != 1 || first.Generation != 7 || first.DeleteRequested || first.TenantDeleting ||
-		first.Status != nil || !first.ReasonsEmpty || first.ObservedGeneration != nil || first.ReadyCount != nil || first.ObservedSpecVersion != nil {
+		first.Status != nil || len(first.Reasons) != 0 || first.SettledGeneration != nil || first.UnreadySince != nil || first.TenantReady || first.DeployTimeoutSecs != 300 || first.ObservedGeneration != nil || first.ReadyCount != nil || first.ObservedSpecVersion != nil {
 		test.Errorf("1 件目は、一度も見ていない通常の Workload のはずが %+v でした", first)
 	}
 	if !second.DeleteRequested {
 		test.Errorf("2 件目は削除の受け付けつきのはずが %+v でした", second)
+	}
+}
+
+// TestWorkloadRepository_ListJudgementColumns は、判断に使う列(再起動の回数、Tenant の ready、readiness、settled_generation、unready_since)を読むことを確かめる。
+func TestWorkloadRepository_ListJudgementColumns(test *testing.T) {
+	db := openWithWorkloads(test)
+	statements := []string{
+		`UPDATE tenants SET status = 'ready'`,
+		`UPDATE workloads SET restart_generation = 3, settled_generation = 6, unready_since = '2026-12-22 03:04:05.123456+00' WHERE id = '` + workloadOne.String() + `'`,
+		`UPDATE specs SET ports = '[{"name":"http","port":80,"protocol":"http"}]'::jsonb, deploy_timeout_seconds = 10 WHERE workload_id = '` + workloadOne.String() + `'`,
+		`UPDATE specs SET health_check = '{"readiness":{"type":"http","port":"http","path":"/","initial_delay_seconds":5,"period_seconds":2,"timeout_seconds":1,"failure_threshold":4}}'::jsonb WHERE workload_id = '` + workloadTwo.String() + `'`,
+		`UPDATE specs SET ports = '[{"name":"http","port":80,"protocol":"http"}]'::jsonb WHERE workload_id = '` + workloadTwo.String() + `'`,
+	}
+	for _, statement := range statements {
+		if err := db.Exec(statement).Error; err != nil {
+			test.Fatal(err)
+		}
+	}
+	workloads, err := NewWorkloadRepository(db).List(test.Context())
+	if err != nil || len(workloads) != 2 {
+		test.Fatalf("2 件のはずが %d 件、%v でした", len(workloads), err)
+	}
+	first, second := workloads[0], workloads[1]
+	if !first.TenantReady || first.RestartGeneration != 3 || *first.SettledGeneration != 6 || first.DeployTimeoutSecs != 10 ||
+		!first.UnreadySince.Equal(time.Date(2026, 12, 22, 3, 4, 5, 123456000, time.UTC)) {
+		test.Errorf("読めるはずが %+v でした", first)
+	}
+	if first.Readiness == nil || first.Readiness.PeriodSeconds != 10 || first.Readiness.FailureThreshold != 3 || first.Readiness.InitialDelaySeconds != 0 {
+		test.Errorf("readiness を省いたときは、ポートへの TCP 接続の既定値のはずが %+v でした", first.Readiness)
+	}
+	if second.Readiness == nil || second.Readiness.InitialDelaySeconds != 5 || second.Readiness.PeriodSeconds != 2 || second.Readiness.FailureThreshold != 4 {
+		test.Errorf("書かれた readiness のはずが %+v でした", second.Readiness)
 	}
 }
 
@@ -65,7 +99,12 @@ func TestWorkloadRepository_UpdateState(test *testing.T) {
 	repo := NewWorkloadRepository(db)
 	before := wholeRow(test, db, workloadOne)
 	version := 1
-	state := model.WorkloadState{Status: model.WorkloadRunning, ReadyCount: 2, ObservedSpecVersion: &version, ObservedGeneration: 7}
+	settled := int64(7)
+	since := time.Date(2026, 12, 22, 3, 4, 5, 123456000, time.UTC)
+	state := model.WorkloadState{
+		Status: model.WorkloadDegraded, ReadyCount: 2, ObservedSpecVersion: &version, ObservedGeneration: 7, SettledGeneration: &settled, UnreadySince: &since,
+		Reasons: []model.Reason{{Code: "oom_killed", Message: "メモリの上限を超えて終了しました"}},
+	}
 	if err := repo.UpdateState(test.Context(), workloadOne, state); err != nil {
 		test.Fatal(err)
 	}
@@ -74,8 +113,9 @@ func TestWorkloadRepository_UpdateState(test *testing.T) {
 		test.Fatal(err)
 	}
 	written := workloads[0]
-	if written.Status == nil || *written.Status != "running" || *written.ReadyCount != 2 || *written.ObservedSpecVersion != 1 ||
-		*written.ObservedGeneration != 7 || !written.ReasonsEmpty {
+	if written.Status == nil || *written.Status != "degraded" || *written.ReadyCount != 2 || *written.ObservedSpecVersion != 1 ||
+		*written.ObservedGeneration != 7 || len(written.Reasons) != 1 || written.Reasons[0].Code != "oom_killed" ||
+		*written.SettledGeneration != 7 || written.UnreadySince == nil || !written.UnreadySince.Equal(since) {
 		test.Errorf("状態の列が書かれるはずが %+v でした", written)
 	}
 	if !written.Matches(state) {
@@ -83,15 +123,17 @@ func TestWorkloadRepository_UpdateState(test *testing.T) {
 	}
 	// 書いた列は状態の5つだけで、runner の列(generation、count、updated_at など)と、他の行は変わらない
 	after := wholeRow(test, db, workloadOne)
-	written5 := map[string]bool{"status": true, "reasons": true, "ready_count": true, "observed_spec_version": true, "observed_generation": true}
+	written5 := map[string]bool{
+		"status": true, "reasons": true, "ready_count": true, "observed_spec_version": true, "observed_generation": true,
+		"settled_generation": true, "unready_since": true,
+	}
 	for column, value := range after {
-		if !written5[column] && value != before[column] {
+		if !written5[column] && !reflect.DeepEqual(value, before[column]) {
 			test.Errorf("列 %s は変わらないはずが %v から %v になりました", column, before[column], value)
 		}
 	}
 	for column := range written5 {
-		// reasons は、段階 2 では、書く前も後も空の配列
-		if column != "reasons" && after[column] == before[column] {
+		if reflect.DeepEqual(after[column], before[column]) {
 			test.Errorf("列 %s は書かれるはずが変わりません: %v", column, after[column])
 		}
 	}

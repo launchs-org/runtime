@@ -103,9 +103,9 @@ E2E で確かめること:
 - メモリを使い切るイメージは `OOMKilled` で、時間切れを待たずに `degraded` になる。
 - 取れないイメージ(タグはあるが取得に失敗するもの)は `reasons` が付き、時間切れで `degraded`。
 - readiness が通らないと `running` にならない。liveness が失敗すると再起動される。
-- 動いている Instance を消し続けて `ready_count < count` が 1 分続くと `degraded`、直ると `running`。
+- (動いている Instance を消し続けて `ready_count < count` が 1 分続くと `degraded` になる確認は、E2E では不安定になるので、時計を渡す単体テストで確かめる。)
 - CPU やメモリの上限を超える台数にすると、`degraded`(理由は上限超過)。
-- Instance ごとに違う理由が出ると、`reasons` にすべて並ぶ。
+- (Instance ごとに違う理由が並ぶ確認は、単体テストで確かめる。)
 
 ### 4. job
 

@@ -1,6 +1,10 @@
 package model
 
-import "github.com/launchs-org/shared/model"
+import (
+	"time"
+
+	"github.com/launchs-org/shared/model"
+)
 
 // Workload の status の値は、runner と同じ意味で使うので、shared/model にある。
 const (
@@ -8,6 +12,8 @@ const (
 	WorkloadProgressing = model.WorkloadStatusProgressing
 	// WorkloadRunning は、全台が今の版で使える状態。
 	WorkloadRunning = model.WorkloadStatusRunning
+	// WorkloadDegraded は、失敗している(時間切れ、待っても直らない理由、反映の後に足りない状態が続いた)。
+	WorkloadDegraded = model.WorkloadStatusDegraded
 	// WorkloadStopped は、count が 0 で、Pod が残っていない。
 	WorkloadStopped = model.WorkloadStatusStopped
 )
@@ -24,6 +30,19 @@ const (
 	WorkloadFinishDelete
 )
 
+// Reason は、状態の理由(workloads.reasons の1項目)。message は code から決まる決まった日本語で、Kubernetes の自由文は入れない。
+type Reason struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// ReadinessCheck は、実際に使う readiness の、起動の遅れを判断するための項目。確かめない Workload は nil。
+type ReadinessCheck struct {
+	InitialDelaySeconds int
+	PeriodSeconds       int
+	FailureThreshold    int
+}
+
 // Workload は、DB に書かれた Workload のうち、watcher が状態を判断するのに要るもの。
 type Workload struct {
 	ID                  model.WorkloadID
@@ -31,13 +50,19 @@ type Workload struct {
 	Name                string
 	Count               int   // あるべき台数
 	SpecVersion         int   // 今動かすべき版
+	RestartGeneration   int   // 再起動を指示した回数。Pod の注釈と同じなら、入れ替わった Pod
 	Generation          int64 // あるべき状態を変えた回数。判断に使った行のものを、observed_generation に書く
 	DeleteRequested     bool
 	TenantDeleting      bool
-	Status              *string // 今 DB にある状態。NULL はまだ一度も見ていない
-	ReasonsEmpty        bool    // 今 DB にある reasons が空の配列
+	TenantReady         bool            // Tenant が ready。ready になるまでは、時間を測り始めない
+	DeployTimeoutSecs   int             // 今の版の deploy_timeout_seconds(下限より短ければ、判断のときに下限とみなす)
+	Readiness           *ReadinessCheck // 今の版で実際に使う readiness。確かめないときは nil
+	Status              *string         // 今 DB にある状態。NULL はまだ一度も見ていない
+	Reasons             []Reason        // 今 DB にある理由
 	ObservedSpecVersion *int
 	ObservedGeneration  *int64
+	SettledGeneration   *int64     // 全台そろって running か stopped にしたときの generation。generation と違えば反映の途中
+	UnreadySince        *time.Time // 今のあるべき状態になっていない時間の始まり
 	ReadyCount          *int
 }
 
@@ -59,92 +84,13 @@ func (workload Workload) Action() WorkloadAction {
 	}
 }
 
-// WorkloadState は、Kubernetes を見て判断した Workload の状態。DB の状態の列に、まとめて書く。
-type WorkloadState struct {
-	Status              string
-	ReadyCount          int
-	ObservedSpecVersion *int  // 全台への反映が終わった版。終わっていなければ、今 DB にある値のまま
-	ObservedGeneration  int64 // 判断に使った行を読んだときの generation
+// settled は、反映が終わった後(settled_generation が generation と同じ)かを返す。
+// 違えば反映の途中。degraded の行でも、どちらかが DB の列だけで決まり、watcher が再起動しても同じ判断になる。
+func (workload Workload) settled() bool {
+	return workload.SettledGeneration != nil && *workload.SettledGeneration == workload.Generation
 }
 
-// Matches は、DB にある状態が、判断した状態と同じかを返す。同じなら書かない(同じ値を書き続けて、DB に無駄な負荷をかけないため)。
-func (workload Workload) Matches(state WorkloadState) bool {
-	if workload.Status == nil || *workload.Status != state.Status || !workload.ReasonsEmpty {
-		return false
-	}
-	if workload.ReadyCount == nil || *workload.ReadyCount != state.ReadyCount {
-		return false
-	}
-	if workload.ObservedGeneration == nil || *workload.ObservedGeneration != state.ObservedGeneration {
-		return false
-	}
-	if (workload.ObservedSpecVersion == nil) != (state.ObservedSpecVersion == nil) {
-		return false
-	}
-	return state.ObservedSpecVersion == nil || *workload.ObservedSpecVersion == *state.ObservedSpecVersion
-}
-
-// WorkloadObservation は、Kubernetes にある Workload のものの様子(Deployment と Instance から読んだ数)。
-type WorkloadObservation struct {
-	DeploymentFound     bool // この Workload の Deployment がある(持ち主の違うものは、読む側が失敗にする)
-	Generation          int64
-	ObservedGeneration  int64 // Deployment の controller が見た世代。Generation に追いつくまでは、status の数が古い
-	SpecReplicas        int
-	TemplateSpecVersion int // Pod のひな形の版。読めなければ 0
-	Replicas            int // status の、全体の数
-	UpdatedReplicas     int
-	AvailableReplicas   int
-	InstanceCount       int // Instance の数。消えている途中のものを含み、終わったもの(失敗、成功)は含まない
-	ReadyInstanceCount  int // 準備ができている Instance の数。消えている途中のものは含まない
-}
-
-// Judge は、様子から Workload の状態を判断する(段階 2。degraded と理由は段階 3)。
-//
-//   - stopped: count が 0 で、消えている途中のものも含めて Instance が1つも残っていない。
-//     Deployment があれば replicas も 0 で、Deployment の controller がその世代を見ていて、Pod のひな形が今の版のとき。
-//     まだ replicas が残っていたり、controller が古い世代を見ていたりすると、Pod がこれから作られるため
-//   - running: Deployment の controller が最新の世代を見ていて、Pod のひな形が今の版で、replicas が count で、
-//     更新済み、使える、全体の数がすべて count
-//   - それ以外: progressing(作っている途中、台数がそろうのを待っている、更新中)
-//
-// 全台への反映が終わった(running か stopped の)ときだけ、observed_spec_version を今の版にする。
-func (observation WorkloadObservation) Judge(workload Workload) WorkloadState {
-	state := WorkloadState{
-		Status: WorkloadProgressing, ReadyCount: observation.ReadyInstanceCount,
-		ObservedSpecVersion: workload.ObservedSpecVersion, ObservedGeneration: workload.Generation,
-	}
-	switch {
-	case observation.stopped(workload):
-		state.Status = WorkloadStopped
-	case observation.running(workload):
-		state.Status = WorkloadRunning
-	default:
-		return state
-	}
-	version := workload.SpecVersion
-	state.ObservedSpecVersion = &version
-	return state
-}
-
-// stopped は、止まり終わっているかを返す。
-func (observation WorkloadObservation) stopped(workload Workload) bool {
-	if workload.Count != 0 || observation.InstanceCount != 0 {
-		return false
-	}
-	if !observation.DeploymentFound {
-		return true
-	}
-	// Pod のひな形が今の版になるまでは止まり終わりとしない(0 台に変えると同時に版も変えたとき、古い版のひな形のまま
-	// stopped と見て、反映済みの版を今の版にしてしまわないため)
-	return observation.SpecReplicas == 0 && observation.ObservedGeneration >= observation.Generation &&
-		observation.TemplateSpecVersion == workload.SpecVersion
-}
-
-// running は、全台が今の版で使える状態かを返す。
-func (observation WorkloadObservation) running(workload Workload) bool {
-	if !observation.DeploymentFound || workload.Count == 0 || observation.ObservedGeneration < observation.Generation {
-		return false
-	}
-	return observation.TemplateSpecVersion == workload.SpecVersion && observation.SpecReplicas == workload.Count &&
-		observation.UpdatedReplicas == workload.Count && observation.AvailableReplicas == workload.Count && observation.Replicas == workload.Count
+// sameGeneration は、DB にある状態が、今の generation を見て判断したものかを返す。
+func (workload Workload) sameGeneration() bool {
+	return workload.ObservedGeneration != nil && *workload.ObservedGeneration == workload.Generation
 }

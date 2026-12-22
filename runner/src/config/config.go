@@ -149,6 +149,11 @@ func loadLimits() (runnermodel.Limits, error) {
 	if limits.MaxMemoryMiB < runnermodel.MinMemoryMiB {
 		return runnermodel.Limits{}, fmt.Errorf("MAX_MEMORY_MIB は %d 以上にしてください(これより小さいとコンテナが起動できません): %d", runnermodel.MinMemoryMiB, limits.MaxMemoryMiB)
 	}
+	// deploy_timeout_seconds の下限より小さい上限では、省いた項目の既定値(上限の値)でも、必ず時間切れになる
+	if limits.MaxDeployTimeoutSeconds < model.MinDeployTimeoutSeconds {
+		return runnermodel.Limits{}, fmt.Errorf("MAX_DEPLOY_TIMEOUT_SECONDS は %d 以上にしてください(これより小さいと、正しい版でも時間切れになります): %d",
+			model.MinDeployTimeoutSeconds, limits.MaxDeployTimeoutSeconds)
+	}
 	return limits, nil
 }
 

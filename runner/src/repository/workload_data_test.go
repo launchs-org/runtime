@@ -181,6 +181,10 @@ func TestWorkloadRepository_SpecRoundTrip(test *testing.T) {
 		Ports:            []model.PortInput{{Name: "web", Port: 8080, Protocol: "http"}, {Name: "dns", Port: 5353, Protocol: "udp"}},
 		Resources:        model.ResourcesInput{CPUMillis: &cpu, MemoryMiB: &memory, EphemeralStorageMiB: &disk},
 		StopGraceSeconds: &grace, DeployTimeoutSeconds: &timeout,
+		HealthCheck: &model.HealthCheckInput{
+			Readiness: &model.ProbeInput{Type: "http", Port: "web", Path: "/ready", InitialDelaySeconds: &grace, PeriodSeconds: &cpu, TimeoutSeconds: &grace, FailureThreshold: &count},
+			Liveness:  &model.ProbeInput{Type: "command", Command: []string{"/bin/app", "ping"}},
+		},
 	}}, testLimits())
 	if err != nil {
 		test.Fatal(err)
@@ -234,6 +238,14 @@ func checkRoundTripPlain(test *testing.T, got model.Spec) {
 	}
 	if len(got.Ports()) != 2 || got.Ports()[0].Number() != 8080 || got.Ports()[1].Protocol() != model.ProtocolUDP || got.Ports()[1].Name() != "dns" {
 		test.Errorf("ポートが戻るはずが %+v でした", got.Ports())
+	}
+	readiness, liveness := got.HealthCheck().Readiness(), got.HealthCheck().Liveness()
+	if readiness == nil || readiness.Type() != "http" || readiness.Port() != "web" || readiness.Path() != "/ready" || readiness.InitialDelaySeconds() != 17 ||
+		readiness.PeriodSeconds() != 777 || readiness.TimeoutSeconds() != 17 || readiness.FailureThreshold() != 4 {
+		test.Errorf("readiness が戻るはずが %+v でした", readiness)
+	}
+	if liveness == nil || liveness.Type() != "command" || strings.Join(liveness.Command(), " ") != "/bin/app ping" || liveness.PeriodSeconds() != 10 {
+		test.Errorf("liveness が戻るはずが %+v でした", liveness)
 	}
 	if len(got.Env()) != 3 || got.Env()[0].Name() != "A" || got.Env()[2].Name() != "C" || len(got.Files()) != 2 || got.Files()[0].Path() != "/etc/one" {
 		test.Errorf("env と files が順番どおりに戻るはずが %+v、%+v でした", got.Env(), got.Files())

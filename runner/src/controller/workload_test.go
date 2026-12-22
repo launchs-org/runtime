@@ -60,6 +60,12 @@ func (fake *fakeWorkloadService) Scale(_ context.Context, _ sharedmodel.Workload
 	return fake.workload, fake.err
 }
 
+// Restart は、呼ばれたことを記録する。
+func (fake *fakeWorkloadService) Restart(context.Context, sharedmodel.WorkloadID) (model.Workload, error) {
+	fake.called = "restart"
+	return fake.workload, fake.err
+}
+
 // Delete は、呼ばれたことを記録する。
 func (fake *fakeWorkloadService) Delete(context.Context, sharedmodel.WorkloadID) (model.Workload, error) {
 	fake.called = "delete"
@@ -205,7 +211,6 @@ func TestWorkloadController_CreateUnsupportedGiven(test *testing.T) {
 		field string
 		check func(input model.SpecInput) bool
 	}{
-		{"health_check", `"health_check":{"readiness":{"type":"tcp"}}`, func(input model.SpecInput) bool { return input.HealthCheckGiven }},
 		{"mounts", `"mounts":[{"volume":"data","path":"/data"}]`, func(input model.SpecInput) bool { return input.MountsGiven }},
 		{"api_permissions", `"api_permissions":[{"action":"workload.read","workload":"*"}]`, func(input model.SpecInput) bool { return input.APIPermissionsGiven }},
 		{"image_pull_auth", `"image_pull_auth":{"username":"u","password":"p"}`, func(input model.SpecInput) bool { return input.ImagePullAuthGiven }},

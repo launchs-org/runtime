@@ -86,7 +86,8 @@ DB とクラスタの取り違えを防ぐための、1行だけのテーブル�
 | `observed_generation` | `bigint` | watcher | `status` を判断したときに見た `generation`。`status` と一緒に書く |
 | `observed_spec_version` | `integer` | watcher | 全台への反映が終わった版 |
 | `ready_count` | `integer` | watcher | |
-| `unready_since` | `timestamptz` | watcher | デプロイの後に `ready_count < count` になった時刻。1 分続いたら `degraded` にするため |
+| `settled_generation` | `bigint` | watcher | 全台が今の版と再起動の回数で使える状態になった(`running` か `stopped` にした)ときの `generation`。`generation` と違えば反映の途中、同じなら反映の後。`degraded` の行でも、どちらかが列だけで決まるので、watcher が再起動しても判断が変わらない |
+| `unready_since` | `timestamptz` | watcher | 今のあるべき状態になっていない時間の始まり。反映の途中は、`generation` が変わったのを見た時刻(`deploy_timeout_seconds` を測る)。反映の後は、使える数(準備ができて 10 秒続いたもの)が `count` に足りなくなった時刻(60 秒を測る)。`running` で足りているとき、`stopped` のときは NULL。一度入れたら、その状態が続く間は動かさない。Tenant が `ready` になるまでは入れない |
 | `exit_code` | `integer` | watcher | `job` だけ |
 | `finished_at` | `timestamptz` | watcher | `job` だけ。NULL でなければ終わっている |
 | `created_at` / `updated_at` | `timestamptz` | runner | |

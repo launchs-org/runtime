@@ -17,6 +17,8 @@ var (
 	ErrWorkloadDeleting = errors.New("Workload は削除中です")
 	// ErrQuotaExceeded は、Tenant の Workload の数の上限を超えることを表す(API では 409 quota_exceeded)。
 	ErrQuotaExceeded = errors.New("Tenant の Workload の数が上限に達しています")
+	// ErrNotSupportedForJob は、job にできない操作(再起動)をしようとしたことを表す(API では 409 not_supported_for_job)。
+	ErrNotSupportedForJob = errors.New("job にはできない操作です")
 	// ErrSpecNotFound は、Spec の版が無いことを表す(API では 404)。
 	ErrSpecNotFound = errors.New("Spec の版が見つかりません")
 )
@@ -244,6 +246,23 @@ func (workload *Workload) Scale(count Count, now time.Time) error {
 		return nil
 	}
 	workload.record.Count = &value
+	workload.record.Generation++
+	workload.record.UpdatedAt = now.UTC().Truncate(time.Microsecond)
+	return nil
+}
+
+// Restart は、中身を変えずに入れ替える(再起動)ことを受け付ける。再起動を指示した回数と generation を 1 増やす。
+// count が 0 でも増やす(0 から増やしたときに、今の回数で起動するため)。削除中なら ErrWorkloadDeleting か ErrTenantDeleting、
+// job なら ErrNotSupportedForJob。再起動のたびに必ず入れ替えるので、同じ要求の送り直しも、その分だけ入れ替わる(PaaS が決めること)。
+func (workload *Workload) Restart(now time.Time) error {
+	if err := workload.CheckAcceptsChange(); err != nil {
+		return err
+	}
+	if workload.record.RestartGeneration == nil {
+		return ErrNotSupportedForJob
+	}
+	next := *workload.record.RestartGeneration + 1
+	workload.record.RestartGeneration = &next
 	workload.record.Generation++
 	workload.record.UpdatedAt = now.UTC().Truncate(time.Microsecond)
 	return nil
