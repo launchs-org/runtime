@@ -10,11 +10,16 @@ import (
 	"github.com/launchs-org/reconciler/model"
 )
 
+// cleanupPages は、1回に見るページの数。溜まっていても、ほかの反映を長く止めないため。残りは次の回に続きから見る。
+const cleanupPages = 10
+
 // CleanupStore は、片付けに使う DB の読み書き(repository が満たす)。
 type CleanupStore interface {
 	ExistingIDs(ctx context.Context) (model.ExistingIDs, error)
-	ListOldVersions(ctx context.Context, keep int) ([]model.OldVersion, error)
-	ListRevokedKeys(ctx context.Context) ([]model.OldVersion, error)
+	ListOldVersions(ctx context.Context, keep int, after model.CleanupCursor) (model.CleanupPage, error)
+	ListRevokedKeys(ctx context.Context, after model.CleanupCursor) (model.CleanupPage, error)
+	// Prunable は、版を、今も片付けてよいかを返す。
+	Prunable(ctx context.Context, old model.OldVersion, keep int) (bool, error)
 	// DeleteOldVersion は、版の行を消す。その間に今の版に戻っていれば false。
 	DeleteOldVersion(ctx context.Context, old model.OldVersion, keep int) (bool, error)
 	DeleteRevokedKey(ctx context.Context, keyID string) error
@@ -40,6 +45,8 @@ type CleanupStep struct {
 	settings CleanupSettings
 	now      func() time.Time
 	next     time.Time // 次に片付ける時刻
+	// どこまで見たか。失敗し続けるものがあっても、後ろのものへ進めるように、回をまたいで持つ
+	versionsAfter, keysAfter model.CleanupCursor
 }
 
 // NewCleanupStep は CleanupStep を作る。
@@ -92,47 +99,63 @@ func (step *CleanupStep) deleteOrphans(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-// deleteRevokedKeys は、使えなくなった鍵の Secret を消してから、行を消す。
-func (step *CleanupStep) deleteRevokedKeys(ctx context.Context) error {
-	keys, err := step.store.ListRevokedKeys(ctx)
-	if err != nil {
-		return err
-	}
+// eachPage は、cursor の続きから、決まったページ数まで読み、1つずつ片付ける。1つの失敗で、他を止めない。
+func eachPage(cursor *model.CleanupCursor, list func(after model.CleanupCursor) (model.CleanupPage, error), clean func(old model.OldVersion) error) error {
 	var failures []error
-	for _, key := range keys {
-		err := step.cluster.DeleteOldVersion(ctx, key)
-		if err == nil {
-			err = step.store.DeleteRevokedKey(ctx, key.KeyID)
-		}
+	for range cleanupPages {
+		page, err := list(*cursor)
 		if err != nil {
-			failures = append(failures, fmt.Errorf("Workload %s の鍵 %s の片付け: %w", key.Ref.ID, key.KeyID, err))
+			return errors.Join(append(failures, err)...)
+		}
+		for _, old := range page.Items {
+			if err := clean(old); err != nil {
+				failures = append(failures, fmt.Errorf("Workload %s の版 %d の片付け: %w", old.Ref.ID, old.Version, err))
+			}
+		}
+		if *cursor = page.Next; page.Next == (model.CleanupCursor{}) {
+			break // 最後まで見た。次の回は最初から
 		}
 	}
 	return errors.Join(failures...)
 }
 
+// deleteRevokedKeys は、使えなくなった鍵の Secret を消してから、行を消す。
+func (step *CleanupStep) deleteRevokedKeys(ctx context.Context) error {
+	return eachPage(&step.keysAfter, func(after model.CleanupCursor) (model.CleanupPage, error) {
+		return step.store.ListRevokedKeys(ctx, after)
+	}, func(key model.OldVersion) error {
+		if err := step.cluster.DeleteOldVersion(ctx, key); err != nil {
+			return err
+		}
+		return step.store.DeleteRevokedKey(ctx, key.KeyID)
+	})
+}
+
 // deleteOldVersions は、古い版の ConfigMap と Secret を消してから、行を消す。
-// 行を先に消すと、名前(Spec の指紋から作る)が分からなくなって残るため。間に巻き戻されて行が残ったときは、
-// 反映するときに ConfigMap と Secret を作り直すので、消していても困らない。
 func (step *CleanupStep) deleteOldVersions(ctx context.Context) error {
-	versions, err := step.store.ListOldVersions(ctx, step.settings.Keep)
+	return eachPage(&step.versionsAfter, func(after model.CleanupCursor) (model.CleanupPage, error) {
+		return step.store.ListOldVersions(ctx, step.settings.Keep, after)
+	}, func(old model.OldVersion) error { return step.deleteOldVersion(ctx, old) })
+}
+
+// deleteOldVersion は、1つの古い版を片付ける。
+// 行を先に消すと、名前(Spec の指紋から作る)が分からなくなって残るので、行は後にする。間に巻き戻されて行が残ったときは、
+// 反映するときに ConfigMap と Secret を作り直す。リーダーが重なると、もう1台が作り直した後に消すことがあるので、
+// 消す直前にも確かめて、その間を短くする(起きても、入れ替えが終わるまで毎回作ろうとするので、次の回に戻る)。
+func (step *CleanupStep) deleteOldVersion(ctx context.Context, old model.OldVersion) error {
+	prunable, err := step.store.Prunable(ctx, old, step.settings.Keep)
+	if err != nil || !prunable {
+		return err
+	}
+	if err := step.cluster.DeleteOldVersion(ctx, old); err != nil {
+		return err
+	}
+	deleted, err := step.store.DeleteOldVersion(ctx, old, step.settings.Keep)
 	if err != nil {
 		return err
 	}
-	var failures []error
-	for _, old := range versions {
-		if err := step.cluster.DeleteOldVersion(ctx, old); err != nil {
-			failures = append(failures, fmt.Errorf("Workload %s の版 %d の片付け: %w", old.Ref.ID, old.Version, err))
-			continue
-		}
-		deleted, err := step.store.DeleteOldVersion(ctx, old, step.settings.Keep)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("Workload %s の版 %d の片付け: %w", old.Ref.ID, old.Version, err))
-			continue
-		}
-		if deleted {
-			slog.InfoContext(ctx, "古い版を片付けました", "workload_id", old.Ref.ID.String(), "spec_version", old.Version)
-		}
+	if deleted {
+		slog.InfoContext(ctx, "古い版を片付けました", "workload_id", old.Ref.ID.String(), "spec_version", old.Version)
 	}
-	return errors.Join(failures...)
+	return nil
 }

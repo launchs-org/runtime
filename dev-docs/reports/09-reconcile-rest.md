@@ -22,6 +22,13 @@
 | 残す版と消す版 | `TestCleanupRepository_OldVersions`(DB)、`TestCleanupStep_OldVersions` |
 | 上限を超えると古い版が消え、今の版は動き続ける | `TestCleanup_OldVersions`(E2E) |
 
+## レビューの指摘と対応
+
+| 誰が | 重さ | 指摘 | 対応 |
+|---|---|---|---|
+| /code-review(medium、9a) | 必須 | 片付けられないものが 20 件たまると、後ろの片付けが止まる | 続きの位置を回をまたいで持ち、失敗しても後ろへ進む(`TestCleanupStep_Pages`、`TestCleanupRepository_Pages`) |
+| 同上 | 必須 | リーダーが重なると、巻き戻した直後の版の ConfigMap と Secret を消すことがある | 消す直前に DB で確かめ直し、間を短くした。完全には防げないが、起きても次の回に作り直される(`TestCleanupStep_Reused`) |
+
 ## 確かめていないこと
 
 - 数千の Workload がある環境での、片付けの時間。

@@ -17,6 +17,9 @@ type fakeCleanup struct {
 	existing model.ExistingIDs
 	versions []model.OldVersion
 	keys     []model.OldVersion
+	pages    int   // 2 以上なら、同じ版の一覧を、この数のページに見せる
+	listed   []int // 読んだページ(続きの位置の版)
+	reused   int   // この版は、一覧の後に今の版へ戻った
 	calls    []string
 	failOn   string // この呼び出しを失敗させる
 }
@@ -42,12 +45,21 @@ func (fake *fakeCleanup) DeleteManaged(_ context.Context, object model.ManagedOb
 	return fake.call("delete " + object.Name)
 }
 
-func (fake *fakeCleanup) ListOldVersions(context.Context, int) ([]model.OldVersion, error) {
-	return fake.versions, nil
+func (fake *fakeCleanup) ListOldVersions(_ context.Context, _ int, after model.CleanupCursor) (model.CleanupPage, error) {
+	fake.listed = append(fake.listed, after.Version)
+	page := model.CleanupPage{Items: fake.versions}
+	if after.Version+1 < fake.pages {
+		page.Next.Version = after.Version + 1
+	}
+	return page, nil
 }
 
-func (fake *fakeCleanup) ListRevokedKeys(context.Context) ([]model.OldVersion, error) {
-	return fake.keys, nil
+func (fake *fakeCleanup) Prunable(_ context.Context, old model.OldVersion, _ int) (bool, error) {
+	return old.Version != fake.reused, nil
+}
+
+func (fake *fakeCleanup) ListRevokedKeys(context.Context, model.CleanupCursor) (model.CleanupPage, error) {
+	return model.CleanupPage{Items: fake.keys}, nil
 }
 
 func (fake *fakeCleanup) DeleteOldVersion(_ context.Context, old model.OldVersion) error {
@@ -115,6 +127,29 @@ func TestCleanupStep_OldVersions(test *testing.T) {
 				test.Errorf("%v のはずが %v、%v でした", testCase.want, got, err)
 			}
 		})
+	}
+}
+
+// TestCleanupStep_Pages は、失敗するものがあっても後ろのページへ進み、1回に見る数を超えた分は、次の回に続きから見ることを確かめる。
+func TestCleanupStep_Pages(test *testing.T) {
+	now := time.Unix(0, 0)
+	fake := &fakeCleanup{pages: cleanupPages + 2, versions: []model.OldVersion{{Version: 2}}, failOn: "config 2"}
+	step := newCleanupStep(fake, func() time.Time { return now })
+	for _, want := range [][]int{{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, {10, 11}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}} {
+		fake.listed = nil
+		if err := step.Run(test.Context()); err == nil || !slices.Equal(fake.listed, want) {
+			test.Errorf("%v を見て、失敗を返すはずが %v、%v でした", want, fake.listed, err)
+		}
+		now = now.Add(time.Minute)
+	}
+}
+
+// TestCleanupStep_Reused は、一覧の後に今の版へ戻った版の ConfigMap を消さないことを確かめる。
+func TestCleanupStep_Reused(test *testing.T) {
+	fake := &fakeCleanup{reused: 2, versions: []model.OldVersion{{Version: 2}, {Version: 3}}}
+	err := newCleanupStep(fake, func() time.Time { return time.Unix(0, 0) }).Run(test.Context())
+	if want := []string{"config 3", "row 3 keep 10"}; err != nil || !slices.Equal(fake.calls[2:], want) {
+		test.Errorf("%v のはずが %v、%v でした", want, fake.calls[2:], err)
 	}
 }
 

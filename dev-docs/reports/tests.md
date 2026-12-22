@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、本物の PostgreSQL を使うものが 124 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 704 本。うち E2E(検証用の k3s)が 60 本、本物の PostgreSQL を使うものが 125 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(60 本)
@@ -327,13 +327,14 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestWorkload_OpenSecrets` | 復号した Workload が返ることと、失敗の扱い、元の Workload を変えないことを確かめる。 |  |
 | `TestWorkloadRecord_RestoreFailures` | Spec が無いとき、読めなかったとき、値が無いときに失敗することを確かめる。 |  |
 
-## reconciler/src/repository(13 本)
+## reconciler/src/repository(14 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
 | `TestAPIKeyRepository_Create` | 使える鍵が版ごとに1つだけできることと、使えなくなった後は新しく作れることを確かめる。 | 使う |
 | `TestWorkloadRepository_ListPermissions` | api_permissions の有無を読むことを確かめる。 | 使う |
 | `TestCleanupRepository_OldVersions` | 残す版、今の版、反映の途中、鍵の残る版を片付けず、名前の指紋が反映のときと同じになることを確かめる。 | 使う |
+| `TestCleanupRepository_Pages` | 読めない版があっても、続きの位置から後ろの版をすべて返すことを確かめる。 | 使う |
 | `TestCleanupRepository_ExistingIDs` | 削除を受け付けた行も、あるものとして返すことを確かめる。 | 使う |
 | `TestWorkloadRepository_Jobs` | job の読み込みと、始めた記録(最初の時刻を残す。削除中と記録済みは始めない)を確かめる。 | 使う |
 | `TestRouteRepository_List` | 向け先の、反映し終わった版と今の版のポートを分けて読むことと、削除中は作らないことを確かめる。 | 使う |
@@ -345,7 +346,7 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestWorkloadRepository_ListTenantCreating` | status が creating の Tenant(と NULL)の Workload を、反映の対象にしないことを確かめる。 | 使う |
 | `TestWorkloadRepository_ListCurrentVersion` | 版が2つある Workload で、今の版(spec_version)の Spec を読むことを確かめる。 | 使う |
 
-## reconciler/src/service(14 本)
+## reconciler/src/service(16 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -353,6 +354,8 @@ Go のテストの関数は 701 本。うち E2E(検証用の k3s)が 60 本、�
 | `TestSecretSource_Restore` | api_permissions のある版だけに鍵を付け、用意できなければ失敗にすることを確かめる。 |  |
 | `TestCleanupStep_Orphans` | クラスタを先に読むこと、行の無いものだけを消すこと、ID の無いものと読めないときは消さないことを確かめる。 |  |
 | `TestCleanupStep_OldVersions` | Kubernetes のものを先に消し、消せなければ行を残すことを確かめる。 |  |
+| `TestCleanupStep_Pages` | 失敗するものがあっても後ろのページへ進み、1回に見る数を超えた分は、次の回に続きから見ることを確かめる。 |  |
+| `TestCleanupStep_Reused` | 一覧の後に今の版へ戻った版の ConfigMap を消さないことを確かめる。 |  |
 | `TestCleanupStep_Interval` | 間隔が過ぎるまで何もしないことを確かめる。 |  |
 | `TestJobStep_Run` | 実行と片付けの呼び分けと、片付いた job を問い合わせ直さないことを確かめる。 |  |
 | `TestRouteStep_Run` | 状態ごとの呼び分けと、1つの失敗で他を止めないことを確かめる。 |  |
