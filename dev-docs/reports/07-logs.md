@@ -71,3 +71,25 @@ logger、DB、Fluent Bit を途中で止めても、ログの取りこぼしが�
 
 - 実際に日付をまたぐ動作、時計が戻ること、ノードのディスクが一杯になること、2 台の logger を本物の環境で同時に動かすこと。
 - 同じ名前で作り直した Pod のログを取り違えないか(Pod の名前に乱数が付くので起きにくいと考えているが、試していない)。
+
+---
+
+## まとめ(7b の一覧の API)
+
+`GET /workloads/{id}/logs` と `GET /tenants/{id}/logs` の一覧を足した。追尾(`follow=true`)は次の PR で、今は 400。
+
+| 確認 | 結果 |
+|---|---|
+| `task check` | 成功 |
+| `task e2e` | 手元で 1 回成功 |
+| `/code-review`(low、runner の 5 ファイル) | 指摘なし |
+
+| 確かめたこと | テスト |
+|---|---|
+| 両方の向きのページ(同じ時刻の行を含む)、`since` と `until` の端、`instance`、`stream`、別の Tenant が出ない | `TestLogRepository_List` |
+| `message` の合計 8MiB で切り、続きから全部読める | `TestLogRepository_ListBySize` |
+| 本物の環境で絞り込みとページがたどれ、消した Workload のログが Tenant のログの API で取れる | `TestLogsAPI_ListAndAfterDelete` |
+| 条件と cursor の誤りは 400、無い Workload と Tenant は 404 | model と controller の単体テスト |
+
+確かめていないこと: 大量の行があるときの応答の時間(絞り込みが `instance` や `stream` だけのとき、索引の無い列で読み飛ばす)。壊して確かめる(ミューテーション)はしていない。
+

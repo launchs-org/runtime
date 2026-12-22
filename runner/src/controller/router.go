@@ -2,6 +2,14 @@ package controller
 
 import "net/http"
 
+// Controllers は、/api/ の下を担当する controller の一式。引数が増えすぎないよう、まとめて渡す。
+type Controllers struct {
+	Tenants   *TenantController
+	Workloads *WorkloadController
+	Instances *InstanceController
+	Logs      *LogController
+}
+
 // NewRouter は URL とハンドラーの対応表を作る。
 //
 //   - GET /healthz は認証なし
@@ -9,8 +17,8 @@ import "net/http"
 //   - どれにも当たらないパスは 404(決まったエラーの形で返す)
 //
 // 各リソースの API は、段階ごとに api に足す(今は Tenant と Workload)。
-func NewRouter(health *HealthController, authenticator Authenticator, tenants *TenantController,
-	workloads *WorkloadController, instances *InstanceController) http.Handler {
+func NewRouter(health *HealthController, authenticator Authenticator, controllers Controllers) http.Handler {
+	tenants, workloads, instances, logs := controllers.Tenants, controllers.Workloads, controllers.Instances, controllers.Logs
 	api := http.NewServeMux()
 	api.HandleFunc("POST /api/v1/tenants", tenants.create)
 	api.HandleFunc("GET /api/v1/tenants", tenants.list)
@@ -28,6 +36,8 @@ func NewRouter(health *HealthController, authenticator Authenticator, tenants *T
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/specs", workloads.listSpecs)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/specs/{version}", workloads.getSpec)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/instances", instances.list)
+	api.HandleFunc("GET /api/v1/workloads/{workload_id}/logs", logs.listByWorkload)
+	api.HandleFunc("GET /api/v1/tenants/{tenant_id}/logs", logs.listByTenant)
 	api.HandleFunc("/", notFound)
 
 	root := http.NewServeMux()

@@ -630,8 +630,12 @@ paths:
       description: |
         コンテナの標準出力と標準エラー。保存期間(実行基盤の全体で1つ。既定 7 日)を過ぎたものは無い。
 
-        - `follow=false`(既定): JSON で返す。`since` を省くと、新しい方から `limit` 件を古い順に並べて返す。
-        - `follow=true`: Server-Sent Events(`text/event-stream`)で、新しいログを流し続ける。
+        - `follow=false`(既定): JSON で返す。`since` を省くと、新しい方から `limit` 件を古い順に並べて返し、
+          `next_cursor` は古い方へ進む。`since` があれば、そこから新しい方へ進む。どちらも1ページの中は古い順。
+          `cursor` を渡すときは、ほかの絞り込みも同じものを渡す。`since` の有無が合わない cursor は 400。
+          1ページは `limit` 件か、`message` の合計 8MiB の早い方で区切る。
+          読んでいる間に古い時刻の行が後から入ると、進んだ位置より前のものは出ない。
+        - `follow=true`: **まだ使えない(400)。** Server-Sent Events(`text/event-stream`)で、新しいログを流し続ける。
           各イベントの `data` は LogEntry の JSON、`id` はそのログの cursor。
           切れたら `Last-Event-ID` ヘッダーに最後の `id` を付けて繋ぎ直すと、続きから受け取れる。
 
@@ -1689,8 +1693,11 @@ components:
     # ---------------------------------------------------------- ログ
     LogEntry:
       type: object
-      required: [time, instance, spec_version, stream, message]
+      required: [time, instance, spec_version, stream, message, partial]
       properties:
+        partial:
+          type: boolean
+          description: 続きがある行。ランタイムは 16KiB ごとに行を分けるので、つなぐのは使う側
         time:
           type: string
           format: date-time
