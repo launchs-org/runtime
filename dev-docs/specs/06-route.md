@@ -22,7 +22,7 @@
 | 複数の Route が当たるとき | path の長い方。Traefik はルールの文字数で決めるので、`Exact` が `/` の Route に負けることがある。注釈 `traefik.ingress.kubernetes.io/router.priority` に、1000 + path の長さを書く |
 | 向け先が動いていないとき | 503。Traefik は、そのために設定(`allowEmptyServices`)が要る |
 | `ready` の判断 | Ingress が今の `generation` で作られていれば `ready`。`routes` に `generation`(runner。付け替えるたびに +1)と `observed_generation`(watcher)を持ち、違う間は `creating` を返す。付け替えた直後に、古い向け先のまま `ready` と返さないため。Ingress には注釈 `launchs.org/route-generation` を付ける |
-| 向け先のポートの番号 | 反映し終わった版(`observed_spec_version`)に、その name の `http` のポートがあればその番号、無ければ今の版の番号。同じ name で番号を変えるデプロイの途中で、まだ動いていない番号に向けないため |
+| 向け先のポートの番号 | 切り替えの途中は、前の版(反映し終わった版、次に新しい順)の、その name の `http` のポートのうち、今の Service が受けているもの。無ければ今の版の番号。同じ name で番号を変えるデプロイの途中で、まだ動いていない番号に向けないため |
 | 削除と競合 | Route が向いている Workload の削除、使っているポートを無くすデプロイと巻き戻しは 409。`http` でなくすのも同じ。Workload の行をロックして確かめる。削除を受け付けた Route は数えない(もう通信は要らないため)。その行が残っている間、watcher は Workload の行を消さずに待つ(外部キーがあるため) |
 | 同時に同じ host を作る | host ごとの `pg_advisory_xact_lock` で順番にする。排他制約だけだと、2つの挿入が互いを待ってデッドロックになることがあるため。制約は安全網として残す |
 | 削除中の Route の host と path | 行が消えるまで使用中とみなす(409) |

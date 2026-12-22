@@ -34,7 +34,7 @@ func TestRouteRepository_List(test *testing.T) {
 		test.Fatalf("2件が読めるはずが %+v、%v でした", routes, err)
 	}
 	if route := routes[0]; route.ID != live || route.WorkloadName != "api" || route.Host != "a.example.com" || route.Path != "/api" ||
-		route.Generation != 4 || !route.TenantReady || len(route.CurrentPorts) != 1 || len(route.SettledPorts) != 0 {
+		route.Generation != 4 || !route.TenantReady || len(route.CurrentPorts) != 1 || len(route.OlderPorts) != 0 {
 		test.Errorf("反映し終わる前の形が違います: %+v", route)
 	}
 
@@ -49,8 +49,15 @@ func TestRouteRepository_List(test *testing.T) {
 		}
 	}
 	routes, err = repo.List(test.Context())
-	if err != nil || routes[0].SettledPorts[0].Port != 80 || routes[0].CurrentPorts[0].Port != 8080 {
+	if err != nil || len(routes[0].OlderPorts) != 1 || routes[0].OlderPorts[0][0].Port != 80 || routes[0].CurrentPorts[0].Port != 8080 {
 		test.Errorf("反映し終わった版は 80、今の版は 8080 のはずが %+v、%v でした", routes, err)
+	}
+	// 今の版の反映が終わっていれば、前の版は見ない
+	if err := db.Exec("UPDATE workloads SET observed_spec_version = 2").Error; err != nil {
+		test.Fatal(err)
+	}
+	if routes, err = repo.List(test.Context()); err != nil || len(routes[0].OlderPorts) != 0 {
+		test.Errorf("前の版は見ないはずが %+v、%v でした", routes, err)
 	}
 	for id, want := range map[sharedmodel.RouteID]bool{live: true, going: false} {
 		if got, err := repo.Wanted(test.Context(), id); err != nil || got != want {

@@ -47,6 +47,14 @@ E2E は、検証用の k3s の Traefik を通して呼ぶ(`task e2e` で全部�
 6a の `/code-review`(medium)は 3 件。
 
 - 付け替えと削除を、更新の時刻が同じだと保存せずに 202 で返すことがあった。中身で比べるように直した(`TestRouteRepository_SameTimestamp`)。
+6b の `/code-review`(medium)は 3 件。どれも直した。
+
+- 番号を変えるデプロイが続き、watcher の記録が遅れると、もう Service に無い番号を指し続けた。今の Service が受けている番号から選ぶようにした(`TestRoute_ServicePort`、`TestRouteClient_ExposedPort`)。
+- Ingress を作る間に Route が消されると、行の無い入口が残った。作った後にもう一度確かめて消すようにした(`TestRouteClient_CreateRace`)。同じ形は PVC にもあり、行の無いものを消す仕組み(段階 9)で片付ける。
+- 付け替えの反映が失敗している間に古い向け先を消すと、外から届かなくなった。Ingress が指している間は消さないようにした(`TestClient_DeleteWorkloadRouted`)。
+
+6a の指摘の、その後:
+
 - 6a だけの間は、Route の行を消すサービスが無かった。6b で watcher が消すようにした。
 - 段階 5c の不具合: 反映が終わらないまま版を切り替えると、専有の Volume を別の Workload も使えてしまう。#24 で直した。
 

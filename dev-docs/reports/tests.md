@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 650 本。うち E2E(検証用の k3s)が 55 本、本物の PostgreSQL を使うものが 115 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 653 本。うち E2E(検証用の k3s)が 55 本、本物の PostgreSQL を使うものが 115 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(55 本)
@@ -201,7 +201,7 @@ Go のテストの関数は 650 本。うち E2E(検証用の k3s)が 55 本、�
 | `TestIsHealthcheck_Args` | healthcheck の引数のときだけ true になることを確かめる。 |  |
 | `TestHealthcheck_WithoutTelemetry` | ヘルスチェックのときだけ、監視のデータを送らない設定になることを確かめる。 ヘルスチェックのプロセスが、動いているリーダーと同じ名前で gauge の 0 を送り、値を乱さないため。 |  |
 
-## reconciler/src/cluster(73 本)
+## reconciler/src/cluster(76 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -212,6 +212,9 @@ Go のテストの関数は 650 本。うち E2E(検証用の k3s)が 55 本、�
 | `TestRouteClient_Manifest` | Ingress の形を確かめる。`/` の Route は、前方一致の1つだけになる。 |  |
 | `TestRouteClient_ApplyRoute` | 同じなら書かず、付け替えと手での変更を直し、Kubernetes が足した種類とほかの注釈を残すことを確かめる。 |  |
 | `TestRouteClient_Guards` | 消された Route の入口を開けないこと、持ち主の違うものに触らないこと、削除を確かめる。 |  |
+| `TestRouteClient_CreateRace` | 作る間に削除が受け付けられていたら、作った入口を残さないことを確かめる。 |  |
+| `TestRouteClient_ExposedPort` | 版の切り替えの途中に、Service に残っている前の版の番号へ向けることを確かめる。 |  |
+| `TestClient_DeleteWorkloadRouted` | Ingress がまだ指している Workload は消さず、向け先が変わったら消すことを確かめる。 |  |
 | `TestTenantManifest_Golden` | 3つの manifest が正解のファイルと一致することを確かめる。 |  |
 | `TestTenantManifest_Labels` | すべての manifest に、実行基盤の印と Tenant の ID のラベルが付くことを確かめる。 |  |
 | `TestManifest_Hash` | 同じ入力なら同じハッシュ、違う入力なら違うハッシュになることを確かめる。 |  |
@@ -295,7 +298,7 @@ Go のテストの関数は 650 本。うち E2E(検証用の k3s)が 55 本、�
 | `TestJobRecord_Action` | job に行うことの決め方と、片付けまでの 30 秒の端を確かめる。 |  |
 | `TestWorkloadRecord_RestoreProbes` | 実際に使う readiness と liveness の決め方(省いたときの確認、番号への置き換え、ポートが無いとき)を確かめる。 |  |
 | `TestWorkloadRecord_RestoreProbesExplicit` | 書かれた確認の変換と、指すポートが無いときの失敗を確かめる。 |  |
-| `TestRoute_ServicePort` | 反映し終わった版の番号を先に使い、http でないポートを使わないことを確かめる。 |  |
+| `TestRoute_ServicePort` | 切り替えの途中は、Service に残っている前の版の番号を先に使い、http でないポートを使わないことを確かめる。 |  |
 | `TestRoute_Priority` | path の長い方が大きくなることを確かめる。 |  |
 | `TestSpecRecord_Fingerprint` | 指紋が、8 桁の 16 進数で、読むたびに同じで、版、作った時刻、env、files が変われば変わることを確かめる。 |  |
 | `TestSpecRecord_FingerprintIgnoresOtherFields` | イメージやポートなどほかの項目が変わっても指紋が変わらないことを確かめる。 後の段階で Spec に項目を足しても、動いている Workload の ConfigMap と Secret の名前が変わらないようにするため。 |  |

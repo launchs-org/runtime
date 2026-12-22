@@ -28,6 +28,16 @@ func (client *Client) DeleteWorkload(ctx context.Context, ref model.WorkloadRef)
 	if existing.DeletionTimestamp != nil {
 		return nil
 	}
+	// Route を付け替えてすぐ消されたとき、Ingress がまだ古い向け先を指していることがある(付け替えの反映が失敗した回など)。
+	// 先に消すと外から届かなくなるので、入口が変わるか消えるまで待つ
+	routed, err := client.routedTo(ctx, ref.Namespace(), ref.Name)
+	if err != nil {
+		return err
+	}
+	if routed {
+		slog.InfoContext(ctx, "まだ Ingress が指しているので、Workload を消すのを次の回に回します", "workload_id", ref.ID.String(), "tenant_id", ref.TenantID.String())
+		return nil
+	}
 	policy := metav1.DeletePropagationForeground
 	options := metav1.DeleteOptions{PropagationPolicy: &policy, Preconditions: &metav1.Preconditions{UID: &existing.UID}}
 	if err := api.Delete(ctx, ref.Name, options); err != nil && !apierrors.IsNotFound(err) {

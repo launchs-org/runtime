@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"slices"
 
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -16,15 +17,16 @@ var ErrRoutePortMissing = errors.New("向け先に、Route が指すポートが
 
 // Route は、反映するべき Route と、その向け先。
 type Route struct {
-	ID              sharedmodel.RouteID
-	TenantID        sharedmodel.TenantID
-	Host            string
-	Path            string
-	Port            string // 向け先のポートの name
-	Generation      int64
-	WorkloadName    string                   // 向け先の Workload の name(Service の名前)
-	CurrentPorts    []sharedmodel.PortRecord // 向け先の今の版のポート
-	SettledPorts    []sharedmodel.PortRecord // 向け先の、反映し終わった版のポート。まだ無ければ空
+	ID           sharedmodel.RouteID
+	TenantID     sharedmodel.TenantID
+	Host         string
+	Path         string
+	Port         string // 向け先のポートの name
+	Generation   int64
+	WorkloadName string                   // 向け先の Workload の name(Service の名前)
+	CurrentPorts []sharedmodel.PortRecord // 向け先の今の版のポート
+	// OlderPorts は、今の版への切り替えの途中だけの、前の版のポート(反映し終わった版が先、次に新しい順)。終わっていれば空
+	OlderPorts      [][]sharedmodel.PortRecord
 	DeleteRequested bool
 	TenantReady     bool
 	TenantDeleting  bool
@@ -49,19 +51,31 @@ func (route Route) Action() WorkloadAction {
 	}
 }
 
-// ServicePort は、向ける先の Service のポートの番号を返す。
+// ServicePort は、向ける先の Service のポートの番号を返す。exposed は、今の Service が受けている TCP の番号。
 //
-// 反映し終わった版に、その name の http のポートがあれば、その番号にする。同じ name で番号を変えるデプロイの途中で、
-// まだ動いていない番号に向けないため。無ければ(最初の反映の途中か、新しい版で足したポート)今の版の番号にする。
-func (route Route) ServicePort() (int, error) {
-	for _, ports := range [][]sharedmodel.PortRecord{route.SettledPorts, route.CurrentPorts} {
-		for _, port := range ports {
-			if port.Name == route.Port && port.Protocol == string(sharedmodel.ProtocolHTTP) {
-				return port.Port, nil
-			}
+// 版の切り替えの途中は、Service に、動いている古い版のポートも残っている。前の版の、同じ name の http のポートが
+// Service にあれば、その番号にする。同じ name で番号を変えるデプロイの途中で、まだ動いていない番号に向けないため。
+// Service に無い番号は、もう受けていないので使わない。無ければ、今の版の番号にする。
+func (route Route) ServicePort(exposed []int) (int, error) {
+	for _, ports := range route.OlderPorts {
+		if number, ok := route.httpPort(ports); ok && slices.Contains(exposed, number) {
+			return number, nil
 		}
 	}
+	if number, ok := route.httpPort(route.CurrentPorts); ok {
+		return number, nil
+	}
 	return 0, ErrRoutePortMissing
+}
+
+// httpPort は、Route が指す name の http のポートの番号を返す。無ければ false。
+func (route Route) httpPort(ports []sharedmodel.PortRecord) (int, bool) {
+	for _, port := range ports {
+		if port.Name == route.Port && port.Protocol == string(sharedmodel.ProtocolHTTP) {
+			return port.Port, true
+		}
+	}
+	return 0, false
 }
 
 // Priority は、複数の Route が当たるときの優先順位(大きい方が勝つ)を返す。path の長い方を勝たせる。

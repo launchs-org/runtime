@@ -7,24 +7,28 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// TestRoute_ServicePort は、反映し終わった版の番号を先に使い、http でないポートを使わないことを確かめる。
+// TestRoute_ServicePort は、切り替えの途中は、Service に残っている前の版の番号を先に使い、http でないポートを使わないことを確かめる。
 func TestRoute_ServicePort(test *testing.T) {
 	web := func(number int, protocol string) []sharedmodel.PortRecord {
 		return []sharedmodel.PortRecord{{Name: "other", Port: 1, Protocol: "http"}, {Name: "web", Port: number, Protocol: protocol}}
 	}
 	cases := []struct {
-		name             string
-		settled, current []sharedmodel.PortRecord
-		want             int // 0 なら ErrRoutePortMissing
+		name    string
+		older   [][]sharedmodel.PortRecord
+		current []sharedmodel.PortRecord
+		exposed []int
+		want    int // 0 なら ErrRoutePortMissing
 	}{
-		{name: "番号を変えるデプロイの途中は、反映し終わった版の番号", settled: web(80, "http"), current: web(8080, "http"), want: 80},
+		{name: "番号を変えるデプロイの途中は、反映し終わった版の番号", older: [][]sharedmodel.PortRecord{web(80, "http")}, current: web(8080, "http"), exposed: []int{80, 8080}, want: 80},
 		{name: "まだ一度も反映し終わっていなければ、今の版の番号", current: web(8080, "http"), want: 8080},
-		{name: "反映し終わった版で http でなければ、今の版の番号", settled: web(80, "tcp"), current: web(8080, "http"), want: 8080},
-		{name: "どちらにも無ければ失敗", settled: web(80, "tcp")},
+		{name: "記録が遅れて、終わった版の番号が Service に無ければ、間の版の番号", older: [][]sharedmodel.PortRecord{web(80, "http"), web(9090, "http")}, current: web(7070, "http"), exposed: []int{7070, 9090}, want: 9090},
+		{name: "前の版の番号がどれも Service に無ければ、今の版の番号", older: [][]sharedmodel.PortRecord{web(80, "http")}, current: web(8080, "http"), exposed: []int{8080}, want: 8080},
+		{name: "反映し終わった版で http でなければ、今の版の番号", older: [][]sharedmodel.PortRecord{web(80, "tcp")}, current: web(8080, "http"), exposed: []int{80, 8080}, want: 8080},
+		{name: "どちらにも無ければ失敗", older: [][]sharedmodel.PortRecord{web(80, "tcp")}, exposed: []int{80}},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			got, err := Route{Port: "web", SettledPorts: testCase.settled, CurrentPorts: testCase.current}.ServicePort()
+			got, err := Route{Port: "web", OlderPorts: testCase.older, CurrentPorts: testCase.current}.ServicePort(testCase.exposed)
 			if got != testCase.want || errors.Is(err, ErrRoutePortMissing) != (testCase.want == 0) {
 				test.Errorf("%d のはずが %d、%v でした", testCase.want, got, err)
 			}

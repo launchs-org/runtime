@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strconv"
 
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -38,9 +40,9 @@ func NewRouteClient(client *Client, class string) *RouteClient {
 	return &RouteClient{client: client, class: class}
 }
 
-// ingressManifest は、Route の Ingress を組み立てる。名前は Route の ID から作る。
-func (routes *RouteClient) ingressManifest(route model.Route) (*networkingv1.Ingress, error) {
-	port, err := route.ServicePort()
+// ingressManifest は、Route の Ingress を組み立てる。名前は Route の ID から作る。exposed は、今の Service が受けている番号。
+func (routes *RouteClient) ingressManifest(route model.Route, exposed []int) (*networkingv1.Ingress, error) {
+	port, err := route.ServicePort(exposed)
 	if err != nil {
 		return nil, err
 	}
@@ -89,25 +91,18 @@ func ingressPaths(path string, backend networkingv1.IngressBackend) []networking
 // ApplyRoute は、Ingress を作るか、違いがあれば置き換える。作る直前に stillWanted で行がまだあるかを確かめる
 // (一覧を読んだ後で消された Route の入口を開けないため)。
 func (routes *RouteClient) ApplyRoute(ctx context.Context, route model.Route, stillWanted model.CreateGuard) error {
-	desired, err := routes.ingressManifest(route)
+	exposed, err := routes.exposedPorts(ctx, route)
+	if err != nil {
+		return err
+	}
+	desired, err := routes.ingressManifest(route, exposed)
 	if err != nil {
 		return err
 	}
 	api := routes.client.Clientset().NetworkingV1().Ingresses(route.Namespace())
 	existing, err := api.Get(ctx, desired.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		wanted, err := stillWanted(ctx)
-		if err != nil {
-			return fmt.Errorf("作る前の確認: %w", err)
-		}
-		if !wanted {
-			return nil
-		}
-		if _, err := api.Create(ctx, desired, metav1.CreateOptions{}); err != nil {
-			return fmt.Errorf("Ingress の作成: %w", err)
-		}
-		slog.InfoContext(ctx, "Ingress を作りました", "route_id", route.ID.String(), "tenant_id", route.TenantID.String())
-		return nil
+		return routes.createIngress(ctx, route, desired, stillWanted)
 	}
 	if err != nil {
 		return fmt.Errorf("Ingress の取得: %w", err)
@@ -128,6 +123,70 @@ func (routes *RouteClient) ApplyRoute(ctx context.Context, route model.Route, st
 	}
 	slog.InfoContext(ctx, "Ingress を置き換えました", "route_id", route.ID.String(), "tenant_id", route.TenantID.String())
 	return nil
+}
+
+// createIngress は、行がまだあることを確かめて Ingress を作り、作った後でもう一度確かめる。
+// 作る間に削除が受け付けられ、watcher が「Ingress が無い」と見て行を消していると、残った入口を消す行が無いので、ここで消す。
+func (routes *RouteClient) createIngress(ctx context.Context, route model.Route, desired *networkingv1.Ingress, stillWanted model.CreateGuard) error {
+	wanted, err := stillWanted(ctx)
+	if err != nil {
+		return fmt.Errorf("作る前の確認: %w", err)
+	}
+	if !wanted {
+		return nil
+	}
+	if _, err := routes.client.Clientset().NetworkingV1().Ingresses(route.Namespace()).Create(ctx, desired, metav1.CreateOptions{}); err != nil {
+		return fmt.Errorf("Ingress の作成: %w", err)
+	}
+	slog.InfoContext(ctx, "Ingress を作りました", "route_id", route.ID.String(), "tenant_id", route.TenantID.String())
+	wanted, err = stillWanted(ctx)
+	if err != nil {
+		return fmt.Errorf("作った後の確認: %w", err)
+	}
+	if !wanted {
+		return routes.DeleteRoute(ctx, route)
+	}
+	return nil
+}
+
+// exposedPorts は、向け先の Service が今受けている TCP の番号を返す。版の切り替えの途中でなければ、要らないので読まない。
+func (routes *RouteClient) exposedPorts(ctx context.Context, route model.Route) ([]int, error) {
+	if len(route.OlderPorts) == 0 {
+		return nil, nil
+	}
+	service, err := routes.client.Clientset().CoreV1().Services(route.Namespace()).Get(ctx, route.WorkloadName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("Service の取得: %w", err)
+	}
+	var exposed []int
+	for _, port := range service.Spec.Ports {
+		if port.Protocol != corev1.ProtocolUDP {
+			exposed = append(exposed, int(port.Port))
+		}
+	}
+	return exposed, nil
+}
+
+// routedTo は、name の Workload の Service を指している、実行基盤の Ingress が残っているかを返す。
+func (client *Client) routedTo(ctx context.Context, namespace, name string) (bool, error) {
+	selector := sharedmodel.LabelManagedBy + "=" + sharedmodel.ManagedByValue
+	ingresses, err := client.Clientset().NetworkingV1().Ingresses(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
+	if err != nil {
+		return false, fmt.Errorf("Ingress の一覧の取得: %w", err)
+	}
+	for _, ingress := range ingresses.Items {
+		for _, rule := range ingress.Spec.Rules {
+			if rule.HTTP != nil && slices.ContainsFunc(rule.HTTP.Paths, func(path networkingv1.HTTPIngressPath) bool {
+				return path.Backend.Service != nil && path.Backend.Service.Name == name
+			}) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // mergeIngress は、今の Ingress の spec と、こちらが付けるラベルと注釈を、あるべき姿にしたものと、違いがあったかを返す。

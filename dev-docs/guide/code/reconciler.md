@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-23 03:38 JST
+最終更新: 2026-12-23 04:11 JST
 
 [← コードの索引](README.md)
 
@@ -75,6 +75,9 @@ reconciler が使う Kubernetes の操作を持つ
 | `RouteClient.ingressManifest` | メソッド | Route の Ingress を組み立てる |
 | `ingressPaths` | 関数 | path の前方一致を、`/` で区切った部分ごとに比べる形で返す |
 | `RouteClient.ApplyRoute` | メソッド | Ingress を作るか、違いがあれば置き換える |
+| `RouteClient.createIngress` | メソッド | 行がまだあることを確かめて Ingress を作り、作った後でもう一度確かめる |
+| `RouteClient.exposedPorts` | メソッド | 向け先の Service が今受けている TCP の番号を返す |
+| `Client.routedTo` | メソッド | name の Workload の Service を指している、実行基盤の Ingress が残っているかを返す |
 | `mergeIngress` | 関数 | 今の Ingress の spec と、こちらが付けるラベルと注釈を、あるべき姿にしたものと、違いがあったかを返す |
 | `withEntries` | 関数 | current の写しに entries を上書きしたものを返す |
 | `RouteClient.DeleteRoute` | メソッド | Ingress を消す |
@@ -283,6 +286,7 @@ reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通
 | `Route.Namespace` | メソッド | Route がある namespace 名を返す |
 | `Route.Action` | メソッド | この Route にこの回に行うことを決める |
 | `Route.ServicePort` | メソッド | 向ける先の Service のポートの番号を返す |
+| `Route.httpPort` | メソッド | Route が指す name の http のポートの番号を返す |
 | `Route.Priority` | メソッド | 複数の Route が当たるときの優先順位(大きい方が勝つ)を返す |
 
 ### [spec_fingerprint.go](../../../reconciler/src/model/spec_fingerprint.go)
@@ -354,7 +358,7 @@ reconciler が使う DB の操作を持つ
 | `RouteRepository` | 構造体 | 反映するべき Route を DB から読む |
 | `NewRouteRepository` | 関数 | RouteRepository を作る |
 | `RouteRepository.query` | メソッド | routes に Tenant を結合した問い合わせ |
-| `RouteRepository.List` | メソッド | すべての Route を、向け先の今の版と反映し終わった版のポートと一緒に、作った順に返す |
+| `RouteRepository.List` | メソッド | すべての Route を、向け先の今の版と前の版のポートと一緒に、作った順に返す |
 | `decodePorts` | 関数 | specs の ports を読む |
 | `RouteRepository.Wanted` | メソッド | Route の行がまだあり、Route も Tenant も削除を受け付けていないかを返す |
 
