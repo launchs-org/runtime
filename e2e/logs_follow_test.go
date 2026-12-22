@@ -69,25 +69,29 @@ func (stream *follower) next(test *testing.T) (string, bool) {
 	return "", false
 }
 
-// readAll は、want の行がすべて来るまで読む。seen には受け取ったイベントの id を足し、同じ id が2回来たら失敗にする。
+// readAll は、want の行がすべて来るまで読む。seen には受け取ったイベントの id と行を足し、同じ id が2回来たら失敗にする。
+// 前の読み込みで受け取った行(seen にある)は、待たない。順番が入れ替わって先に来た行は、つなぎ直した後には来ないため。
 //
 // 順番は確かめない。追尾は保存された順に返すので、ログの送り直し(ほかのテストが logger を止める)があると、
 // 出力した順とは入れ替わる。
-func (stream *follower) readAll(test *testing.T, want []string, seen map[string]bool) {
+func (stream *follower) readAll(test *testing.T, want []string, seen map[string]string) {
 	test.Helper()
 	missing := map[string]bool{}
 	for _, message := range want {
 		missing[message] = true
+	}
+	for _, message := range seen {
+		delete(missing, message)
 	}
 	for len(missing) > 0 {
 		message, ok := stream.next(test)
 		if !ok {
 			test.Fatalf("%v が来る前に閉じました: %v", missing, stream.scanner.Err())
 		}
-		if seen[stream.lastID] {
+		if _, found := seen[stream.lastID]; found {
 			test.Fatalf("同じ行が2回来ました: %s", message)
 		}
-		seen[stream.lastID] = true
+		seen[stream.lastID] = message
 		delete(missing, message)
 	}
 }
@@ -115,7 +119,7 @@ func TestLogsAPI_Follow(test *testing.T) {
 	// since を付けると、最初の行から流れる
 	since := "&since=2000-01-01T00:00:00Z"
 	first := follow(test, created.ID, since, "")
-	seen := map[string]bool{}
+	seen := map[string]string{}
 	first.readAll(test, tickNumbers(1, 5), seen)
 	resume := first.lastID
 	first.close()
