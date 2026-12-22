@@ -51,11 +51,22 @@ func (repo *APIKeyRepository) ListStale(ctx context.Context) ([]model.StaleKey, 
 }
 
 // Revoke は、鍵を使えなくする。使えなくしたら true。
-// Pod を読んでいる間に巻き戻されて、その版がまた今の版になっていることがあるので、条件を同じ文でもう一度確かめる。
-func (repo *APIKeyRepository) Revoke(ctx context.Context, id string, now time.Time) (bool, error) {
-	result := repo.db.WithContext(ctx).Exec("UPDATE workload_api_keys k SET revoked_at = ? FROM workloads w WHERE k.id = ? AND w.id = k.workload_id AND "+staleKeyCondition, now.UTC(), id)
-	if result.Error != nil {
-		return false, fmt.Errorf("workload_api_keys の更新: %w", result.Error)
+//
+// Pod を読んでいる間に巻き戻されて、その版がまた今の版になっていることがあるので、条件をもう一度確かめる。
+// runner の版の切り替え(FOR UPDATE)と重ならないよう、先に Workload の行をロックし、別の文で確かめて書く。
+// ロックしないと、巻き戻しの前の版を見たまま、巻き戻しの後で、今の版に戻った鍵を使えなくしてしまう。
+func (repo *APIKeyRepository) Revoke(ctx context.Context, key model.StaleKey, now time.Time) (bool, error) {
+	revoked := false
+	err := repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT 1 FROM workloads WHERE id = ? FOR SHARE", key.WorkloadID.String()).Error; err != nil {
+			return fmt.Errorf("workloads のロック: %w", err)
+		}
+		result := tx.Exec("UPDATE workload_api_keys k SET revoked_at = ? FROM workloads w WHERE k.id = ? AND w.id = k.workload_id AND "+staleKeyCondition, now.UTC(), key.ID)
+		revoked = result.RowsAffected == 1
+		return result.Error
+	})
+	if err != nil {
+		return false, fmt.Errorf("workload_api_keys の更新: %w", err)
 	}
-	return result.RowsAffected == 1, nil
+	return revoked, nil
 }
