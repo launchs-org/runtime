@@ -1,0 +1,77 @@
+# 各ノードの Fluent Bit の設定(dev-docs/concepts.md の「ログ」、dev-docs/specs/07-logs.md)。
+# コンテナの標準出力と標準エラーを読み、Pod のラベルを付けて、logger の POST /ingest に JSON の配列で送る。
+# 確かめた文書(Fluent Bit 4.0.14):
+#   HTTP 出力の再送    https://docs.fluentbit.io/manual/pipeline/outputs/http
+#                      https://raw.githubusercontent.com/fluent/fluent-bit/v4.0.14/plugins/out_http/http.c
+#                      2xx は成功、408 と 429 と 5xx と通信の失敗は再送、それ以外の 4xx(401、413 を含む)は再送せずに捨てる
+#   tail と CRI        https://docs.fluentbit.io/manual/pipeline/inputs/tail
+#                      https://docs.fluentbit.io/manual/data-pipeline/parsers/multiline-parsing
+#   Kubernetes フィルタ https://docs.fluentbit.io/manual/pipeline/filters/kubernetes
+#   再送と溜め方       https://docs.fluentbit.io/manual/administration/scheduling-and-retries
+#                      https://docs.fluentbit.io/manual/administration/buffering-and-storage
+service:
+  flush: 1
+  grace: 10
+  log_level: info
+  # 送れない間は、ノードのディスクに溜める(各入力と出力の storage の設定とあわせて使う)
+  storage.path: /var/lib/fluent-bit/storage
+  storage.sync: normal
+  storage.backlog.mem_limit: 16M
+  # 再送の間隔は、既定(最大 2000 秒)だと、logger が戻っても長く待つので、最大 10 秒にする
+  scheduler.base: 1
+  scheduler.cap: 10
+  # Pod の readiness の確認に使う
+  http_server: on
+  http_listen: 0.0.0.0
+  http_port: 2020
+  health_check: on
+
+pipeline:
+  inputs:
+    - name: tail
+      path: /var/log/containers/*.log
+      tag: kube.*
+      # containerd(CRI)の形。ランタイムが 16KiB ごとに分けた行(P)を、最後の行(F)まで1行に戻す
+      multiline.parser: cri
+      # 読んだ位置を、ノードのファイルに持つ(Fluent Bit が再起動しても、続きから読む)
+      db: /var/lib/fluent-bit/tail.db
+      db.sync: normal
+      # 新しく見つけたファイルは、頭から読む(既定は末尾から。起動直後に出た行を落とさないため)
+      read_from_head: true
+      # 新しいコンテナのファイルを見つける間隔(秒)
+      refresh_interval: 5
+      # 溜める先はノードのディスク。メモリが一杯になっても、読むのを止めずにディスクに溜める
+      storage.type: filesystem
+      mem_buf_limit: 32MB
+
+  filters:
+    # Pod のラベルを付ける。利用者のログの中身や注釈で、集め方を変えられないよう、
+    # merge_log、k8s-logging.parser、k8s-logging.exclude は使わない(いずれも既定は off。ここで明示する)
+    - name: kubernetes
+      match: kube.*
+      kube_tag_prefix: kube.var.log.containers.
+      merge_log: off
+      k8s-logging.parser: off
+      k8s-logging.exclude: off
+      labels: on
+      annotations: off
+    # logger の受け取りの形(time、stream、message、instance と、4 つのラベル)にする。実行基盤の Pod のものだけを残す
+    - name: lua
+      match: kube.*
+      script: /fluent-bit/etc/shape.lua
+      call: shape
+      time_as_table: true
+
+  outputs:
+    - name: http
+      match: kube.*
+      host: ${LOGGER_HOST}
+      port: ${LOGGER_PORT}
+      uri: /ingest
+      format: json
+      # 時刻は、行の中の time に入れる。Fluent Bit の付ける date は、使わない
+      json_date_key: false
+      header: Authorization Bearer ${LOGGER_INGEST_KEY}
+      # logger に届くまで、再送をやめない(溜める上限は下の storage.total_limit_size)
+      retry_limit: no_limits
+      storage.total_limit_size: 256M

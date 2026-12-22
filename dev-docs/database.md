@@ -193,24 +193,26 @@ Workload の鍵。DB にはハッシュだけを持つ。
 
 コンテナの標準出力と標準エラー。書くのは logger だけ(読むのは runner)。
 
-| 列 | 型 | 内容 |
-|---|---|---|
-| `id` | `bigint`(identity) | |
-| `time` | `timestamptz` | コンテナが出力した時刻 |
-| `tenant_id` | `uuid` | |
-| `workload_id` | `uuid` | |
-| `instance` | `text` | Pod 名 |
-| `spec_version` | `integer` | |
-| `stream` | `text` | `stdout` / `stderr` |
-| `message` | `text` | 長すぎる行は logger が切る(上限は環境変数) |
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `bigint`(identity) | DB | |
+| `time` | `timestamptz` | logger | コンテナが出力した時刻 |
+| `xid` | `xid8` | DB | 書いたトランザクションの番号(既定値 `pg_current_xact_id()`)。追尾の順番に使う |
+| `tenant_id` | `uuid` | logger | |
+| `workload_id` | `uuid` | logger | |
+| `instance` | `text` | logger | Pod 名 |
+| `spec_version` | `integer` | logger | |
+| `stream` | `text` | logger | `stdout` / `stderr` |
+| `message` | `text` | logger | 長すぎる行は logger が切る(上限は環境変数)。末尾に `…(切り詰めました)` が付く |
 
 - `time` で日ごとに分けたパーティションテーブル(`PARTITION BY RANGE (time)`)。`PRIMARY KEY (time, id)`。
-- インデックス `(workload_id, time, id)` と `(tenant_id, time, id)`。
+- インデックス `(workload_id, time, id)`、`(tenant_id, time, id)`、`(workload_id, xid, id)`。
 - 外部キーは張らない。削除した Workload のログを保存期間まで残すため。
-- 保存期間は全体で1つ(環境変数)。logger が毎日、先の日のパーティションを作り、保存期間を過ぎた日のパーティションを丸ごと捨てる。
+- 親の表と索引は migrate の SQL で作る。日ごと(UTC)の子の表 `logs_YYYYMMDD` は、先の日付を SQL に書いておけないので、logger が作る。
+- 保存期間は全体で1つ(環境変数 `LOG_RETENTION_DAYS`、既定 7)。リーダーの logger が、起動時と 1 時間ごとに、今日から 2 日先までのパーティションを作り、日の全部が保存期間より古いパーティションを丸ごと捨てる。無い日の行が来たら、保存期間の中だけ、受け取りがその場で作る。
 - Tenant を消したら、logger が `tenants` に無い Tenant のログを消す(1 時間ごと)。
 - 一覧の cursor は `(time, id)`。
-- `follow=true` では、runner が 1 秒ごとに新しい行を読む。複数の logger が並んで書くと、コミットの順番と `id` の順番がずれて、後から前の `id` の行が見えることがある。取りこぼさないよう、直近の数秒分は読み直し、送った `id` を覚えておいて重複を省く。
+- `follow=true` では、runner が 1 秒ごとに新しい行を読む。複数の logger と複数のノードから並んで書くと、コミットの順番と `id` の順番がずれて、後から前の `id` の行が見えることがある。そこで追尾は、`xid` と `id` の順に、「動いているどのトランザクションよりも前」(`xid < pg_snapshot_xmin(pg_current_snapshot())`)の行だけを返す。後から前の行が現れないので、読み直しも重複の除去も要らない(`dev-docs/specs/07-logs.md`)。
 
 ## Kubernetes のラベル
 

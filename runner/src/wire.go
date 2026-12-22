@@ -129,7 +129,7 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	}
 	slog.InfoContext(ctx, "DB とクラスタの組み合わせを確かめました", "cluster_uid", clusterUID)
 
-	databaseHealth, err := repository.NewDatabaseHealth(db)
+	databaseHealth, err := database.NewHealth(db)
 	if err != nil {
 		return nil, err
 	}

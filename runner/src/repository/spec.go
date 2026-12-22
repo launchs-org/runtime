@@ -1,3 +1,4 @@
+// Package repository は runner が使う DB の操作を持つ。Kubernetes の操作は cluster に置く。
 package repository
 
 import (
