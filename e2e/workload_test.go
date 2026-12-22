@@ -9,6 +9,7 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -292,8 +293,9 @@ func TestWorkload_Scale(test *testing.T) {
 		test.Errorf("変えた直後は progressing のはずが %s でした", scaled.Status)
 	}
 	stopped := waitWorkload(test, created.ID, "stopped に戻ること", 90*time.Second, func(current workload) bool { return current.Status == "stopped" })
-	if stopped.ReadyCount != 0 || len(podsOf(test, tenantRow.ID, created.ID)) != 0 {
-		test.Errorf("stopped のときは Pod が残っていないはずが %+v、%d 個でした", stopped, len(podsOf(test, tenantRow.ID, created.ID)))
+	// 終わった(Succeeded か Failed の)Pod は、消える途中でまだ残っていてもよい。動いている Pod が無いことを確かめる
+	if live := livePods(test, tenantRow.ID, created.ID); stopped.ReadyCount != 0 || len(live) != 0 {
+		test.Errorf("stopped のときは動いている Pod が残っていないはずが %+v、%d 個でした", stopped, len(live))
 	}
 }
 
@@ -305,4 +307,17 @@ func assertScaledTo(test *testing.T, namespace, name string, count int32) {
 	if err != nil || *deployment.Spec.Replicas != count {
 		test.Errorf("Deployment の replicas が %d のはずが %v、%v でした", count, deployment, err)
 	}
+}
+
+// livePods は、Workload の Pod のうち、終わっていない(Succeeded でも Failed でもない)ものを返す。
+// 止めた Pod は、プロセスが終わっても、消え終わるまでしばらく残るので、数えない。
+func livePods(test *testing.T, tenantID, workloadID string) []corev1.Pod {
+	test.Helper()
+	var live []corev1.Pod
+	for _, pod := range podsOf(test, tenantID, workloadID) {
+		if pod.Status.Phase != corev1.PodSucceeded && pod.Status.Phase != corev1.PodFailed {
+			live = append(live, pod)
+		}
+	}
+	return live
 }

@@ -106,19 +106,19 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 
 ### 2b
 
-- [ ] (E2E)`nginx` を `count: 2` で作ると `running`、`ready_count: 2`、`observed_spec_version: 1` になる
-- [ ] (E2E)Pod のイメージが `image_digest` と同じ digest で、index の digest である
-- [ ] (E2E)上限を超える値、無いイメージ、不正な name は 400
-- [ ] (E2E)`count: 0` は `stopped` から始まる。台数を変えると増減し、0 で `stopped` に戻る
-- [ ] (E2E)同じ name と、削除中の name は 409(`name_taken`)。消え終わった後は作れる
-- [ ] (E2E)env と files が、秘密の値も含めてコンテナに届く。`$(NAME)` を含む args がそのまま届く
-- [ ] (E2E)秘密の値が、API の応答と DB の平文に無く、Kubernetes では Secret に入っている
-- [ ] (E2E)1MiB を超えると 400(`spec_too_large`)、数の上限を超えると 409(`quota_exceeded`)
-- [ ] (E2E)ポートがあると `internal_address` が入り、同じ Tenant から name だけで届く。ポートが無ければ Service が無い
-- [ ] (E2E)Instance の一覧に、動いている Pod が版つきで出る
-- [ ] (E2E)削除すると Deployment、Service、ConfigMap、Secret が消え、その後で 404 になる
-- [ ] (E2E)他の Tenant、kube-system、API サーバー、メタデータに届かない。クラスタの DNS で名前を引ける
-- [ ] `task check` と `task e2e` が通る
+- [x] (E2E)`nginx` を `count: 2` で作ると `running`、`ready_count: 2`、`observed_spec_version: 1` になる
+- [x] (E2E)Pod のイメージが `image_digest` と同じ digest で、index の digest である
+- [x] (E2E)上限を超える値、無いイメージ、不正な name は 400
+- [x] (E2E)`count: 0` は `stopped` から始まる。台数を変えると増減し、0 で `stopped` に戻る
+- [x] (E2E)同じ name と、削除中の name は 409(`name_taken`)。消え終わった後は作れる
+- [x] (E2E)env と files が、秘密の値も含めてコンテナに届く。`$(NAME)` を含む args がそのまま届く
+- [x] (E2E)秘密の値が、API の応答と DB の平文に無く、Kubernetes では Secret に入っている
+- [x] (E2E)1MiB を超えると 400(`spec_too_large`)、数の上限を超えると 409(`quota_exceeded`)
+- [x] (E2E)ポートがあると `internal_address` が入り、同じ Tenant から name だけで届く。ポートが無ければ Service が無い
+- [x] (E2E)Instance の一覧に、動いている Pod が版つきで出る
+- [x] (E2E)削除すると Deployment、Service、ConfigMap、Secret が消え、その後で 404 になる
+- [x] (E2E)他の Tenant、kube-system、API サーバーに届かない。クラスタの DNS で名前を引ける。インターネットには届く(制限の無い namespace の Pod を対照にして、制限のせいで届かないことも確かめた。IPv6 のリンクローカルも別 Tenant に届かない)。メタデータ(`169.254.169.254`)は、検証用のクラスタに応答する相手が無いので E2E では確かめられない(塞ぐ範囲に常に入ることは manifest のテストで確かめる)
+- [x] `task check` と `task e2e` が通る(`task e2e` は 4 回続けて通った。最後の1回前に、Scale の E2E の不安定さを直した)
 
 ## テストケース
 
