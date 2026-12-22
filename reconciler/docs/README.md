@@ -18,4 +18,4 @@ DB の「あるべき状態」を Kubernetes に反映するサービス(DB → 
 | `SECRET_ENCRYPTION_KEY` | 秘密の値を復号する鍵(base64 で 32 バイト。runner と同じ値。必須) |
 | `RUNTIME_CLASS_NAME` | 利用者のコンテナを隔離する RuntimeClass の名前。空なら付けない(起動時に警告) |
 | `INGRESS_NAMESPACE` / `EGRESS_BLOCKED_CIDRS` | Tenant の通信の制限(必須) |
-| `MAX_PODS_PER_TENANT` | Tenant の Pod の数の上限(ResourceQuota の `pods`)。既定 `150` |
+| `MAX_PODS_PER_TENANT` | Tenant の Pod の数の上限(ResourceQuota の `pods`)。既定 `50` |

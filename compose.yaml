@@ -75,6 +75,12 @@ services:
       MAX_MEMORY_MIB: ${MAX_MEMORY_MIB:-}
       MAX_EPHEMERAL_STORAGE_MIB: ${MAX_EPHEMERAL_STORAGE_MIB:-}
       MAX_DEPLOY_TIMEOUT_SECONDS: ${MAX_DEPLOY_TIMEOUT_SECONDS:-}
+      # Tenant の quota を省いたときの既定値。空なら既定値
+      DEFAULT_QUOTA_CPU_MILLIS: ${DEFAULT_QUOTA_CPU_MILLIS:-}
+      DEFAULT_QUOTA_MEMORY_MIB: ${DEFAULT_QUOTA_MEMORY_MIB:-}
+      DEFAULT_QUOTA_EPHEMERAL_STORAGE_MIB: ${DEFAULT_QUOTA_EPHEMERAL_STORAGE_MIB:-}
+      DEFAULT_QUOTA_VOLUME_GIB: ${DEFAULT_QUOTA_VOLUME_GIB:-}
+      DEFAULT_QUOTA_WORKLOADS: ${DEFAULT_QUOTA_WORKLOADS:-}
     ports:
       # ホストからのみアクセスできるようにする
       - "127.0.0.1:${RUNNER_PORT:-8080}:8080"
@@ -97,6 +103,8 @@ services:
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
       # 利用者のコンテナを隔離するための RuntimeClass(gVisor など)の名前。空なら隔離せずに動かす(起動時に警告を出す)
       RUNTIME_CLASS_NAME: ${RUNTIME_CLASS_NAME:-}
+      # Tenant の Pod の数の上限(ResourceQuota の pods)。空なら既定値(50)
+      MAX_PODS_PER_TENANT: ${MAX_PODS_PER_TENANT:-}
 
   # Kubernetes の状態を読んで DB に書き戻す(Kubernetes → DB)
   watcher:

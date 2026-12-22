@@ -127,12 +127,12 @@ func setRequiredEnv(test *testing.T) {
 	test.Setenv("MAX_PODS_PER_TENANT", "")
 }
 
-// TestConfig_MaxPodsPerTenant は、Tenant の Pod の数の上限が、既定 150 で、環境変数で変えられ、不正な値は断ることを確かめる。
+// TestConfig_MaxPodsPerTenant は、Tenant の Pod の数の上限が、既定 50 で、環境変数で変えられ、不正な値は断ることを確かめる。
 func TestConfig_MaxPodsPerTenant(test *testing.T) {
 	setRequiredEnv(test)
 	cfg, err := Load()
-	if err != nil || cfg.MaxPodsPerTenant != 150 {
-		test.Fatalf("既定は 150 のはずが %d、%v でした", cfg.MaxPodsPerTenant, err)
+	if err != nil || cfg.MaxPodsPerTenant != 50 {
+		test.Fatalf("既定は 50 のはずが %d、%v でした", cfg.MaxPodsPerTenant, err)
 	}
 	test.Setenv("MAX_PODS_PER_TENANT", "20")
 	if cfg, err = Load(); err != nil || cfg.MaxPodsPerTenant != 20 {

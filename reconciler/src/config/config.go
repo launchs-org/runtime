@@ -54,7 +54,7 @@ func Load() (Config, error) {
 	}
 	cfg.Network = network
 	// ノードの Pod の数(既定 110)を、1つの Tenant が使い切らないための上限。小さすぎると何も動かないので、1 以上にする
-	maxPods, err := strconv.Atoi(getEnv("MAX_PODS_PER_TENANT", "150"))
+	maxPods, err := strconv.Atoi(getEnv("MAX_PODS_PER_TENANT", "50"))
 	if err != nil || maxPods < 1 || maxPods > math.MaxInt32 {
 		return Config{}, fmt.Errorf("MAX_PODS_PER_TENANT は 1 以上の整数にしてください: %q", os.Getenv("MAX_PODS_PER_TENANT"))
 	}
