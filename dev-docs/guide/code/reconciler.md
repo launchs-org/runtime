@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-22 22:28 JST
+最終更新: 2026-12-22 22:34 JST
 
 [← コードの索引](README.md)
 
@@ -60,6 +60,8 @@ reconciler が使う Kubernetes の操作を持つ
 | `jobConfigName` | 関数 | job の ConfigMap と Secret の名前 |
 | `jobManifest` | 関数 | job の Workload の Job を組み立てる |
 | `Client.ApplyJob` | メソッド | job を実行させる |
+| `Client.createJob` | メソッド | 行がまだあることを確かめて、Job を止めた状態で作る |
+| `Client.deleteConfig` | メソッド | ConfigMap と Secret を名前で消す |
 | `Client.resumeJob` | メソッド | 止めてある Job を動かす |
 | `checkJobOwner` | 関数 | Job がこの Workload のもので、消している途中でないことを確かめる |
 | `Client.DeleteJob` | メソッド | Job を Foreground で消す |
@@ -230,6 +232,7 @@ reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通
 | `JobRecord` | 構造体 | DB の job の Workload の1行と、今の版の Spec、所属する Tenant の状態 |
 | `JobAction` | 型 | 1つの job に対して、この回に行うこと |
 | `JobRecord.Action` | メソッド | この job にこの回に行うことを決める |
+| `JobGuards` | 構造体 | job を作る前と、始める直前に、まだ続けてよいかを確かめる関数 |
 
 ### [probe.go](../../../reconciler/src/model/probe.go)
 
@@ -289,6 +292,7 @@ reconciler が使う DB の操作を持つ
 |---|---|---|
 | `WorkloadRepository.ListJobs` | メソッド | すべての job の Workload を、作った順に返す |
 | `WorkloadRepository.MarkJobStarted` | メソッド | job の実行を始めることを DB に残す(job_started_at。最初の時刻を残す) |
+| `WorkloadRepository.JobWanted` | メソッド | job の行がまだあり、Workload も Tenant も削除を受け付けておらず、結果が記録されていないかを返す |
 
 ### [tenant.go](../../../reconciler/src/repository/tenant.go)
 

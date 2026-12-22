@@ -49,3 +49,12 @@ func (record JobRecord) Action(now time.Time) JobAction {
 		return JobRun
 	}
 }
+
+// JobGuards は、job を作る前と、始める直前に、まだ続けてよいかを確かめる関数。
+type JobGuards struct {
+	// Wanted は、行がまだあり、削除中でないかを返す。Job を作る直前に呼ぶ。
+	// 一覧を読んだ後に消された job の、Job と Secret を作らないため
+	Wanted CreateGuard
+	// Start は、実行を始めることを DB に残し、始めてよいかを返す。
+	Start CreateGuard
+}

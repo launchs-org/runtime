@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -37,6 +38,11 @@ func newJobClient(objects ...runtime.Object) (*Client, *fake.Clientset) {
 	return client, clientset
 }
 
+// starting は、作る前は続けてよく、始めるときは start の答えを返す guards。
+func starting(start model.CreateGuard) model.JobGuards {
+	return model.JobGuards{Wanted: alwaysWanted, Start: start}
+}
+
 // getJob は、偽物の Job を読む。
 func getJob(test *testing.T, clientset *fake.Clientset) *batchv1.Job {
 	test.Helper()
@@ -69,11 +75,12 @@ func TestClient_ApplyJob(test *testing.T) {
 		order = actionNames(clientset)
 		return true, nil
 	}
-	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, mark); err != nil {
+	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, starting(mark)); err != nil {
 		test.Fatal(err)
 	}
-	want := []string{"create jobs", "create configmaps", "create secrets"}
-	if len(order) != 3 || order[0] != want[0] || order[1] != want[1] || order[2] != want[2] {
+	// 同じ名前の残りを消してから作る
+	want := []string{"create jobs", "delete configmaps", "delete secrets", "create configmaps", "create secrets"}
+	if !slices.Equal(order, want) {
 		test.Fatalf("始めた記録の前に %v のはずが %v でした", want, order)
 	}
 	job := getJob(test, clientset)
@@ -87,7 +94,7 @@ func TestClient_ApplyJob(test *testing.T) {
 
 	// 動いている Job には何もしない
 	before := len(actionNames(clientset))
-	if err := client.ApplyJob(test.Context(), testJob(), true, testOpen, guard(false, errors.New("呼ばれないはず"))); err != nil || len(actionNames(clientset)) != before {
+	if err := client.ApplyJob(test.Context(), testJob(), true, testOpen, starting(guard(false, errors.New("呼ばれないはず")))); err != nil || len(actionNames(clientset)) != before {
 		test.Errorf("何も書かないはずが %v、%v でした", actionNames(clientset)[before:], err)
 	}
 }
@@ -95,25 +102,34 @@ func TestClient_ApplyJob(test *testing.T) {
 // TestClient_ApplyJobGuards は、始めた後に Job が無い場合、始めてはいけない場合、他のものがある場合を確かめる。
 func TestClient_ApplyJobGuards(test *testing.T) {
 	client, clientset := newJobClient()
-	if err := client.ApplyJob(test.Context(), testJob(), true, testOpen, alwaysWanted); err != nil || len(actionNames(clientset)) != 0 {
+	if err := client.ApplyJob(test.Context(), testJob(), true, testOpen, starting(alwaysWanted)); err != nil || len(actionNames(clientset)) != 0 {
 		test.Errorf("始めた後に Job が無ければ、作らないはずが %v、%v でした", actionNames(clientset), err)
 	}
-
-	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, guard(false, nil)); err != nil || !*getJob(test, clientset).Spec.Suspend {
-		test.Errorf("削除中なら止めたままのはずが %v でした", err)
+	gone := model.JobGuards{Wanted: guard(false, nil), Start: alwaysWanted}
+	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, gone); err != nil || len(actionNames(clientset)) != 0 {
+		test.Errorf("行が消えていれば、何も作らないはずが %v、%v でした", actionNames(clientset), err)
 	}
 	failure := errors.New("DB の失敗")
-	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, guard(false, failure)); !errors.Is(err, failure) || !*getJob(test, clientset).Spec.Suspend {
+	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, starting(guard(false, failure))); !errors.Is(err, failure) || !*getJob(test, clientset).Spec.Suspend {
 		test.Errorf("記録に失敗したら止めたままのはずが %v でした", err)
 	}
 	// 途中で落ちた所から続ける
-	if err := client.ApplyJob(test.Context(), testJob(), true, testOpen, alwaysWanted); err != nil || *getJob(test, clientset).Spec.Suspend {
+	if err := client.ApplyJob(test.Context(), testJob(), true, testOpen, starting(alwaysWanted)); err != nil || *getJob(test, clientset).Spec.Suspend {
 		test.Errorf("止まっている Job は続きから動かすはずが %v でした", err)
+	}
+
+	// 始める直前に消されたら、作った Job を消す(行が無いと、誰も消さないため)
+	client, clientset = newJobClient()
+	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, starting(guard(false, nil))); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := clientset.BatchV1().Jobs(testJob().Namespace()).Get(test.Context(), "migrate", metav1.GetOptions{}); err == nil {
+		test.Error("Job が残っています")
 	}
 
 	foreign := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "migrate", Namespace: testJob().Namespace()}, Spec: batchv1.JobSpec{Suspend: ptr.To(true)}}
 	client, clientset = newJobClient(foreign)
-	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, alwaysWanted); !errors.Is(err, ErrNotOwned) {
+	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, starting(alwaysWanted)); !errors.Is(err, ErrNotOwned) {
 		test.Errorf("ErrNotOwned のはずが %v でした", err)
 	}
 	if gone, err := client.DeleteJob(test.Context(), testJob().Ref()); gone || !errors.Is(err, ErrNotOwned) || len(actionNames(clientset)) != 0 {
@@ -127,7 +143,7 @@ func TestClient_DeleteJob(test *testing.T) {
 	if gone, err := client.DeleteJob(test.Context(), testJob().Ref()); !gone || err != nil {
 		test.Fatalf("無ければ true のはずが %v、%v でした", gone, err)
 	}
-	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, alwaysWanted); err != nil {
+	if err := client.ApplyJob(test.Context(), testJob(), false, testOpen, starting(alwaysWanted)); err != nil {
 		test.Fatal(err)
 	}
 	if gone, err := client.DeleteJob(test.Context(), testJob().Ref()); gone || err != nil {

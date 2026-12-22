@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-22 22:28 JST
+最終更新: 2026-12-22 22:34 JST
 
 [← コードの索引](README.md)
 
@@ -116,6 +116,7 @@ watcher が使うモデルを持つ(Kubernetes の様子から、Tenant の状�
 | `JobState` | 構造体 | 判断した job の状態 |
 | `JobObservation.Judge` | メソッド | job の状態を判断する |
 | `JobObservation.judgeRunning` | メソッド | Job の条件がまだ終わりでないときの判断 |
+| `Job.carriedCodes` | メソッド | DB にある理由の code を返す |
 | `JobState.finish` | メソッド | 終わった状態にする |
 | `JobObservation.problemCodes` | メソッド | Instance に見つかった理由を集める |
 | `JobObservation.lastExitCode` | メソッド | 最後に終わった Instance の終了コードを返す |

@@ -15,6 +15,8 @@ import (
 type JobSource interface {
 	// ListJobs は、すべての job の Workload を返す。
 	ListJobs(ctx context.Context) ([]model.JobRecord, error)
+	// JobWanted は、行がまだあり、削除中でも記録済みでもないかを返す。
+	JobWanted(ctx context.Context, id sharedmodel.WorkloadID) (bool, error)
 	// MarkJobStarted は、実行を始めることを残す。始めてはいけない(削除中など)なら false。
 	MarkJobStarted(ctx context.Context, id sharedmodel.WorkloadID, now time.Time) (bool, error)
 }
@@ -22,7 +24,7 @@ type JobSource interface {
 // JobCluster は、job を Kubernetes に反映する操作(cluster が満たす)。
 type JobCluster interface {
 	// ApplyJob は、job を実行させる。started なのに Job が無ければ、何もしない。
-	ApplyJob(ctx context.Context, workload model.Workload, started bool, open model.Opener, markStarted model.CreateGuard) error
+	ApplyJob(ctx context.Context, workload model.Workload, started bool, open model.Opener, guards model.JobGuards) error
 	// DeleteJob は Job を消す。もう無ければ true。
 	DeleteJob(ctx context.Context, ref model.WorkloadRef) (bool, error)
 }
@@ -85,8 +87,9 @@ func (step *JobStep) reconcile(ctx context.Context, record model.JobRecord) erro
 		if err != nil {
 			return fmt.Errorf("Spec の復元: %w", err)
 		}
-		return step.cluster.ApplyJob(ctx, workload, record.StartedAt != nil, step.open, func(ctx context.Context) (bool, error) {
-			return step.source.MarkJobStarted(ctx, record.ID, step.now())
+		return step.cluster.ApplyJob(ctx, workload, record.StartedAt != nil, step.open, model.JobGuards{
+			Wanted: func(ctx context.Context) (bool, error) { return step.source.JobWanted(ctx, record.ID) },
+			Start:  func(ctx context.Context) (bool, error) { return step.source.MarkJobStarted(ctx, record.ID, step.now()) },
 		})
 	default:
 		return nil

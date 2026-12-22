@@ -32,10 +32,18 @@ func (fake *fakeJobs) MarkJobStarted(_ context.Context, id sharedmodel.WorkloadI
 	return true, nil
 }
 
+// JobWanted は続けてよいと答える。
+func (fake *fakeJobs) JobWanted(context.Context, sharedmodel.WorkloadID) (bool, error) {
+	return true, nil
+}
+
 // ApplyJob は記録して、始める記録を呼ぶ。
-func (fake *fakeJobs) ApplyJob(ctx context.Context, workload model.Workload, started bool, _ model.Opener, mark model.CreateGuard) error {
+func (fake *fakeJobs) ApplyJob(ctx context.Context, workload model.Workload, started bool, _ model.Opener, guards model.JobGuards) error {
 	fake.applied, fake.started = append(fake.applied, workload.ID), append(fake.started, started)
-	if _, err := mark(ctx); err != nil {
+	if _, err := guards.Wanted(ctx); err != nil {
+		return err
+	}
+	if _, err := guards.Start(ctx); err != nil {
 		return err
 	}
 	return fake.err

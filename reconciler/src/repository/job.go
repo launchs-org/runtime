@@ -35,3 +35,14 @@ func (repo *WorkloadRepository) MarkJobStarted(ctx context.Context, id sharedmod
 	}
 	return result.RowsAffected == 1, nil
 }
+
+// JobWanted は、job の行がまだあり、Workload も Tenant も削除を受け付けておらず、結果が記録されていないかを返す。
+func (repo *WorkloadRepository) JobWanted(ctx context.Context, id sharedmodel.WorkloadID) (bool, error) {
+	var count int64
+	err := repo.query(ctx, sharedmodel.WorkloadTypeJob).
+		Where("w.id = ? AND w.delete_requested_at IS NULL AND w.finished_at IS NULL AND t.delete_requested_at IS NULL", id.String()).Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("job の確認: %w", err)
+	}
+	return count > 0, nil
+}

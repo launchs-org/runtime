@@ -44,25 +44,24 @@ func jobManifest(workload model.Workload, runtimeClass string) *batchv1.Job {
 
 // ApplyJob は、job を実行させる。順番は次のとおりで、途中で落ちても、次の回に続きから行く。
 //
-//  1. Job を止めた状態で作る
-//  2. その UID を持ち主にして ConfigMap と Secret を作る
-//  3. markStarted で、実行を始めたことを DB に残す
+//  1. 行がまだあることを確かめて、Job を止めた状態で作る
+//  2. その UID を持ち主にして ConfigMap と Secret を作り直す
+//  3. guards.Start で、実行を始めたことを DB に残す(始めてはいけなければ、Job を消す)
 //  4. Job を動かす(suspend を外す)
 //
 // started(DB に始めた記録がある)のに Job が無ければ、作り直さない。同じ処理をもう一度動かさないため
 // (watcher が failed にする)。動き出した Job には触らない。
-func (client *Client) ApplyJob(ctx context.Context, workload model.Workload, started bool, open model.Opener, markStarted model.CreateGuard) error {
+func (client *Client) ApplyJob(ctx context.Context, workload model.Workload, started bool, open model.Opener, guards model.JobGuards) error {
 	api := client.Clientset().BatchV1().Jobs(workload.Namespace())
 	existing, err := api.Get(ctx, workload.Name, metav1.GetOptions{})
 	switch {
 	case apierrors.IsNotFound(err) && started:
 		return nil
 	case apierrors.IsNotFound(err):
-		existing, err = api.Create(ctx, jobManifest(workload, client.runtimeClass), metav1.CreateOptions{})
-		if err != nil {
-			return fmt.Errorf("Job の作成: %w", err)
+		existing, err = client.createJob(ctx, workload, guards.Wanted)
+		if err != nil || existing == nil {
+			return err
 		}
-		slog.InfoContext(ctx, "Job を作りました", "workload_id", workload.ID.String(), "tenant_id", workload.TenantID.String())
 	case err != nil:
 		return fmt.Errorf("Job の取得: %w", err)
 	}
@@ -72,18 +71,56 @@ func (client *Client) ApplyJob(ctx context.Context, workload model.Workload, sta
 	if !ptr.Deref(existing.Spec.Suspend, false) {
 		return nil
 	}
+	// 消された Job の持ち物の ConfigMap と Secret が同じ名前で残っていると、「作ってある」と取り違えた後で消される。
+	// 読む権限が無いので、まだ動かしていない間に、消して作り直す
+	if err := client.deleteConfig(ctx, workload.Namespace(), jobConfigName(workload)); err != nil {
+		return err
+	}
 	if err := client.createConfig(ctx, workload, open, existing); err != nil {
 		return err
 	}
-	wanted, err := markStarted(ctx)
+	wanted, err := guards.Start(ctx)
 	if err != nil {
 		return fmt.Errorf("始めた記録: %w", err)
 	}
 	if !wanted {
-		slog.InfoContext(ctx, "行が消えたか削除中なので、job を始めません", "workload_id", workload.ID.String())
-		return nil
+		// 行が消えていると、この後は誰も消さないので、ここで消す
+		slog.InfoContext(ctx, "行が消えたか削除中なので、job を始めずに消します", "workload_id", workload.ID.String())
+		_, err := client.DeleteJob(ctx, workload.Ref())
+		return err
 	}
 	return client.resumeJob(ctx, workload.Ref(), existing)
+}
+
+// createJob は、行がまだあることを確かめて、Job を止めた状態で作る。作ってはいけないなら nil(失敗ではない)。
+func (client *Client) createJob(ctx context.Context, workload model.Workload, stillWanted model.CreateGuard) (*batchv1.Job, error) {
+	wanted, err := stillWanted(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("作る前の確認: %w", err)
+	}
+	if !wanted {
+		slog.InfoContext(ctx, "行が消えたか削除中なので、Job を作りません", "workload_id", workload.ID.String())
+		return nil, nil
+	}
+	created, err := client.Clientset().BatchV1().Jobs(workload.Namespace()).Create(ctx, jobManifest(workload, client.runtimeClass), metav1.CreateOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("Job の作成: %w", err)
+	}
+	slog.InfoContext(ctx, "Job を作りました", "workload_id", workload.ID.String(), "tenant_id", workload.TenantID.String())
+	return created, nil
+}
+
+// deleteConfig は、ConfigMap と Secret を名前で消す。無ければ何もしない。
+func (client *Client) deleteConfig(ctx context.Context, namespace, name string) error {
+	err := client.Clientset().CoreV1().ConfigMaps(namespace).Delete(ctx, name, metav1.DeleteOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("ConfigMap の削除: %w", err)
+	}
+	err = client.Clientset().CoreV1().Secrets(namespace).Delete(ctx, name, metav1.DeleteOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("Secret の削除: %w", err)
+	}
+	return nil
 }
 
 // resumeJob は、止めてある Job を動かす。作った直後は controller が status を書き換えるので、読み直してから置き換える。

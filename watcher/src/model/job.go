@@ -84,20 +84,22 @@ type JobState struct {
 func (observation JobObservation) Judge(job Job, now time.Time) (JobState, bool) {
 	state := JobState{Status: JobRunning, ObservedGeneration: job.Generation}
 	codes := observation.problemCodes(now)
+	// 終わるときには Instance が消えていることがあるので、実行中に書いた理由を引き継ぐ
+	carried := append(job.carriedCodes(), codes...)
 	switch {
 	case !observation.Found && job.StartedAt == nil:
 		return JobState{}, false
 	case !observation.Found:
-		return state.finish(JobFailed, append(codes, model.ReasonJobFailed), nil, now), true
+		return state.finish(JobFailed, append(carried, model.ReasonJobFailed), nil, now), true
 	case observation.Complete:
 		succeeded := 0
 		return state.finish(JobSucceeded, nil, &succeeded, now), true
 	case observation.Failed:
-		cause := model.ReasonJobFailed
 		if observation.DeadlineExceeded {
-			cause = model.ReasonJobTimeout
+			// 時間切れで止められた回の終了コードは分からないので、前の回の値を返さない
+			return state.finish(JobFailed, append(carried, model.ReasonJobTimeout), nil, now), true
 		}
-		return state.finish(JobFailed, append(codes, cause), observation.lastExitCode(), now), true
+		return state.finish(JobFailed, append(carried, model.ReasonJobFailed), observation.lastExitCode(), now), true
 	}
 	return observation.judgeRunning(job, state, codes, now), true
 }
@@ -118,6 +120,15 @@ func (observation JobObservation) judgeRunning(job Job, state JobState, codes []
 		}
 	}
 	return state
+}
+
+// carriedCodes は、DB にある理由の code を返す。
+func (job Job) carriedCodes() []string {
+	codes := make([]string, 0, len(job.Reasons))
+	for _, reason := range job.Reasons {
+		codes = append(codes, reason.Code)
+	}
+	return codes
 }
 
 // finish は、終わった状態にする。
