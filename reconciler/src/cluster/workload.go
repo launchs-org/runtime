@@ -71,19 +71,25 @@ func (client *Client) ApplyWorkload(ctx context.Context, workload model.Workload
 	drift := detectDrift(existing, desired, hash)
 	short := int(existing.Status.AvailableReplicas) < workload.Count
 	// 0 台にするときは、ConfigMap と Secret が要らないので作らない(復号に失敗しても、止められるようにするため)
+	var configErr error
 	if workload.Count > 0 && (drift.hashChanged || short) {
-		if err := client.createConfig(ctx, workload, open, existing); err != nil {
-			return err
-		}
+		configErr = client.createConfig(ctx, workload, open, existing)
 	}
+	// 新しい中身(ハッシュが変わった)の ConfigMap と Secret が無いまま、置き換えない。
+	// ハッシュが同じなら、作り直しを試しただけ(その版のものは作ってあるはず)なので、失敗しても、
+	// 台数や手で変えられた項目の反映は続ける。失敗は最後に返す
+	if configErr != nil && drift.hashChanged {
+		return configErr
+	}
+	// Service の失敗(他のものと名前がぶつかるなど)では、Deployment を置き換えない(今までどおり)
 	if err := client.ensureService(ctx, workload, existing); err != nil {
-		return err
+		return errors.Join(configErr, err)
 	}
 	if !drift.changed {
-		return nil
+		return configErr
 	}
 	desired.ObjectMeta = withHash(desired.ObjectMeta, hash)
-	return client.replaceDeployment(ctx, workload.Ref(), decided, desired)
+	return errors.Join(configErr, client.replaceDeployment(ctx, workload.Ref(), decided, desired))
 }
 
 // checkOwner は、Deployment がこの Workload のもので、消している途中でないことを確かめる。

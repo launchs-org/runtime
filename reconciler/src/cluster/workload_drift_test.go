@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -9,7 +10,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/launchs-org/reconciler/model"
 	sharedmodel "github.com/launchs-org/shared/model"
+	"github.com/launchs-org/shared/secret"
 )
 
 // appliedWorkload は、Workload を1回反映し、Pod が準備できた状態(台数がそろった)にして返す。
@@ -261,4 +264,70 @@ func TestClient_ApplyWorkloadDecryptFailure(test *testing.T) {
 			}
 		}
 	})
+}
+
+// TestClient_ApplyWorkloadConfigRetryFailure は、ハッシュが変わっていない回(台数が足りないので作り直しを試すだけ)では、
+// 復号に失敗しても、台数、手で変えられた項目、Service の反映を続け、失敗は最後に返すことを確かめる。
+func TestClient_ApplyWorkloadConfigRetryFailure(test *testing.T) {
+	test.Run("台数を増やす回: 使える台数 0、count 3 → 1 で、復号に失敗しても replicas が 1 になり、エラーも返る", func(test *testing.T) {
+		client, clientset := newWorkloadClient()
+		if err := client.ApplyWorkload(test.Context(), withCount(testWorkload(), 3), testOpen, alwaysWanted); err != nil {
+			test.Fatal(err)
+		}
+		clientset.ClearActions()
+		err := client.ApplyWorkload(test.Context(), withCount(testWorkload(), 1), failingOpen, alwaysWanted)
+		if !errors.Is(err, secret.ErrDecrypt) {
+			test.Fatalf("復号の失敗が返るはずが %v でした", err)
+		}
+		if got := *getDeployment(test, clientset, "web").Spec.Replicas; got != 1 {
+			test.Errorf("replicas が 1 になるはずが %d でした", got)
+		}
+	})
+	test.Run("手で変えられた項目も、同じ条件で戻る", func(test *testing.T) {
+		client, clientset := newWorkloadClient()
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
+			test.Fatal(err)
+		}
+		tamperDeployment(test, clientset, func(deployment *appsv1.Deployment) { deployment.Spec.Paused = true })
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), failingOpen, alwaysWanted); err == nil {
+			test.Error("復号の失敗が返るはずです")
+		}
+		if getDeployment(test, clientset, "web").Spec.Paused {
+			test.Error("paused が戻るはずです")
+		}
+	})
+	test.Run("Service も、同じ条件で戻る", func(test *testing.T) {
+		client, clientset := newWorkloadClient()
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
+			test.Fatal(err)
+		}
+		api := clientset.CoreV1().Services(testTenant().Namespace())
+		service, _ := api.Get(test.Context(), "web", metav1.GetOptions{})
+		service.Spec.Type = corev1.ServiceTypeNodePort
+		if _, err := api.Update(test.Context(), service, metav1.UpdateOptions{}); err != nil {
+			test.Fatal(err)
+		}
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), failingOpen, alwaysWanted); err == nil {
+			test.Error("復号の失敗が返るはずです")
+		}
+		if fixed, _ := api.Get(test.Context(), "web", metav1.GetOptions{}); fixed.Spec.Type != corev1.ServiceTypeClusterIP {
+			test.Error("Service の type が戻るはずです")
+		}
+	})
+	test.Run("ハッシュが変わった回(新しい版)は、今までどおり、置き換えずに止まる", func(test *testing.T) {
+		client, clientset := newWorkloadClient()
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
+			test.Fatal(err)
+		}
+		clientset.ClearActions()
+		if err := client.ApplyWorkload(test.Context(), testWorkloadVersion(2), failingOpen, alwaysWanted); err == nil || writes(clientset) != "" {
+			test.Errorf("何も書かず失敗するはずが %v、%s でした", err, writes(clientset))
+		}
+	})
+}
+
+// withCount は、台数を変えた Workload を返す。
+func withCount(workload model.Workload, count int) model.Workload {
+	workload.Count = count
+	return workload
 }
