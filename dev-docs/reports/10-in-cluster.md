@@ -11,9 +11,9 @@
 
 | 確認 | 結果 | どのコミットで |
 |---|---|---|
-| `task check` | 通った | この報告書を足す前の、同じ中身 |
-| `task e2e` | 通った(377 秒、1 回) | 同上。9a と 9b のレビューの直しは、まだ入っていない |
-| `task k3s:up` の 2 回目(更新の手順) | 通った。その後の `TestPlatform_Network`、`TestRBAC_*`、`TestDowntime_*` も通った | 同上 |
+| `task check` | 通った | 5b1e2ad と同じ中身 |
+| `task e2e` | 通った(438 秒)。その前の 1 回は、Collector のログを読む 3 つが落ちた(下の表) | 5b1e2ad(9a〜9c とそのレビューの直しを含む) |
+| `task k3s:up` の 2 回目(更新の手順) | 通った。その後の `TestPlatform_Network`、`TestRBAC_*`、`TestDowntime_*` も通った | レビューの直しの前 |
 
 ## 受け入れ条件と、確かめたテスト
 
