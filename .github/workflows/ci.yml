@@ -73,6 +73,10 @@ jobs:
           cache-dependency-path: "**/go.sum"
       - name: Task を入れる
         run: go install github.com/go-task/task/v3/cmd/task@${{ env.TASK_VERSION }}
+      # k3s のコンテナの中の modprobe は、モジュールが圧縮されていると読めないことがある。
+      # br_netfilter が無いと、同じノードの Pod どうしに NetworkPolicy が効かないおそれがあるので、ホストで先に読み込む
+      - name: br_netfilter を読み込む
+        run: sudo modprobe br_netfilter
       - name: task e2e
         run: task e2e
       - name: 失敗したときのログ
