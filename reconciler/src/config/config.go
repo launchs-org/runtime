@@ -28,6 +28,7 @@ type Config struct {
 
 	StorageClassName       string // 専有の Volume のストレージクラス。空ならクラスタの既定
 	SharedStorageClassName string // 共有の Volume のストレージクラス。空ならクラスタの既定
+	IngressClassName       string // Route の Ingress の種類。空ならクラスタの既定
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無い場合や、値が不正な場合はエラーを返す。
@@ -42,6 +43,7 @@ func Load() (Config, error) {
 
 		StorageClassName:       os.Getenv("STORAGE_CLASS_NAME"),
 		SharedStorageClassName: os.Getenv("SHARED_STORAGE_CLASS_NAME"),
+		IngressClassName:       os.Getenv("INGRESS_CLASS_NAME"),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL が設定されていません")

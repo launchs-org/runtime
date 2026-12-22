@@ -107,10 +107,11 @@ task k3s:down                                # 全部消す(DB のデータも)
 | API | `http://127.0.0.1:18080` |
 | API の鍵(検証専用) | `e2e-paas-api-key-00000000000000000000` |
 | logger | `http://127.0.0.1:18081` |
+| Route の入口(Traefik) | `http://127.0.0.1:18084`(`Host` ヘッダーに Route の host を付ける) |
 | PostgreSQL | `127.0.0.1:15433`(利用者、パスワード、DB 名とも `runner`) |
 | Kubernetes の API | `127.0.0.1:16443`(kubeconfig は `.k3s/kubeconfig.host`) |
 
-検証環境は 2 つまで同時に立てられる(作業ツリーを 2 つ使うとき)。`K3S_SLOT=1` を `task k3s:up`、`task e2e`、`task k3s:down` のどれにも付ける。スロット 1 のポートは、API が 18082、logger が 18083、PostgreSQL が 15434、Kubernetes が 16444。下の `docker compose` のコマンドには `K3S_PROJECT=launchs-k3s-1` も付ける。
+検証環境は 2 つまで同時に立てられる(作業ツリーを 2 つ使うとき)。`K3S_SLOT=1` を `task k3s:up`、`task e2e`、`task k3s:down` のどれにも付ける。スロット 1 のポートは、API が 18082、logger が 18083、Route の入口が 18085、PostgreSQL が 15434、Kubernetes が 16444。下の `docker compose` のコマンドには `K3S_PROJECT=launchs-k3s-1` も付ける。
 
 正しく起動すると、ログに migrate の「DB とクラスタの組み合わせを確かめました」と、reconciler と watcher の「リーダーになりました」が出る。
 

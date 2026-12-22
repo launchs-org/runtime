@@ -28,6 +28,7 @@ var env struct { //nolint:gochecknoglobals // 上のとおり
 	runner      string               // runner のコンテナの名前(ログを確かめる)
 	loggerURL   string               // logger の URL(ホストの 127.0.0.1 に出したもの)
 	loggerKey   string               // logger の受け取りの鍵(task k3s:up が作ったもの)
+	ingress     string               // Ingress コントローラーの HTTP の入口(host:port)
 	dockerCIDR  string               // Docker のネットワークの範囲(スロットで変わる)
 	logger      string               // logger のコンテナの名前(止めて、また起動する。ログを確かめる)
 	kube        kubernetes.Interface // 検証用の k3s
@@ -53,6 +54,7 @@ func setup() error {
 		"E2E_LOGGER_URL":          &env.loggerURL,
 		"E2E_LOGGER_INGEST_KEY":   &env.loggerKey,
 		"E2E_LOGGER_CONTAINER":    &env.logger,
+		"E2E_INGRESS_ADDRESS":     &env.ingress,
 		"E2E_DOCKER_CIDR":         &env.dockerCIDR,
 	}
 	for key, target := range required {

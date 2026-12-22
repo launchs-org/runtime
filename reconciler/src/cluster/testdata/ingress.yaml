@@ -1,0 +1,34 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    launchs.org/route-generation: "2"
+    traefik.ingress.kubernetes.io/router.priority: "1004"
+  labels:
+    app.kubernetes.io/managed-by: runner
+    launchs.org/route-id: 0190a1b2-0000-7000-8000-0000000000dd
+    launchs.org/tenant-id: 0190a1b2-0000-7000-8000-000000000001
+  name: r-0190a1b2-0000-7000-8000-0000000000dd
+  namespace: t-0190a1b2-0000-7000-8000-000000000001
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: a.example.com
+    http:
+      paths:
+      - backend:
+          service:
+            name: api
+            port:
+              number: 8080
+        path: /api
+        pathType: Exact
+      - backend:
+          service:
+            name: api
+            port:
+              number: 8080
+        path: /api/
+        pathType: Prefix
+status:
+  loadBalancer: {}

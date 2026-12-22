@@ -33,7 +33,7 @@ services:
   k3s:
     image: rancher/k3s:v1.34.1-k3s1
     # --tls-san k3s は実行基盤のコンテナが https://k3s:6443 で接続するために必要
-    command: server --tls-san k3s --disable traefik --disable metrics-server
+    command: server --tls-san k3s --disable metrics-server
     # コンテナの中でコンテナを動かすために必要
     privileged: true
     volumes:
@@ -45,6 +45,8 @@ services:
     ports:
       # E2E テストがホストから接続するため(ホストからのみ)
       - "127.0.0.1:${K3S_API_PORT:-16443}:6443"
+      # Ingress コントローラー(k3s 付属の Traefik)の HTTP の入口。Route を確かめるため
+      - "127.0.0.1:${K3S_HTTP_PORT:-18084}:80"
     # default の ServiceAccount ができるまで待つ(Pod を作れる状態になった目印)
     healthcheck:
       test: ["CMD-SHELL", "kubectl get serviceaccount default"]

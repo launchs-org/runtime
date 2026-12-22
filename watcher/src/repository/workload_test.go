@@ -156,6 +156,17 @@ func TestWorkloadRepository_Delete(test *testing.T) {
 	if err := repo.Delete(test.Context(), workloadOne); err != nil {
 		test.Fatal(err)
 	}
+	// 向いている Route の行が残っている間は、失敗にせず、消さずに待つ
+	insertRoute(test, db, workloadTwo)
+	if err := repo.Delete(test.Context(), workloadTwo); err != nil {
+		test.Fatal(err)
+	}
+	if waiting, err := repo.List(test.Context()); err != nil || len(waiting) != 2 {
+		test.Fatalf("Route が残っている間は 2 件のはずが %d 件、%v でした", len(waiting), err)
+	}
+	if err := db.Exec("DELETE FROM routes").Error; err != nil {
+		test.Fatal(err)
+	}
 	if err := repo.Delete(test.Context(), workloadTwo); err != nil {
 		test.Fatal(err)
 	}

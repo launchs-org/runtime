@@ -140,8 +140,11 @@ func (repo *WorkloadRepository) UpdateState(ctx context.Context, id sharedmodel.
 
 // Delete は、消え終わった Workload の行を消す。specs は外部キーの CASCADE で一緒に消える。
 // 削除を受け付けた行だけを消す(受け付けていない行を、誤って消さないため)。
+// 向いている Route の行(削除中)が残っていれば、消さずに次の回に回す(外部キーがあり、消そうとすると失敗になるため)。
 func (repo *WorkloadRepository) Delete(ctx context.Context, id sharedmodel.WorkloadID) error {
-	err := repo.db.WithContext(ctx).Table(workloadsTable).Where("id = ? AND delete_requested_at IS NOT NULL", id.String()).Delete(&workloadView{}).Error
+	err := repo.db.WithContext(ctx).Table(workloadsTable).
+		Where("id = ? AND delete_requested_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM routes r WHERE r.workload_id = workloads.id)", id.String()).
+		Delete(&workloadView{}).Error
 	if err != nil {
 		return fmt.Errorf("workloads の行の削除: %w", err)
 	}

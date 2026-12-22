@@ -12,8 +12,8 @@
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
 | runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 7b(ログの一覧と追尾の API)。段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
-| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
-| watcher | Kubernetes → DB(状態の書き戻し) | 段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 6(Route の Ingress)。段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
+| watcher | Kubernetes → DB(状態の書き戻し) | 段階 6(Route の状態)。段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | Fluent Bit からログを受け取って DB に書く(Kubernetes は使わない)。リーダーの1台が、パーティションの作成と古いログの片付けも行う | 段階 7a(受け取りと片付け。取得の API は 7b) |
 | backend | PaaS | 未着手 |
 
@@ -188,6 +188,9 @@ dev-docs/             開発者向けドキュメント
 - runner は `routes` を DB に書く。host と path は使える文字を並べて許す(`runner/src/model/route_address.go`)。Ingress コントローラーが path をルールの文にそのまま埋め込むので、バッククォートなどを通すと、他の Tenant の host を奪えるため。
 - 作成と付け替えは、向け先の Workload を `FOR SHARE` でロックし、今の版の http のポートかを確かめる。Workload の削除、デプロイ、巻き戻しは、Workload を `FOR UPDATE` でロックした後に、向いている Route(削除を受け付けたものは除く)を確かめて 409 にする。
 - `generation` と `observed_generation` が違う間、API は `creating` を返す(付け替えた直後に、古い向け先のまま `ready` と返さないため)。
+- reconciler の Step `route`(Volume の後、Workload の前): Ingress(名前は `r-` + ID)を作る、置き換える、消す。path は `Exact` の `/api` と `Prefix` の `/api/` の2つに分ける(Traefik の `Prefix` は文字列の前方一致のため)。優先順位は注釈 `traefik.ingress.kubernetes.io/router.priority` で、path の長い方を勝たせる。種類は `INGRESS_CLASS_NAME`(空ならクラスタの既定)。向け先のポートの番号は、反映し終わった版(`observed_spec_version`)のものを先に使う。
+- watcher の Step `route`(Workload の前): Ingress の注釈 `launchs.org/route-generation` が `routes.generation` と同じなら `ready`。削除を受け付けた行は、Ingress が無くなってから消す。Route の行が残っている間は、向け先の Workload の行を消さない(外部キーがあるため)。
+- 検証用の k3s は、付属の Traefik を使い、その HTTP の入口を `127.0.0.1:18084`(スロット 1 は 18085)に出す。
 
 ## API の認証
 
