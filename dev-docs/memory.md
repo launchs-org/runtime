@@ -113,6 +113,7 @@
 - 2026-12-22: 段階 2b のレビューの指摘を直した。ConfigMap と Secret の名前に持ち主の UID の先頭 8 文字を入れ、置き換えの前に読み直して UID と世代を確かめる。差の検出は注釈のハッシュ(台数を除く)と DeepDerivative と、0 値の別の比較。復号は作る直前だけ。台数がそろうまで ConfigMap と Secret を毎回作ろうとする。所有の判定は `WorkloadID.OwnedBy` の1つ。Tenant の反映が失敗した回は、その Tenant の Workload を反映しない(削除は行う。`TenantResults`)。watcher は終わった Pod を数えず、持ち主の違うものは失敗にし、新しい世代の判断を古い判断で上書きしない。ResourceQuota に pods、NET_RAW を外す、QPS 100。runner は files の path 合計 1024 バイト、memory_mib 16 以上(`MAX_MEMORY_MIB` が 16 未満なら起動しない)。k3s は `task k3s:ip6tables` でノードの IPv6 を塞ぐ。informer への移行は段階 9。
 - 2026-12-22(決めたこと): ハッシュは台数を除いた中身で作り、台数は replicas そのもので比べる(台数だけを変える回と、新しい中身を作る回を区別し、0 台や台数を減らす回が復号に頼らないため)。
 
+- 2026-12-22: 段階 3a のレビューの指摘を直した。ポートの名前は通信の種類と番号(`t80`、`u53`)にし、入れ替えが終わるまで Service に今のポートを残す(合計 100 個まで、`targetPort` は今のまま)。ConfigMap と Secret の名前に Spec の行の指紋を足す。`minReadySeconds: 10`。置き換える直前に `generation` を確かめる。watcher の `stopped` に Pod のひな形の版の条件を足す。`restart_generation` を書く列に足した。今の版の行が無いのは 500。Spec の一覧は 8MiB で切る。秘密でない項目が違えば復号しない。
 - 2026-12-22: 段階 3a(デプロイと巻き戻し)を runner/deploy で実装した。比較は model の純粋なメソッド(`Spec.SameContent`)で、復号は service が渡す関数。デプロイの保存は、Tenant を FOR SHARE、Workload を FOR UPDATE でロックした後に、別の文で今の版と一番大きい版を読む。同じ中身のデプロイ、今の版への巻き戻し、同じ台数への変更は何も書かない。コンテナのポートに name から作る短い名前を付け、Service の targetPort をその名前にし、ポートの無い版では Service を消す。
 - 2026-12-22(決めたこと): 巻き戻しの版が int32 を超えるときは 404(DB を呼ばない)。`version` が 1 未満は 400。削除中の Workload には、同じ中身のデプロイでも 409(何も変わらないと言わない)。
 
@@ -120,6 +121,7 @@
 
 - 段階 3b 以降のすべて(ヘルスチェック、再起動、失敗の判断、job、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
 - Workload の鍵による認証(今は PaaS の鍵だけ)。
+- 公開前に必須: 古い版の片付け。古い版の ConfigMap と Secret(版ごと、`immutable`)と、`specs` の古い行が溜まる。デプロイのたびに増え、秘密の値の Secret も残る。一番大きい版と今の版は消さない決まりで、直近の何個かだけを残して消す仕組みを、利用者に公開する前に作る(`dev-docs/concepts.md` の「削除」)。
 - クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
 - architecture.drawio は段階 0 より前の形のまま。
 - CNI の問題(利用者の判断待ち): k3s 標準の NetworkPolicy(kube-router)は、Pod の起動から約 1 秒の間は制限が効かず、IPv6 のリンクローカルで別の Tenant に届く。コードでは直せない(`dev-docs/concepts.md` の「前提」、`dev-docs/operations.md`)。検証用の k3s は IPv6 だけノードで塞ぐ。起動直後の約 1 秒の穴は塞いでいない。

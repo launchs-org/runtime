@@ -64,11 +64,20 @@ func assertSameContentKeepsEverything(test *testing.T, tenantID, workloadID stri
 	pods := podIdentities(test, tenantID, workloadID)
 	reordered := versionFields("one", "secret-one")
 	reordered["env"] = []map[string]any{{"name": "SECRET", "value": "secret-one", "secret": true}, {"name": "LABEL", "value": "one"}}
-	for name, fields := range map[string]map[string]any{"そのまま": versionFields("one", "secret-one"), "env の順番を変えて": reordered} {
-		got := deploySpec(test, workloadID, fields)
-		if got.SpecVersion != 1 || got.Status != "running" {
-			test.Errorf("%s送り直しても、版 1 のまま running のはずが %+v でした", name, got)
-		}
+	cases := []struct {
+		name   string
+		fields map[string]any
+	}{
+		{"そのまま送り直しても", versionFields("one", "secret-one")},
+		{"env の順番を変えて送り直しても", reordered},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name+"、版は 1 のまま running", func(test *testing.T) {
+			got := deploySpec(test, workloadID, testCase.fields)
+			if got.SpecVersion != 1 || got.Status != "running" {
+				test.Errorf("版 1 のまま running のはずが %+v でした", got)
+			}
+		})
 	}
 	if count := specCount(test, workloadID); count != 1 {
 		test.Errorf("Spec は版 1 の 1 件のはずが %d 件でした", count)
@@ -107,18 +116,22 @@ func assertRollbackThenDeploy(test *testing.T, tenantID, workloadID string) {
 	if after, _ := workloadGeneration(test, workloadID); after != generation {
 		test.Errorf("今の版への巻き戻しで generation が変わりました(%d から %d)", generation, after)
 	}
-	rejections := []struct {
+	cases := []struct {
+		name       string
 		body       map[string]any
 		wantStatus int
 		wantCode   string
 	}{
-		{map[string]any{"version": 99}, http.StatusNotFound, "not_found"},
-		{map[string]any{"version": 0}, http.StatusBadRequest, "invalid_request"},
-		{map[string]any{}, http.StatusBadRequest, "invalid_request"},
+		{"無い版", map[string]any{"version": 99}, http.StatusNotFound, "not_found"},
+		{"int32 を超える版", map[string]any{"version": 4294967296}, http.StatusNotFound, "not_found"},
+		{"0 の版", map[string]any{"version": 0}, http.StatusBadRequest, "invalid_request"},
+		{"版を省く", map[string]any{}, http.StatusBadRequest, "invalid_request"},
 	}
-	for _, rejection := range rejections {
-		response := send(test, request{method: http.MethodPost, path: "/api/v1/workloads/" + workloadID + "/rollback", body: rejection.body})
-		expectError(test, response, rejection.wantStatus, rejection.wantCode)
+	for _, testCase := range cases {
+		test.Run("巻き戻しの断り: "+testCase.name, func(test *testing.T) {
+			response := send(test, request{method: http.MethodPost, path: "/api/v1/workloads/" + workloadID + "/rollback", body: testCase.body})
+			expectError(test, response, testCase.wantStatus, testCase.wantCode)
+		})
 	}
 
 	// 巻き戻した後のデプロイは、番号を使い回さず、一番大きい版 3 の次の 4

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -168,18 +169,19 @@ func assertKubernetesStorage(test *testing.T, namespace, name string) {
 	assertDeploymentHoldsNoValues(test, namespace, name, configMap)
 }
 
-// assertConfigName は、Secret の名前が <name>-v<版>-<持ち主の Deployment の UID の先頭 8 文字> であることを確かめ、その名前を返す。
+// assertConfigName は、Secret の名前が <name>-v<版>-<持ち主の Deployment の UID の先頭 8 文字>-<Spec の行の指紋の 8 桁の 16 進数> であることを確かめ、その名前を返す。
+// 指紋の値は、暗号文と作った時刻から決まるので、形だけを確かめる(値の決まり方は reconciler の単体テストで確かめている)。
 func assertConfigName(test *testing.T, namespace, name, secretName string) string {
 	test.Helper()
 	owner, err := env.kube.AppsV1().Deployments(namespace).Get(test.Context(), name, metav1.GetOptions{})
 	if err != nil {
 		test.Fatal(err)
 	}
-	wantName := name + "-v1-" + string(owner.UID)[:8]
-	if secretName != wantName {
-		test.Errorf("Secret の名前が %s のはずが %s でした", wantName, secretName)
+	prefix := name + "-v1-" + string(owner.UID)[:8] + "-"
+	if !regexp.MustCompile("^" + regexp.QuoteMeta(prefix) + "[0-9a-f]{8}$").MatchString(secretName) {
+		test.Errorf("Secret の名前が %s と 8 桁の 16 進数のはずが %s でした", prefix, secretName)
 	}
-	return wantName
+	return secretName
 }
 
 // assertDeploymentHoldsNoValues は、Deployment に値が直接書かれておらず、ConfigMap の持ち主が Deployment であることを確かめる。

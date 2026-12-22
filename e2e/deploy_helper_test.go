@@ -3,9 +3,11 @@ package e2e
 import (
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,4 +200,39 @@ func activePods(test *testing.T, tenantID, workloadID string) []corev1.Pod {
 		}
 	}
 	return active
+}
+
+// waitRecentLogs は、Workload の消えていない Pod のログに、直近の 10 秒以内に marker が出るのを待つ。
+// 前に出た行ではなく、今も届いていることを確かめるため(通信が続いているかの確認に使う)。
+func waitRecentLogs(test *testing.T, tenantID, workloadID, marker string, timeout time.Duration) {
+	test.Helper()
+	eventually(test, timeout, "Pod のログに直近で "+marker+" が出ること", func() (bool, string, error) {
+		since := int64(10)
+		for _, pod := range activePods(test, tenantID, workloadID) {
+			stream, err := env.kube.CoreV1().Pods("t-"+tenantID).GetLogs(pod.Name, &corev1.PodLogOptions{SinceSeconds: &since}).Stream(test.Context())
+			if err != nil {
+				continue // 起動の前は読めない。待つ
+			}
+			text, readErr := io.ReadAll(stream)
+			_ = stream.Close() // 読み終えた後の片付けなので、閉じる失敗は見ない
+			if readErr == nil && strings.Contains(string(text), marker) {
+				return true, "", nil
+			}
+		}
+		return false, "直近のログに " + marker + " がまだありません", nil
+	})
+}
+
+// waitPodOfVersion は、Workload に、指定した版のラベルの Pod(消えていないもの)ができるのを待つ。
+// 起動に失敗する版でも、Pod は作られるので、「その版の反映が Kubernetes に届いた」ことの確認に使う。
+func waitPodOfVersion(test *testing.T, tenantID, workloadID, version string) {
+	test.Helper()
+	eventually(test, 90*time.Second, "版 "+version+" の Pod ができること", func() (bool, string, error) {
+		for _, pod := range activePods(test, tenantID, workloadID) {
+			if pod.Labels["launchs.org/spec-version"] == version {
+				return true, "", nil
+			}
+		}
+		return false, "今の Pod の版: " + strings.Join(podSpecVersions(test, tenantID, workloadID), ","), nil
+	})
 }

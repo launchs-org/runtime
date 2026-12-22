@@ -42,7 +42,7 @@ func TestWorkloadManifest_Golden(test *testing.T) {
 			test.Errorf("Secret に秘密の env と file だけが入るはずが %d 項目でした", len(manifest.Data))
 		}
 	})
-	test.Run("Service: ポートに名前、targetPort は番号、http は TCP", func(test *testing.T) {
+	test.Run("Service: ポートと targetPort は通信の種類と番号の名前、http は TCP", func(test *testing.T) {
 		assertGolden(test, "service", serviceManifest(workload, testOwner()))
 	})
 }

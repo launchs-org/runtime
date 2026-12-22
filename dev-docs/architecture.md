@@ -10,7 +10,7 @@
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
 | runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
-| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 3a(ポートの無い版で自分の Service を消す。コンテナのポートに短い名前)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に今のポートも残す。ConfigMap と Secret の名前に Spec の行の指紋を足す。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
 | watcher | Kubernetes → DB(状態の書き戻し) | 段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | ログを受け取って DB に書く | 段階 7 で作る |
 | backend | PaaS | 未着手 |
@@ -111,7 +111,15 @@ dev-docs/             開発者向けドキュメント
 - デプロイの手順は、入力の確認(model)→ Workload が変えられるかの確認(無いか削除中なら、レジストリに問い合わせる前に断る)→ digest への固定(トランザクションの外)→ 保存。保存は Tenant を `FOR SHARE`、Workload を `FOR UPDATE` でロックし、その後に別の文で今の版と一番大きい版を読む(1つの文の JOIN と FOR UPDATE だと、ロックを待った後に古い版の行が見えることがあるため。台数の変更と削除も同じ手順で、応答の `internal_address` が新しい版のものになる)。
 - 比較は `model.Spec.SameContent`(env、files、ports は並び順を無視、command と args は順番も見る、`secret` の印と値は定数時間で比べる)。今の版の秘密の値は service が渡す関数(`model.Opener`)で復号して比べる。復号できなければ違う中身とみなし、警告をログに出す(値、鍵、暗号文は出さない)。
 - 新しい版の番号は一番大きい版 + 1。秘密の値の暗号化は版が決まってから行う(暗号文は版に結び付くため)。同じ中身のデプロイ、今の版への巻き戻し、同じ台数への変更は、何も書かない(`updated_at` と `generation` も)。
-- reconciler は、コンテナのポートに `p` + ポートの name の SHA-256 の先頭 12 桁の名前を付け、Service の `targetPort` をその名前にする。ポートの無い版になったら、この Workload の Service を UID の条件付きで消す。
+- reconciler は、コンテナのポート名、Service のポート名、`targetPort` を、通信の種類と番号の名前(`t80`、`u53`。http は TCP なので `t`)にする。同じ Workload の中で、同じ番号の TCP は2つ入らないので、ぶつからない。
+- 入れ替えが終わるまでは、Service のポートを「今の Service のポート ∪ 新しい版のポート」にする。同じ通信の種類と番号が今もあれば `targetPort` は今のまま(名前でも番号でも。段階 2 の Service も壊さない)にし、終わってから新しい版だけの形にそろえる。合計は 100 個まで(超えたら新しい版に無いポートから落とす)。入れ替えの途中でも、type、selector、nodePort、externalIPs、持ち主、その番号の名前でも番号でもない `targetPort` は直す。ポートの無い版になったときの Service の削除も、入れ替えが終わってから、UID と resourceVersion を条件にして行う。
+- 「入れ替えが終わった」は、Deployment の controller が最新の世代を見ていて、Pod のひな形が今の版(送ったハッシュ)で、更新済み、使える、全体の数が、Deployment 自身の replicas とすべて等しいとき(`rolloutFinished`)。台数を変える回を入れ替えの途中と見なして、要らない ConfigMap と Secret の作り直し(復号)を試さないため、比べる相手は、これから置き換える `count` ではなく今の replicas。
+- ConfigMap と Secret の名前は `<name>-v<版>-<Deployment の UID の先頭 8 文字>-<Spec の行の指紋 8 文字>`。指紋は、保存した Spec の行(暗号文のまま、作った時刻を含む)の SHA-256 の先頭 8 文字で、DB を戻すなどで同じ版の番号に違う中身が入ったときに、古い ConfigMap と Secret を「作ってある」と取り違えないため。作り直しは、入れ替えが終わるまで試す(古い Pod が足りていても、新しい版の設定が消えていれば作る)。
+- `minReadySeconds: 10`(準備ができてから 10 秒たつまで、準備できたとみなさない)。起動してすぐ落ちる版を、成功と誤判定しない。
+- Deployment を置き換える直前に、DB の `generation` が判断に使った行のままかを確かめる(巻き戻しなどで変わっていたら、何もせず、失敗にもせず、次の回に読み直す)。
+- watcher の `stopped` は、Deployment があれば、Pod のひな形が今の版であることも条件にする(0 台にすると同時に版を変えたとき、古い版のまま反映済みにしないため)。
+- Spec の一覧は、env の値と files の中身の合計が 8MiB を超える手前で切り、`next_cursor` で続ける(最低 1 件は返す)。DB は、まず大きさだけを読み、返す版の本文だけを読む。応答の JSON は HTML の文字を変えない。
+- 今の版の Spec の行が無いのは DB の不整合なので、404 ではなく 500 にして、ログに残す。
 
 ## Workload の反映(段階 2b)
 

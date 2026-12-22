@@ -522,6 +522,8 @@ paths:
       summary: Spec の版の一覧
       description: |
         新しい版から並ぶ。cursor は版。`limit` は 1 から 20(既定 10)。
+        env の値と files の中身の合計が 8MiB を超える手前で切り、`next_cursor` に続きを返す(件数が `limit` に満たなくても切る。最低 1 件は返す)。
+        `next_cursor` が null になるまで読めば、すべての版が届く。
         秘密の値は返さない(`secret: true` だけを返す)。Workload の鍵: `workload.read`
       operationId: listSpecs
       parameters:

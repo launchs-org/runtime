@@ -123,7 +123,7 @@ Content-Type: application/json
 GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs/1
 Authorization: Bearer {{paasApiKey}}
 
-### Spec の版の一覧(新しい版から。limit は 1 から 20、既定 10)
+### Spec の版の一覧(新しい版から。limit は 1 から 20、既定 10。中身の合計が 8MiB を超える手前で切り、next_cursor で続ける)
 GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs?limit=10
 Authorization: Bearer {{paasApiKey}}
 

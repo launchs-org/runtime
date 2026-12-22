@@ -24,9 +24,9 @@ func portServerFields(port int, body string, extra map[string]any) map[string]an
 const portProbeScript = `while true; do for p in 80 81; do echo "R$p $(wget -q -T 2 -O - http://server:$p/ 2>/dev/null || echo FAIL)"; done; sleep 1; done`
 
 // TestDeploy_PortChanges は、デプロイでポートが変わる間の通信を確かめる。
-//   - 番号を変えるデプロイの途中(新しい版が起動に失敗して、古い版が動き続ける間)も、Service は新しい番号になり、
-//     同じ Tenant から新しい番号で、古い版の Pod に届く(Service の targetPort が、Pod ごとに番号へ解決される名前のため)
-//   - ポートを無くすと Service が消え、足すと作られる
+//   - 番号を変えるデプロイの途中(新しい版が起動に失敗して、古い版が動き続ける間)は、Service に古い番号も残り、
+//     同じ Tenant から古い番号で、古い版の Pod に届き続ける。入れ替えが終わったら、新しい番号だけになる
+//   - ポートを無くすと、入れ替えが終わってから Service が消え、足すと作られる
 //   - 同じ番号の TCP と UDP のポートを持てる
 func TestDeploy_PortChanges(test *testing.T) {
 	test.Parallel()
@@ -41,21 +41,22 @@ func TestDeploy_PortChanges(test *testing.T) {
 	waitLogs(test, tenantRow.ID, probe.ID, "R80 p80", 60*time.Second)
 	waitServicePorts(test, namespace, "server", []string{"80/TCP"})
 
-	// 番号を 81 に変え、新しい版は起動に失敗する(すぐ終わる)。古い版は動き続け、Service の番号だけが 81 になる
+	// 番号を 81 に変え、新しい版は起動に失敗する(すぐ終わる)。古い版は動き続け、Service には 81 が足され、80 も残る
 	crashing := portServerFields(81, "p81-crash", map[string]any{"command": []string{"sh"}, "args": []string{"-c", "exit 1"}})
 	if changed := deploySpec(test, server.ID, crashing); changed.SpecVersion != 2 || changed.InternalAddress == nil {
 		test.Fatalf("版 2 でアドレスがあるはずが %+v でした", changed)
 	}
-	waitServicePorts(test, namespace, "server", []string{"81/TCP"})
-	waitLogs(test, tenantRow.ID, probe.ID, "R81 p80", 60*time.Second)
+	waitServicePorts(test, namespace, "server", []string{"80/TCP", "81/TCP"})
+	waitRecentLogs(test, tenantRow.ID, probe.ID, "R80 p80", 60*time.Second)
 	if current := getWorkload(test, server.ID); current.Status == "running" {
 		test.Errorf("新しい版が起動しない間は running にならないはずが %+v でした", current)
 	}
 
-	// 動く版を送ると、新しい番号で、新しい Pod に届く
+	// 動く版を送ると、新しい番号で、新しい Pod に届く。入れ替えが終わったら、古い番号は Service から無くなる
 	deploySpec(test, server.ID, portServerFields(81, "p81", nil))
 	waitDeployed(test, server.ID, 3, 1)
 	waitLogs(test, tenantRow.ID, probe.ID, "R81 p81", 60*time.Second)
+	waitServicePorts(test, namespace, "server", []string{"81/TCP"})
 
 	// ポートを無くすと Service が消える。アドレスも無くなる
 	if none := deploySpec(test, server.ID, map[string]any{}); none.InternalAddress != nil || none.SpecVersion != 4 {
