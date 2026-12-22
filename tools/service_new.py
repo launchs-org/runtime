@@ -73,11 +73,16 @@ def register(root, name):
     account = f"---\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: {name}\n  namespace: launchs-system\n"
     write(path, read(path).rstrip("\n") + "\n" + account)
 
+    path = os.path.join(root, "deploy", "k3s", "services", "kustomization.yaml")
+    image = f"  - name: launchs.invalid/{name}\n    newName: launchs.local/{name}\n    newTag: dev\n"
+    write(path, insert_after(read(path), "images:\n", image))
+
     path = os.path.join(root, "Taskfile.yml")
     text = read(path)
     text = text.replace("watcher/src logger/src tools/checks", f"watcher/src logger/src {name}/src tools/checks", 1)
     text = text.replace("[migrate, runner, reconciler, watcher, logger]", f"[migrate, runner, reconciler, watcher, logger, {name}]")
-    text = text.replace("reconciler watcher logger\"", f"reconciler watcher logger {name}\"")
+    text = insert_after(text, "  PLATFORM_IMAGES: migrate runner reconciler watcher logger", f" {name}")
+    text = insert_after(text, "app.kubernetes.io/name in (runner,reconciler,watcher,logger", f",{name}")
     run_task = (
         f"\n  {name}:run:\n    desc: {name} をホスト上で直接実行(開発用)\n    deps: [migrate:run]\n    dir: {name}/src\n"
         '    env:\n      DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"\n    cmds:\n      - go run .\n'

@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: reconciler
-          image: launchs/reconciler
+          image: launchs.invalid/reconciler
           envFrom:
             - configMapRef:
                 name: launchs-common

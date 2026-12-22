@@ -38,6 +38,11 @@ services:
 
   # 監視のデータの受け口。受け取ったものを標準出力に出す
   otel-collector:
+    # 受け取ったものを全部ログに出し、数十分で数 GB になるので、上限を付ける。
+    # E2E が読む docker logs は、--since を付けても先頭から読むので、大きいと時間切れになる
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
     image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:

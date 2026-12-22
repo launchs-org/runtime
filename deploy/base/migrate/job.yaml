@@ -22,7 +22,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: migrate
-          image: launchs/migrate
+          image: launchs.invalid/migrate
           envFrom:
             - configMapRef:
                 name: launchs-common

@@ -18,13 +18,14 @@ import (
 // トレースは 5 秒ごとのまとめ送りで、メトリクスは 1 秒ごと(compose.k3s.yaml)。
 const observabilityTimeout = 40 * time.Second
 
-// containerLogs は、コンテナの標準出力と標準エラーを読む。
+// containerLogs は、コンテナの標準出力と標準エラーの、最近の分を読む。
+// 古い分まで読むと、文字列を探すのに時間がかかるため(確かめるデータは、直前に送らせたか、1 秒ごとに届き続けるもの)。
 func containerLogs(test *testing.T, container string) string {
 	test.Helper()
 	ctx, cancel := context.WithTimeout(test.Context(), 20*time.Second)
 	defer cancel()
 	// コンテナの名前は、task e2e:run が決めた環境変数から来る(テストを動かす人の入力ではない)
-	output, err := exec.CommandContext(ctx, "docker", "logs", container).CombinedOutput() //nolint:gosec // 上のとおり
+	output, err := exec.CommandContext(ctx, "docker", "logs", "--since", "3m", container).CombinedOutput() //nolint:gosec // 上のとおり
 	if err != nil {
 		test.Fatalf("コンテナ %s のログを読めません: %v(%s)", container, err, output)
 	}

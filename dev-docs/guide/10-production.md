@@ -34,7 +34,7 @@
 - 通信の制限(NetworkPolicy)が、Pod の起動の前に効く CNI
 - gVisor などの RuntimeClass
 - Ingress コントローラー(TLS はその手前で終わらせる)
-- バックアップを取っている PostgreSQL(開発では 17 を使っている)
+- バックアップを取っている PostgreSQL(開発では 17 を使っている)。`max_connections` は 250 以上([operations.md](../operations.md) の「DB の接続の数」)
 
 ## 本番の設定
 

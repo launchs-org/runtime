@@ -53,6 +53,8 @@ type registration struct {
 func registrations() []registration {
 	return []registration{
 		{file: "compose.yaml", pattern: func(service string) string { return `(?m)^  ` + service + `:\s*$` }, where: "services に足す"},
+		{file: "Taskfile.yml", pattern: func(service string) string { return `(?m)^  PLATFORM_IMAGES:.*\b` + service + `\b` }, where: "PLATFORM_IMAGES に足す(検証用の k3s に入れるイメージ)"},
+		{file: "deploy/k3s/services/kustomization.yaml", pattern: func(service string) string { return `(?m)^  - name: launchs\.invalid/` + service + `$` }, where: "images に足す"},
 		{file: "deploy/base/system/service-accounts.yaml", pattern: func(service string) string { return `(?m)^  name: ` + service + `$` }, where: "ServiceAccount を足す"},
 		{file: "Taskfile.yml", pattern: func(service string) string { return `(?m)^  ` + service + `:run:` }, where: "<サービス>:run のタスクを足す"},
 		{file: "Taskfile.yml", pattern: func(service string) string { return `(?m)^  GO_MODULES:.*\b` + service + `/src\b` }, where: "GO_MODULES に <サービス>/src を足す"},

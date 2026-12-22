@@ -26,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: logger
-          image: launchs/logger
+          image: launchs.invalid/logger
           envFrom:
             - configMapRef:
                 name: launchs-common
@@ -48,6 +48,11 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          # 止めるとき、Service の宛先から外れるまでの間も受け付け続ける(すぐ閉じると、その間の接続が断られる)
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           # /healthz は DB も見る。liveness に使うと、DB が落ちたときに全部が再起動を繰り返すので、readiness だけに使う
           readinessProbe:
             httpGet:

@@ -32,6 +32,17 @@
 | NetworkPolicy `deny-ingress` を消す | `TestPlatform_Network`(Tenant でない namespace から Fluent Bit に届いた) |
 | watcher に Secret を読む権限を足す | `TestRBAC_ExactlyTheTable` の watcher |
 
+## レビューの指摘と対応
+
+| 見つけ方 | 重さ | 指摘 | 対応 |
+|---|---|---|---|
+| /code-review(medium) | 必須 | `apply.sh` が作り方の移行を 5 分で打ち切り、正常に進んでいてもサービスが止まったままになる | 待つ上限を Job ごとに渡し、移行は 4 時間にした |
+| 同上 | 必須 | 2 台ずつだと DB の接続が最大 144 になり、PostgreSQL の既定(100)を超える | 要る `max_connections`(250 以上)を `operations.md` とガイドに書いた |
+| 同上 | 必須 | `task service:new` で足したサービスが検証用の k3s に入らず、確認も通ってしまう | 足す場所を直し、`tools/checks` が `PLATFORM_IMAGES` と `images` も見る |
+| 同上 | 必須 | 止まる Pod がすぐ待ち受けを閉じるので、その間の接続が断られる | runner と logger に `preStop` の sleep(5 秒) |
+| 同上 | 推奨 | `base` のイメージの名前が、公開のレジストリの名前として読める | 取得できない `launchs.invalid/...` にした |
+| E2E(9a〜10 を合わせた 1 回) | 必須 | Collector のログが溜まり、読むテスト 3 つが時間切れで落ちた | ログの大きさに上限を付け、最近の分だけを読む |
+
 ## 確かめていないこと
 
 - gVisor などの RuntimeClass を指定した動き。

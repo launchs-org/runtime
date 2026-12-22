@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: watcher
-          image: launchs/watcher
+          image: launchs.invalid/watcher
           envFrom:
             - configMapRef:
                 name: launchs-common

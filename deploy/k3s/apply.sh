@@ -12,11 +12,11 @@ apply() {
   kubectl kustomize "$here/$1" | sed "s/172\.28\./$network./g" | kubectl apply -f -
 }
 
-# run_job は、Job を作り直して、終わるまで待つ。失敗したら、ログを出して止める(後のサービスを起動しない)
+# run_job <名前> <待つ秒数> は、Job を作り直して、終わるまで待つ。失敗したら、ログを出して止める(後のサービスを起動しない)
 run_job() {
   $in_system delete job "$1" --ignore-not-found
   apply "$1"
-  for attempt in $(seq 300); do
+  for attempt in $(seq "$2"); do
     state=$($in_system get job "$1" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}')
     case " $state" in
       *" Complete "*) return 0 ;;
@@ -37,8 +37,10 @@ for service in runner reconciler watcher; do
     $in_system wait pod -l "app.kubernetes.io/name=$service" --for=delete --timeout=90s
   fi
 done
-run_job migrate
-run_job migrate-manifests
+run_job migrate 300
+# 入れ替わらない Workload があると、deploy_timeout_seconds(最大 1 時間)まで待ってから次へ進むので、長く待つ。
+# 短く打ち切ると、正常に進んでいても、サービスを止めたまま終わってしまう
+run_job migrate-manifests 14400
 apply services
 # タグ(dev)と Secret の名前が同じなので、中身が変わっても Pod は作り直されない。止めていないものは、作り直させる
 $in_system rollout restart deployment/logger daemonset/fluent-bit
