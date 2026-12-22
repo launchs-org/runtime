@@ -112,6 +112,8 @@
 
 - 2026-12-22: 段階 2b のレビューの指摘を直した。ConfigMap と Secret の名前に持ち主の UID の先頭 8 文字を入れ、置き換えの前に読み直して UID と世代を確かめる。差の検出は注釈のハッシュ(台数を除く)と DeepDerivative と、0 値の別の比較。復号は作る直前だけ。台数がそろうまで ConfigMap と Secret を毎回作ろうとする。所有の判定は `WorkloadID.OwnedBy` の1つ。Tenant の反映が失敗した回は、その Tenant の Workload を反映しない(削除は行う。`TenantResults`)。watcher は終わった Pod を数えず、持ち主の違うものは失敗にし、新しい世代の判断を古い判断で上書きしない。ResourceQuota に pods、NET_RAW を外す、QPS 100。runner は files の path 合計 1024 バイト、memory_mib 16 以上(`MAX_MEMORY_MIB` が 16 未満なら起動しない)。k3s は `task k3s:ip6tables` でノードの IPv6 を塞ぐ。informer への移行は段階 9。
 - 2026-12-22(決めたこと): ハッシュは台数を除いた中身で作り、台数は replicas そのもので比べる(台数だけを変える回と、新しい中身を作る回を区別し、0 台や台数を減らす回が復号に頼らないため)。
+- 2026-12-22: 段階 7a(ログの収集と保存)を logger/ingest で実装した。Fluent Bit 4.0.14(タグと digest で固定)が `/var/log/containers` を CRI で読み、Lua で実行基盤のラベルの無い Pod を捨てて logger の形にし、HTTP で送る。HTTP 出力は 5xx と 408 と 429 と通信の失敗を送り直し、それ以外の 4xx(401、413 を含む)は捨てる(ソースで確認)ので、logger の 400 と 401 は送り直されない。再送の間隔は最大 10 秒、送れない間はノードのディスクに 256MB まで溜める。
+- 2026-12-22: logger は Kubernetes を使わず、受け取りは全台、片付け(パーティションの作成と削除、消した Tenant のログの削除)はリーダーだけ。パーティションの名前と範囲は `model.Day` が日付から作る(外の文字列は SQL に入れない)。鍵の確認は `shared/model.SharedKey`、Bearer の読み方は `shared/httpauth`、DB のヘルスとヘルスチェックの呼び出しは shared に移した(runner と共有)。検証用の環境の鍵は `task k3s:up` が毎回作り(`.k3s/logger-ingest-key`)、logger には環境変数、Fluent Bit には Secret で渡す。
 
 ## まだ無いもの
 

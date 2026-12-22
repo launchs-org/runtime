@@ -202,3 +202,22 @@ func TestIngestService_IngestFailures(test *testing.T) {
 		})
 	}
 }
+
+// TestIngestService_MissingDays は、作る日が、保存期間の中の日だけで、重複が無いことを確かめる。
+// 期間を過ぎた日を作ると、捨てたはずのパーティションが戻ってしまうため(検証は通った行でも、書くまでの間に期間が過ぎる場合に備える)。
+func TestIngestService_MissingDays(test *testing.T) {
+	svc := newTestService(test, &fakeWriter{}, &fakeObserver{})
+	at := func(day string) model.Entry {
+		moment, err := time.Parse(time.RFC3339, day)
+		if err != nil {
+			test.Fatal(err)
+		}
+		return model.Entry{Time: moment}
+	}
+	days := svc.missingDays([]model.Entry{
+		at("2026-12-22T01:00:00Z"), at("2026-12-22T23:00:00Z"), at("2026-12-10T12:00:00Z"), at("2026-12-25T00:00:00Z"),
+	}, testNow())
+	if len(days) != 1 || days[0].Name() != "logs_20261222" {
+		test.Errorf("今日だけを 1 回作るはずが %v でした", days)
+	}
+}

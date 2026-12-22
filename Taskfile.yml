@@ -350,6 +350,11 @@ tasks:
       # 監視のデータを読むための、コンテナの名前(compose のプロジェクト launchs-k3s のもの)
       E2E_COLLECTOR_CONTAINER: launchs-k3s-otel-collector-1
       E2E_RUNNER_CONTAINER: launchs-k3s-runner-1
+      # logger の受け取りと、止めて起動し直すコンテナ。鍵は task k3s:up が作ったもの
+      E2E_LOGGER_URL: http://127.0.0.1:18081
+      E2E_LOGGER_INGEST_KEY:
+        sh: cat "{{.ROOT_DIR}}/.k3s/logger-ingest-key"
+      E2E_LOGGER_CONTAINER: launchs-k3s-logger-1
     cmds:
       # 結果を使い回さず、毎回クラスタに対して実行する
       - go test -count=1 ./...

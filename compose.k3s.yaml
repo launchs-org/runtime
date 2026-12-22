@@ -107,6 +107,8 @@ services:
       <<: *k3s-environment
       # 受け取りの鍵は、task k3s:up が起動のたびに作り(.k3s/logger-ingest-key)、Fluent Bit の Secret にも同じ値を渡す
       LOGGER_INGEST_KEY: ${LOGGER_INGEST_KEY:-}
+      # E2E が待つ時間を短くする(消した Tenant のログの片付けなど)
+      LOGGER_MAINTENANCE_INTERVAL: 5s
     networks:
       default:
         ipv4_address: 172.28.0.50
