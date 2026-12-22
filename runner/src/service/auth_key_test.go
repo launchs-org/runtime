@@ -54,7 +54,7 @@ func newKeyAuth(test *testing.T, store *fakeAPIKeyStore) (*AuthService, string) 
 		store.record.TokenHash = secret.HashAPIToken(token)
 	}
 	store.record.ID, store.record.TenantID = testAPIKeyID, testKeyTenantID
-	return NewAuthService(key, store), token
+	return NewAuthService(key, store, cipher.APIToken), token
 }
 
 // TestAuthService_AuthenticateWorkloadKey は、Workload の鍵の、通る場合と断る場合を確かめる。
@@ -77,6 +77,9 @@ func TestAuthService_AuthenticateWorkloadKey(test *testing.T) {
 		{"ハッシュが違う", &fakeAPIKeyStore{record: model.APIKeyRecord{TokenHash: secret.HashAPIToken("x")}}, nil, model.ErrUnauthorized, 1},
 		{"ハッシュが空", &fakeAPIKeyStore{record: model.APIKeyRecord{TokenHash: []byte{}}}, nil, model.ErrUnauthorized, 1},
 		{"形が違えば DB を見ない", &fakeAPIKeyStore{}, func(token string) string { return token + "x" }, model.ErrUnauthorized, 0},
+		{"形は正しいが作り物の鍵は DB を見ない", &fakeAPIKeyStore{}, func(token string) string {
+			return token[:len(token)-43] + strings.Repeat("A", 43)
+		}, model.ErrUnauthorized, 0},
 		{"DB の失敗は 401 にしない", &fakeAPIKeyStore{err: failure}, nil, failure, 1},
 	}
 	for _, testCase := range cases {
