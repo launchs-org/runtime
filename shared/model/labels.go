@@ -15,6 +15,11 @@ const (
 	LabelSpecVersion = "launchs.org/spec-version"
 	// LabelVolumeID は、Volume の ID(volumes.id)。PVC に付ける。
 	LabelVolumeID = "launchs.org/volume-id"
+	// LabelRouteID は、Route の ID(routes.id)。Ingress に付ける。
+	LabelRouteID = "launchs.org/route-id"
+	// AnnotationRouteGeneration は、Ingress に付ける、反映した Route の世代(routes.generation)。
+	// watcher は、これが DB の値と同じときだけ、今の向け先が反映されたとみなす。
+	AnnotationRouteGeneration = "launchs.org/route-generation"
 	// AnnotationResizeError は、PVC の容量を増やすのを Kubernetes に断られた理由。reconciler が付け、watcher が reason にする
 	// (reconciler は DB の状態の列を書かないため)。
 	AnnotationResizeError = "launchs.org/resize-error"

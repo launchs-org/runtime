@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 105 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 634 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 112 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(52 本)
@@ -364,7 +364,7 @@ Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestConfig_MemoryLimitBelowMinimum` | MAX_MEMORY_MIB が 16 未満なら起動を止めることを確かめる。 16 未満の上限では、どんな値も通らず、省いた項目の既定値(上限の値)でもコンテナが起動できないため。 |  |
 | `TestConfig_DeployTimeoutLimitBelowMinimum` | MAX_DEPLOY_TIMEOUT_SECONDS が 30 未満なら起動を止めることを確かめる。 30 未満の上限では、省いた項目の既定値(上限の値)でも、必ず時間切れになるため。 |  |
 
-## runner/src/controller(39 本)
+## runner/src/controller(41 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -379,6 +379,8 @@ Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestLogController_List` | クエリの受け渡し、応答の形、エラーの番号を確かめる。 |  |
 | `TestRequest_DecodeJSON` | (コメント無し。名前のとおり) |  |
 | `TestWriteJSON_NoHTMLEscape` | 応答の JSON が、<、>、& を < などに変えず、書かれた文字のまま返すことを確かめる。 Spec の env と files の値は、利用者が書いた文字のまま返したいため。 |  |
+| `TestRouteController_API` | 各 API の番号と応答の形、エラーの code を確かめる。 |  |
+| `TestRouteController_WorkloadConflicts` | Route のために断った Workload の操作の code を確かめる。 |  |
 | `TestRouter_Healthz` | (コメント無し。名前のとおり) |  |
 | `TestRouter_APIRequiresAuth` | (コメント無し。名前のとおり) |  |
 | `TestRouter_UnknownPathOutsideAPI` | (コメント無し。名前のとおり) |  |
@@ -408,7 +410,7 @@ Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestInstanceController_List` | Instance の一覧と、Kubernetes に届かないときの 503 を確かめる。 |  |
 | `TestWorkloadController_RequiresAuth` | Workload の API も、鍵が無ければ 401 になることを確かめる。 |  |
 
-## runner/src/model(81 本)
+## runner/src/model(87 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -434,6 +436,12 @@ Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestPaaSKey_Matches` | (コメント無し。名前のとおり) |  |
 | `TestPrincipal_NewPaaSPrincipal` | (コメント無し。名前のとおり) |  |
 | `TestWorkload_Restart` | 再起動が restart_generation と generation を 1 ずつ増やし、版と台数は変えず、 削除中なら断ることを確かめる。 |  |
+| `TestRoute_Address` | host と path の決まりを確かめる。 |  |
+| `TestRoute_InputProblems` | 誤りをまとめて返すことと、ID の読み方を確かめる。 |  |
+| `TestRoute_Status` | 状態の決め方を確かめる。付け替えた後を見るまでは ready にしない。 |  |
+| `TestRoute_Retarget` | 付け替えで世代が進むこと、同じ向け先なら何も変わらないこと、断る場合を確かめる。 |  |
+| `TestRoute_RequestDelete` | もう一度の削除で、最初の時刻が残ることを確かめる。 |  |
+| `TestRouteTarget_Accept` | 向けられる相手を確かめる。 |  |
 | `TestSpec_SameContent` | 同じ中身か違う中身かの判断(dev-docs/testing.md の「Spec の比較」)を確かめる。 |  |
 | `TestSpec_SameContentOmitted` | command と args を省いたものと、空の配列を送ったものが同じことを確かめる。 |  |
 | `TestSpec_RestoreWithSecrets` | 暗号化して保存した Spec を復号して戻すと、元の中身と同じになることと、 復号できないときに値が出ないことを確かめる。 |  |
@@ -516,7 +524,7 @@ Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestClient_Pinned` | docker.io の省略形が補われ、レジストリの名前から書く形になることを確かめる。 |  |
 | `TestClassify_Cancel` | 呼び出し側の取り消しも「問い合わせられない」になる(イメージが無いとは言わない)ことを確かめる。 |  |
 
-## runner/src/repository(59 本)
+## runner/src/repository(66 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -528,6 +536,13 @@ Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestWorkloadRepository_Mounts` | 保存と読み出し、専有の決まり、使っている間の削除、終わった job を数えないことを確かめる。 | 使う |
 | `TestWorkloadRepository_RollbackToDeletedVolume` | 消した Volume を使う版に戻せず、同じ name で作り直すと戻せることを確かめる。 | 使う |
 | `TestWorkloadRepository_MountConcurrent` | 同時に作っても、専有の Volume は1つの Workload だけが使うことを確かめる。 | 使う |
+| `TestRouteRepository_HostConcurrent` | 複数の Tenant が同時に同じ host を作っても、1つの Tenant だけが使えることを確かめる。 | 使う |
+| `TestRouteRepository_TargetDeletedConcurrently` | 向け先の削除と同時に作っても、宙に浮いた Route が残らないことを確かめる。 | 使う |
+| `TestRouteRepository_Constraint` | アプリの確認を通らなくても、DB の制約が host の取り合いを断ることを確かめる。 | 使う |
+| `TestRouteRepository_Operations` | 保存、一覧の絞り込み、host と path の重なり、付け替えを確かめる。 | 使う |
+| `TestRouteRepository_ProtectsTarget` | Route が向いている Workload の削除と、ポートを無くすデプロイと巻き戻しを断ることを確かめる。 | 使う |
+| `TestRouteRepository_TenantDeleting` | 削除中の Tenant には作れず、Tenant の行を消すと Route も一緒に消えることを確かめる。 | 使う |
+| `TestRouteRepository_SameTimestamp` | 変更の時刻が前の書き込みと同じでも、削除の受け付けが保存されることを確かめる。 | 使う |
 | `TestTenantRepository_Create` | 保存と読み出しを確かめる。 | 使う |
 | `TestTenantRepository_Update` | 変更が runner の列だけを書き、watcher の列に触れないことを確かめる。 | 使う |
 | `TestTenantRepository_UpdateRollback` | 変更が失敗したら何も保存されないことと、無い行の扱いを確かめる。 | 使う |
@@ -580,7 +595,7 @@ Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestWorkloadRepository_TenantDeletingStatus` | Tenant が削除中なら、中の Workload の状態が deleting になることを確かめる。 | 使う |
 | `TestWorkloadRepository_Specs` | Spec の取得と、版の新しい順の一覧と、無い版と無い Workload のエラーを確かめる。 | 使う |
 
-## runner/src/service(39 本)
+## runner/src/service(41 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -602,6 +617,8 @@ Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestLogService_ListByWorkload` | Workload の Tenant と ID で絞り、別の Workload を指定できないことを確かめる。 |  |
 | `TestLogService_ListByTenant` | Tenant で絞り、無い Tenant と失敗をエラーにすることを確かめる。 |  |
 | `TestWorkloadService_Restart` | 再起動が restart_generation を増やし、版を変えず、無い Workload と削除中を断ることを確かめる。 |  |
+| `TestRouteService_Operations` | 作成、取得、一覧の区切り、付け替え、削除を確かめる。 |  |
+| `TestRouteService_Errors` | 入力の誤りと、保存の失敗がそのまま返ることを確かめる。 |  |
 | `TestWorkloadService_Specs` | Spec の取得と一覧(版の新しい順)を確かめる。 |  |
 | `TestWorkloadService_ListSpecsCutBySize` | 中身の大きさの上限を repository に渡し、大きさで切ったときも続きの cursor を返すことを確かめる。 |  |
 | `TestTenantService_Create` | 作成の手順を確かめる。 |  |

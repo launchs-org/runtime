@@ -164,6 +164,7 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 		service.NewAuthService(input.paasKey),
 		controller.Controllers{
 			Volumes:   controller.NewVolumeController(service.NewVolumeService(repository.NewVolumeRepository(db), model.NewVolumeID, input.now, cfg.Limits)),
+			Routes:    controller.NewRouteController(service.NewRouteService(repository.NewRouteRepository(db), model.NewRouteID, input.now)),
 			Tenants:   controller.NewTenantController(tenantService),
 			Workloads: controller.NewWorkloadController(workloadService),
 			Instances: controller.NewInstanceController(instanceService),

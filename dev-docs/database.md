@@ -1,6 +1,6 @@
 # DB の設計
 
-最終更新: 2026-12-22 19:02 JST
+最終更新: 2026-12-23 02:54 JST
 
 実行基盤の PostgreSQL のテーブル。設計は `dev-docs/concepts.md`、API は `runner/docs/openapi.yaml` にある。2026-12-19 時点の設計で、今のコード(`deployments` テーブル)はまだこの形になっていない。
 
@@ -167,12 +167,14 @@ Spec の mounts。Volume をどの Workload が使っているかを探すため
 | `path` | `text` | runner | `UNIQUE (host, path)` |
 | `workload_id` | `uuid` FK → workloads(NO ACTION) | runner | |
 | `port` | `text` | runner | Spec の ports の名前 |
+| `generation` | `bigint` | runner | 向け先を変えるたびに 1 増やす。1 から始まる |
 | `delete_requested_at` | `timestamptz` | runner | |
 | `status` | `text` | watcher | `creating` / `ready` |
 | `reason` | `text` | watcher | |
+| `observed_generation` | `bigint` | watcher | `status` を判断したときに見た `generation`。違う間は、API で `creating` と返す |
 | `created_at` / `updated_at` | `timestamptz` | runner | |
 
-- 1つの host を1つの Tenant だけが使えるよう、排他制約にする: `EXCLUDE USING gist (host WITH =, tenant_id WITH <>)`(拡張の `btree_gist` が要る)。アプリで確かめるだけだと、2つの Tenant が同時に同じ host を作ったときに防げないため。
+- 1つの host を1つの Tenant だけが使えるよう、排他制約にする: `EXCLUDE USING gist (host WITH =, tenant_id WITH <>)`(拡張の `btree_gist` が要る)。アプリで確かめるだけだと、2つの Tenant が同時に同じ host を作ったときに防げないため。作成は host ごとの `pg_advisory_xact_lock` で順番にする(排他制約どうしのデッドロックを避けるため)。
 - `workload_id` の外部キーは、Route が向いている Workload の行を消せないようにする安全網。API の 409 は runner が先に確かめる。
 
 ### workload_api_keys
@@ -246,8 +248,8 @@ runner は確認と書き込みを1つのトランザクションで行い、確
 | 専有の Volume をマウントする Spec(作成、デプロイ、巻き戻し) | Volume | 2つの Workload が同時にマウントする |
 | Volume の削除 | Volume | 削除と同時にマウントされる |
 | Workload の台数の変更、デプロイ、再起動、巻き戻し、削除 | Workload | 同じ Workload の変更が混ざる。先に Tenant も `FOR SHARE` でロックし、Tenant の削除の受け付けと重ならないようにする |
-| Route の作成、付け替え | 向け先の Workload(`FOR SHARE`) | 向け先の削除やポートの廃止と同時に作られる |
+| Route の作成、付け替え | 向け先の Workload(`FOR SHARE`)。先に Tenant(`FOR SHARE`)、付け替えは Route も | 向け先の削除やポートの廃止と同時に作られる |
 | Workload の削除、ポートを無くすデプロイ | Workload(`FOR UPDATE`) | 上と同じ |
 
 - Workload の数は DB だけで守る(終わった job を数えないため)。Volume の容量の合計は Kubernetes の ResourceQuota でも守り、runner が DB で先に確かめるのは、Kubernetes に断られて後から失敗になるより、API の 409 で早く知らせるため。CPU とメモリは ResourceQuota だけで守る(ローリング更新で一時的に増える分は前もって数えられないため)。
-- ロックの順番は Tenant → Volume → Workload にそろえる。順番がばらばらだと、2つの要求が互いを待つデッドロックになるため。
+- ロックの順番は Tenant → Volume → Route → Workload にそろえる。順番がばらばらだと、2つの要求が互いを待つデッドロックになるため。
