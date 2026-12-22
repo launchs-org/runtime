@@ -31,12 +31,20 @@ type workloadView struct {
 	ObservedSpecVersion *int       `gorm:"column:observed_spec_version"`
 	ObservedGeneration  *int64     `gorm:"column:observed_generation"`
 	ReadyCount          *int       `gorm:"column:ready_count"`
+	RestartGeneration   *int       `gorm:"column:restart_generation"`
+	SettledGeneration   *int64     `gorm:"column:settled_generation"`
+	UnreadySince        *time.Time `gorm:"column:unready_since"`
+	DeployTimeout       *int       `gorm:"column:deploy_timeout_seconds"`
+	HealthCheck         []byte     `gorm:"column:health_check"`
+	Ports               []byte     `gorm:"column:ports"`
 	TenantDeleting      bool       `gorm:"column:tenant_deleting"`
+	TenantReady         bool       `gorm:"column:tenant_ready"`
 }
 
 // workloadColumns は、workloadView に読む列。
 const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.generation, w.delete_requested_at, w.status, w.reasons, " +
-	"w.observed_spec_version, w.observed_generation, w.ready_count, (t.delete_requested_at IS NOT NULL) AS tenant_deleting"
+	"w.observed_spec_version, w.observed_generation, w.ready_count, w.restart_generation, w.settled_generation, w.unready_since, " +
+	"s.deploy_timeout_seconds, s.health_check, s.ports, (t.delete_requested_at IS NOT NULL) AS tenant_deleting, COALESCE(t.status = 'ready', false) AS tenant_ready"
 
 // WorkloadRepository は、Workload の状態の読み書き。
 type WorkloadRepository struct {
@@ -53,6 +61,7 @@ func (repo *WorkloadRepository) List(ctx context.Context) ([]model.Workload, err
 	var views []workloadView
 	err := repo.db.WithContext(ctx).Table(workloadsTable+" AS w").Select(workloadColumns).
 		Joins("JOIN tenants t ON t.id = w.tenant_id").
+		Joins("LEFT JOIN specs s ON s.workload_id = w.id AND s.version = w.spec_version").
 		Where("w.type = ?", string(sharedmodel.WorkloadTypeLongRunning)).Order("w.created_at, w.id").Find(&views).Error
 	if err != nil {
 		return nil, fmt.Errorf("workloads の読み込み: %w", err)
@@ -64,30 +73,64 @@ func (repo *WorkloadRepository) List(ctx context.Context) ([]model.Workload, err
 	return workloads, nil
 }
 
-// workload は、読んだ行を model の値にする。reasons が読めなければ、空ではないものとして扱い、次の回で正しい値を書き直す。
+// workload は、読んだ行を model の値にする。
+// reasons が読めなければ空の配列として扱う(違えば、次の回で正しい値を書き直す)。
+// health_check と ports が読めなければ、readiness が通らない理由を付けないだけにする(判断の他の部分は、止めない)。
 func (view workloadView) workload() model.Workload {
-	var reasons []json.RawMessage
-	reasonsEmpty := json.Unmarshal(view.Reasons, &reasons) == nil && len(reasons) == 0
+	var reasons []model.Reason
+	if err := json.Unmarshal(view.Reasons, &reasons); err != nil {
+		reasons = nil
+	}
 	workload := model.Workload{
 		ID: sharedmodel.WorkloadID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name,
 		SpecVersion: view.SpecVersion, Generation: view.Generation, DeleteRequested: view.DeleteRequestedAt != nil,
-		TenantDeleting: view.TenantDeleting, Status: view.Status, ReasonsEmpty: reasonsEmpty,
+		TenantDeleting: view.TenantDeleting, TenantReady: view.TenantReady, Status: view.Status, Reasons: reasons,
 		ObservedSpecVersion: view.ObservedSpecVersion, ObservedGeneration: view.ObservedGeneration, ReadyCount: view.ReadyCount,
+		SettledGeneration: view.SettledGeneration, UnreadySince: view.UnreadySince, Readiness: view.readiness(),
 	}
 	if view.Count != nil {
 		workload.Count = *view.Count
 	}
+	if view.RestartGeneration != nil {
+		workload.RestartGeneration = *view.RestartGeneration
+	}
+	if view.DeployTimeout != nil {
+		workload.DeployTimeoutSecs = *view.DeployTimeout
+	}
 	return workload
 }
 
+// readiness は、実際に使う readiness(省いたときの、ポートへの TCP 接続を含む)の、起動の遅れの判断に使う項目を返す。
+func (view workloadView) readiness() *model.ReadinessCheck {
+	var health *sharedmodel.HealthCheckRecord
+	var ports []sharedmodel.PortRecord
+	if len(view.HealthCheck) > 0 && json.Unmarshal(view.HealthCheck, &health) != nil {
+		return nil
+	}
+	if len(view.Ports) > 0 && json.Unmarshal(view.Ports, &ports) != nil {
+		return nil
+	}
+	probe := sharedmodel.EffectiveReadiness(health, ports)
+	if probe == nil {
+		return nil
+	}
+	return &model.ReadinessCheck{InitialDelaySeconds: probe.InitialDelaySeconds, PeriodSeconds: probe.PeriodSeconds, FailureThreshold: probe.FailureThreshold}
+}
+
 // UpdateState は、判断した状態を1回の更新で書く。runner の列(updated_at を含む)には触れない。
-// reasons は、段階 2 では常に空の配列(degraded と理由は段階 3)。
+// status、reasons、ready_count、observed_spec_version、observed_generation、settled_generation、unready_since を1回の更新で書く
+// (別々に書くと、途中で止まったときに、判断が半分だけ残るため)。
 // observed_generation は、判断に使った行を読んだときの generation を、呼ぶ側が渡す(書くときに読み直した値は入れない)。
 // すでにもっと新しい generation の判断が書かれていれば書かない(複数のリーダーが重なったとき、古い判断が新しい判断を上書きしないため)。
 func (repo *WorkloadRepository) UpdateState(ctx context.Context, id sharedmodel.WorkloadID, state model.WorkloadState) error {
-	err := repo.db.WithContext(ctx).Table(workloadsTable).Where("id = ? AND (observed_generation IS NULL OR observed_generation <= ?)", id.String(), state.ObservedGeneration).Updates(map[string]any{
-		"status": state.Status, "reasons": gorm.Expr("?::jsonb", "[]"), "ready_count": state.ReadyCount,
+	reasons, err := json.Marshal(append([]model.Reason{}, state.Reasons...))
+	if err != nil {
+		return fmt.Errorf("reasons の変換: %w", err)
+	}
+	err = repo.db.WithContext(ctx).Table(workloadsTable).Where("id = ? AND (observed_generation IS NULL OR observed_generation <= ?)", id.String(), state.ObservedGeneration).Updates(map[string]any{
+		"status": state.Status, "reasons": gorm.Expr("?::jsonb", string(reasons)), "ready_count": state.ReadyCount,
 		"observed_spec_version": state.ObservedSpecVersion, "observed_generation": state.ObservedGeneration,
+		"settled_generation": state.SettledGeneration, "unready_since": state.UnreadySince,
 	}).Error
 	if err != nil {
 		return fmt.Errorf("workloads の状態の書き込み: %w", err)

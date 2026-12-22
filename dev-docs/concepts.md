@@ -1,5 +1,7 @@
 # 概念と用語
 
+最終更新: 2026-12-22 18:48 JST
+
 launchs で目指す形と、そこで使う言葉をまとめる。2026-12-19 時点の設計で、今のコードはまだこの形になっていない(末尾の「今のコードとの差」を参照)。
 
 ## 目指すもの
@@ -150,7 +152,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - PaaS は `GET /workloads/{id}` で `spec_version`、`observed_spec_version`、`status`、`reasons` を見て、反映の完了や失敗を知る。
 - 2つの版が同じで `status` が `running` なら成功。台数、版、再起動を変えた直後は、watcher がその変更を見るまで `progressing` を返すので、変える前の `running` と取り違えることは無い。通知(webhook)は後で足す。
 - 失敗は次の3つで判断する。
-  - 時間切れ: `deploy_timeout_seconds` の間に、新しい版が `count` 台とも準備できなければ失敗(Kubernetes の `progressDeadlineSeconds`)。
+  - 時間切れ: `deploy_timeout_seconds` の間に、新しい版が `count` 台とも準備できなければ失敗。watcher が、反映の途中になった時刻(`unready_since`)から `deploy_timeout_seconds` を測る(下限は 30 秒)。Kubernetes の `progressDeadlineSeconds` は使わない(判断を1か所に置き、測り始めを DB に残して、watcher が再起動しても測り直さないため)。
   - 落ち着くまで待つ: readiness が通ってから 10 秒通り続けて、はじめて準備できたとみなす(`minReadySeconds`)。起動直後だけ動いてすぐ落ちるアプリを、成功と誤判定しないため。
   - 待っても直らない理由: 新しい版の Instance に `InvalidImageName`、`CreateContainerConfigError`、`OOMKilled` が出たら、時間切れを待たずに失敗にする。`ImagePullBackOff` のように一時的なこともある理由は、ここに入れない。
 - `reasons` には、Pod の理由を判断の前から入れる。PaaS はそれを見て、早めに見切ることもできる。

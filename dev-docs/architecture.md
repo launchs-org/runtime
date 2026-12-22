@@ -1,5 +1,7 @@
 # 設計
 
+最終更新: 2026-12-22 18:48 JST
+
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
 全体の図は `dev-docs/architecture.drawio`(draw.io で開く)にある。図は段階 0 より前の形のままで、段階が進んだら描き直す。
@@ -11,7 +13,7 @@
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
 | runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
 | reconciler | DB → Kubernetes(作る、変える、消す) | 段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
-| watcher | Kubernetes → DB(状態の書き戻し) | 段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
+| watcher | Kubernetes → DB(状態の書き戻し) | 段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | Fluent Bit からログを受け取って DB に書く(Kubernetes は使わない)。リーダーの1台が、パーティションの作成と古いログの片付けも行う | 段階 7a(受け取りと片付け。取得の API は 7b) |
 | backend | PaaS | 未着手 |
 
@@ -55,6 +57,7 @@ e2e/                  E2E テスト(task e2e)
 tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)
 tools/service_new.py  task service:new の本体(新しいサービスの骨組みと登録)
 dev-docs/             開発者向けドキュメント
+  guide/              初めて加わる人向けの開発ガイド。code/ は task docs:code が作る関数の一覧
   specs/              段階ごとの仕様書(template.md から作る)
 .golangci.yml         lint の設定(層の依存なども止める)
 .claude/              Claude Code の hooks、レビュー用の agent、スキル phase-review

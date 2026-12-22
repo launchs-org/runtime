@@ -17,6 +17,8 @@ spec:
   strategy: {}
   template:
     metadata:
+      annotations:
+        launchs.org/restart-generation: "3"
       labels:
         app.kubernetes.io/managed-by: runner
         launchs.org/spec-version: "1"
@@ -47,6 +49,16 @@ spec:
               key: env-2
               name: web-v1-deadbeef
         image: docker.io/library/nginx@sha256:0000000000000000000000000000000000000000000000000000000000000001
+        livenessProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - test -f $$HOME/ok
+          failureThreshold: 5
+          periodSeconds: 20
+          successThreshold: 1
+          timeoutSeconds: 2
         name: app
         ports:
         - containerPort: 80
@@ -55,6 +67,16 @@ spec:
         - containerPort: 53
           name: u53
           protocol: UDP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /ready
+            port: 80
+            scheme: HTTP
+          initialDelaySeconds: 2
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
         resources:
           limits:
             ephemeral-storage: 1Gi

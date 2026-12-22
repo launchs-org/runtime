@@ -31,7 +31,7 @@ const (
 var ErrSpecTooLarge = errors.New("env と files の合計が 1MiB を超えています")
 
 // SpecInput は、API で受け取った Spec。省かれた項目は、nil か空。
-// まだ使えない項目(health_check など)は、中身を持たず、送られたかだけを持つ。
+// まだ使えない項目(mounts など)は、中身を持たず、送られたかだけを持つ。
 // 黙って捨てると、PaaS が効いていると思い込むので、受け取った上で断る。
 type SpecInput struct {
 	Image                string
@@ -43,12 +43,12 @@ type SpecInput struct {
 	Resources            ResourcesInput
 	StopGraceSeconds     *int
 	DeployTimeoutSeconds *int
-	Retries              *int // job だけの項目。long_running では常に断る
-	TimeoutSeconds       *int // 同上
-	HealthCheckGiven     bool // 段階 3 で使えるようにする(null と省略は「送られていない」)
-	MountsGiven          bool // 段階 5
-	APIPermissionsGiven  bool // 段階 8
-	ImagePullAuthGiven   bool // 後
+	Retries              *int              // job だけの項目。long_running では常に断る
+	TimeoutSeconds       *int              // 同上
+	HealthCheck          *HealthCheckInput // null と省略は nil。{} は、中身の無い入力(省略と同じ)
+	MountsGiven          bool              // 段階 5
+	APIPermissionsGiven  bool              // 段階 8
+	ImagePullAuthGiven   bool              // 後
 }
 
 // Spec は、何を動かすかの1つの版。作ったら変えない。
@@ -63,6 +63,7 @@ type Spec struct {
 	files                []File
 	ports                []Port
 	resources            Resources
+	healthCheck          HealthCheck
 	stopGraceSeconds     int
 	deployTimeoutSeconds int
 	createdAt            time.Time
@@ -103,7 +104,9 @@ func newSpec(list *problemList, prefix string, input SpecInput, limits Limits, k
 	spec.stopGraceSeconds = pickSeconds(list, fieldPath(prefix, "stop_grace_seconds"), input.StopGraceSeconds,
 		secondsRange{fallback: DefaultStopGraceSeconds, minimum: 0, maximum: maxStopGraceSeconds})
 	spec.deployTimeoutSeconds = pickSeconds(list, fieldPath(prefix, "deploy_timeout_seconds"), input.DeployTimeoutSeconds,
-		secondsRange{fallback: defaultDeployTimeoutSeconds, minimum: 1, maximum: limits.MaxDeployTimeoutSeconds})
+		secondsRange{fallback: defaultDeployTimeoutSeconds, minimum: sharedmodel.MinDeployTimeoutSeconds, maximum: limits.MaxDeployTimeoutSeconds})
+	spec.healthCheck = newHealthCheck(list, fieldPath(prefix, "health_check"), input.HealthCheck,
+		probeContext{ports: spec.ports, timeout: spec.deployTimeoutSeconds})
 	checkUnsupported(list, prefix, input, kind)
 	if spec.contentBytes() > maxContentBytes {
 		list.tooLarge = true
@@ -125,28 +128,37 @@ func newImage(list *problemList, field, raw string) ImageRef {
 	return ImageRef(raw)
 }
 
-// checkCommand は、command と args に NUL が無いことと、合計の大きさを確かめる。
-// NUL は PostgreSQL の jsonb に入らず、プロセスの引数にも渡せない。
+// commandGroup は、コマンドの並びと、その項目の場所。
+type commandGroup struct {
+	field  string
+	values []string
+}
+
+// checkCommand は、command と args と、ヘルスチェックの command の確認に、NUL が無いことと、個数と合計の大きさを確かめる。
+// NUL は PostgreSQL の jsonb に入らず、プロセスの引数にも渡せない。ヘルスチェックのコマンドも、同じ上限に足して数える
+// (別々に数えると、同じ Spec に入る量が、上限の何倍にもなるため)。
 func checkCommand(list *problemList, prefix string, input SpecInput) {
-	total := 0
-	if len(input.Command)+len(input.Args) > maxCommandItems {
-		list.add(fieldPath(prefix, "command"), fmt.Sprintf("command と args は合わせて %d 個までにしてください", maxCommandItems))
+	groups := append([]commandGroup{
+		{fieldPath(prefix, "command"), input.Command}, {fieldPath(prefix, "args"), input.Args},
+	}, input.HealthCheck.probeCommands(prefix)...)
+	items, total := 0, 0
+	for _, group := range groups {
+		items += len(group.values)
+	}
+	if items > maxCommandItems {
+		list.add(fieldPath(prefix, "command"), fmt.Sprintf("command と args とヘルスチェックの command は合わせて %d 個までにしてください", maxCommandItems))
 		return
 	}
-	groups := []struct {
-		field  string
-		values []string
-	}{{"command", input.Command}, {"args", input.Args}}
 	for _, group := range groups {
 		for index, value := range group.values {
 			total += len(value)
 			if strings.ContainsRune(value, 0) {
-				list.add(fmt.Sprintf("%s[%d]", fieldPath(prefix, group.field), index), "NUL 文字は使えません")
+				list.add(fmt.Sprintf("%s[%d]", group.field, index), "NUL 文字は使えません")
 			}
 		}
 	}
 	if total > maxCommandBytes {
-		list.add(fieldPath(prefix, "command"), "command と args は合わせて 64KiB 以下にしてください")
+		list.add(fieldPath(prefix, "command"), "command と args とヘルスチェックの command は合わせて 64KiB 以下にしてください")
 	}
 }
 
@@ -176,7 +188,6 @@ func checkUnsupported(list *problemList, prefix string, input SpecInput, kind sh
 		field string
 		given bool
 	}{
-		{"health_check", input.HealthCheckGiven},
 		{"mounts", input.MountsGiven},
 		{"api_permissions", input.APIPermissionsGiven},
 		{"image_pull_auth", input.ImagePullAuthGiven},
@@ -241,6 +252,18 @@ func (spec Spec) Files() []File { return spec.files }
 
 // Ports はポートの一覧を返す。
 func (spec Spec) Ports() []Port { return spec.ports }
+
+// HealthCheck はヘルスチェックを返す。どちらの確認も省かれていれば、空のもの。
+func (spec Spec) HealthCheck() HealthCheck { return spec.healthCheck }
+
+// portRecords は、ポートを DB の形で返す(実際に使う readiness を決めるのに使う)。
+func (spec Spec) portRecords() []sharedmodel.PortRecord {
+	records := make([]sharedmodel.PortRecord, 0, len(spec.ports))
+	for _, port := range spec.ports {
+		records = append(records, sharedmodel.PortRecord{Name: port.name.String(), Port: port.number, Protocol: string(port.protocol)})
+	}
+	return records
+}
 
 // Resources は確保する資源を返す。
 func (spec Spec) Resources() Resources { return spec.resources }

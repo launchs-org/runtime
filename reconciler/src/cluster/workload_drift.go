@@ -78,6 +78,9 @@ func podSpecAdded(actual, wanted *corev1.PodSpec) bool {
 
 // containerAdded は、コンテナに、手で足された項目(環境変数、コマンド、ポート、マウント、特権)があるかを返す。
 func containerAdded(have, want *corev1.Container) bool {
+	if probesDiffer(have.ReadinessProbe, want.ReadinessProbe) || probesDiffer(have.LivenessProbe, want.LivenessProbe) || have.StartupProbe != nil {
+		return true
+	}
 	if len(have.Env) != len(want.Env) || len(have.Command) != len(want.Command) || len(have.Args) != len(want.Args) ||
 		len(have.Ports) != len(want.Ports) || len(have.VolumeMounts) != len(want.VolumeMounts) {
 		return true

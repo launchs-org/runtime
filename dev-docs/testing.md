@@ -1,5 +1,7 @@
 # テストの方針とテストケース
 
+最終更新: 2026-12-22 18:48 JST
+
 各層で何をどう確かめるか。E2E テスト(検証用の k3s で確かめること)は `dev-docs/plan.md` の各段階にある。2026-12-19 時点の設計。
 
 ## 層ごとの確かめ方
@@ -51,7 +53,7 @@ Spec:
 - resources を省くと既定値(CPU 250、メモリ 256、一時的なディスク 1024)になる。最大値を超えたら断る。
 - `stop_grace_seconds` が 300 を超えたら断る。
 - ヘルスチェックの `port` が ports に無い、`http` なのに `path` が無い、`command` なのにコマンドが空なら断る。
-- readiness を省くと、`http` か `tcp` の最初のポートへの TCP 接続になる。ポートが無ければ確かめない。
+- readiness を省くと、`http` か `tcp` のポートのうち番号が一番小さいものへの TCP 接続になる(並び順で中身が変わらないようにするため)。ポートが無ければ確かめない。
 - mounts の path の重複、相対パスは断る。
 - `long_running` に `retries` や `timeout_seconds`、`job` に `deploy_timeout_seconds` があれば断る。
 - `api_permissions` の知らない `action` は断る。
@@ -124,7 +126,7 @@ Tenant:
 
 正解のファイル(`testdata/*.yaml`)と比べる。作り方を変えたら正解のファイルも変わるので、変更が見える(manifest のハッシュが変わり、作り方の移行の対象になることにも気づける)。
 
-- Deployment: ラベル(`dev-docs/database.md` の表)、selector が `launchs.org/workload-id` だけ、`minReadySeconds: 10`、`progressDeadlineSeconds` が `deploy_timeout_seconds`、`terminationGracePeriodSeconds` が `stop_grace_seconds`、注釈の `restart_generation` と `launchs.org/manifest-hash`。
+- Deployment: ラベル(`dev-docs/database.md` の表)、selector が `launchs.org/workload-id` だけ、`minReadySeconds: 10`、`progressDeadlineSeconds` を付けない、probe(種類ごと、省いたとき、ポートが無いとき、`udp` だけのとき。`command` の `$` は `$$`)、`terminationGracePeriodSeconds` が `stop_grace_seconds`、注釈の `restart_generation` と `launchs.org/manifest-hash`。
 - Pod のひな形: `automountServiceAccountToken: false`、RuntimeClass(環境変数が空なら付けない)、メモリの requests と limits が同じ、CPU は requests だけ、一時的なディスクの requests と limits、イメージが digest、版の ConfigMap と Secret を参照している。
 - 専有の Volume を使うときは `strategy: Recreate`、それ以外は既定のローリング更新。
 - Job: `backoffLimit` が `retries`、`activeDeadlineSeconds` が `timeout_seconds`、`restartPolicy: Never`、`ttlSecondsAfterFinished` が無い。
@@ -152,12 +154,17 @@ Deployment、Pod、Event、DB の行、今の時刻を渡し、書き戻す値(`
 long_running:
 - 全台が新しい版で準備できていれば `running`、`observed_spec_version` が今の版になる。
 - 更新中は `progressing`。古い版が動いていても `observed_spec_version` は前の版のまま。
-- `progressDeadlineSeconds` を過ぎたら(Deployment の条件で)`degraded`。
+- 反映の途中の時間(`unready_since` から)が `deploy_timeout_seconds` を過ぎたら `degraded`(1 秒前は `progressing`、ちょうどで `degraded`)。30 秒より短い値は 30 秒とみなす。
 - 新しい版の Pod に `InvalidImageName`、`CreateContainerConfigError`、`OOMKilled` が出たら、時間切れの前でも `degraded`。`ImagePullBackOff` では `degraded` にせず、`reasons` に入れるだけ。
 - 作っている途中(DB の `count` が 1 以上で Deployment が `replicas: 0`)は `progressing`。`CreateContainerConfigError` でも `degraded` にしない。
 - `count` が 0 で Pod が無ければ `stopped`。
 - 反映が終わった後に `ready_count < count` になったら `unready_since` を入れる。1 分未満なら `running` のまま、1 分を過ぎたら `degraded`。直ったら `running` に戻り、`unready_since` を消す。
-- 上限超過の Event があれば `reasons` に入る。
+- 上限超過(Deployment の条件 `ReplicaFailure` の `FailedCreate` で、文に `exceeded quota` がある)は `quota_exceeded` として `reasons` に入る。Event は読まない(段階 5 で要るかを決める)。
+- 反映の途中か後かは `settled_generation` だけで決める。watcher が再起動しても測り直さず、同じ判断になる。
+- 再起動の途中(古い注釈の Pod が準備できている)は `running` にしない。
+- 古い版の Pod の理由は、反映の途中は入れない。過去の `OOMKilled`(足りなくなる 60 秒前より古い)では失敗にしない。`degraded` の間に理由が見つからない回は、前の理由を引き継ぐ。
+- 反映の後に、使える数(準備ができて 10 秒続いたもの)が 60 秒足りなければ `degraded`(59 秒は `running`、ちょうどで `degraded`)。
+- 理由の文は決まった日本語だけで、Kubernetes の文は入らない。
 - Instance ごとに違う理由が出ていれば、`reasons` にすべて入り、大事な順に並ぶ。同じ理由は1つにまとめる。
 
 job:

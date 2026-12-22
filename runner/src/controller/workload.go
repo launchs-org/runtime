@@ -17,6 +17,7 @@ type WorkloadService interface {
 	List(ctx context.Context, tenantID sharedmodel.TenantID, limit int, cursor string) (model.WorkloadPage, error)
 	Scale(ctx context.Context, id sharedmodel.WorkloadID, count *int) (model.Workload, error)
 	Delete(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
+	Restart(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
 	Deploy(ctx context.Context, id sharedmodel.WorkloadID, input model.SpecInput) (model.Workload, error)
 	Rollback(ctx context.Context, id sharedmodel.WorkloadID, version model.SpecVersion) (model.Workload, error)
 	GetSpec(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Spec, error)
@@ -122,6 +123,20 @@ func (ctrl *WorkloadController) remove(writer http.ResponseWriter, request *http
 	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
 }
 
+// restart は POST /api/v1/workloads/{workload_id}/restart。中身を変えずに入れ替える。本文は読まない。
+func (ctrl *WorkloadController) restart(writer http.ResponseWriter, request *http.Request) {
+	id, ok := workloadIDFrom(writer, request)
+	if !ok {
+		return
+	}
+	workload, err := ctrl.workloads.Restart(request.Context(), id)
+	if err != nil {
+		writeWorkloadError(request.Context(), writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+}
+
 // nextCursor は、次の cursor を応答の形にする。最後のページなら null。
 func nextCursor(cursor string) *string {
 	if cursor == "" {
@@ -163,6 +178,8 @@ func writeSpecError(ctx context.Context, writer http.ResponseWriter, err error, 
 		writeError(writer, http.StatusNotFound, codeNotFound, "Spec の版が見つかりません")
 	case errors.Is(err, model.ErrWorkloadDeleting):
 		writeError(writer, http.StatusConflict, codeDeleting, "Workload は削除中なので変えられません")
+	case errors.Is(err, model.ErrNotSupportedForJob):
+		writeError(writer, http.StatusConflict, codeNotSupportedForJob, "job にはできない操作です")
 	case errors.Is(err, model.ErrNameTaken):
 		writeError(writer, http.StatusConflict, codeNameTaken, "同じ name の Workload が Tenant の中にあります(削除中のものも含みます)")
 	case errors.Is(err, model.ErrQuotaExceeded):

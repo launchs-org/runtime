@@ -11,7 +11,8 @@ info:
     - Workload の作成、一覧、取得、台数の変更、削除、Spec の取得と一覧、Instance の一覧(段階 2)。`long_running` だけ。
       まだ使えない項目は、各項目の説明に書いてある(送ると 400)。
     - Spec の送信(デプロイ)と巻き戻し(段階 3a)。
-    - 上の他は、まだ実装していない(再起動は段階 3b、`job` は段階 4、Volume は段階 5、Route は段階 6、
+    - 再起動、ヘルスチェック、状態の判断(`degraded` と `reasons`)(段階 3b)。
+    - 上の他は、まだ実装していない(`job` は段階 4、Volume は段階 5、Route は段階 6、
       ログは段階 7、Workload の鍵と呼び出し回数の制限は段階 8)。実装前の操作を呼ぶと 404 になる。
     - 今は PaaS の鍵だけが使える(Workload の鍵は段階 8)。
 
@@ -236,7 +237,7 @@ paths:
         - `long_running`: `count` は必須。0 なら `stopped` から始まる。
         - `job`: `count` は送らない(送ると 400)。作ったら1回だけ実行する。**段階 4 までは使えない**(`type: job` は 400)。
 
-        **まだ使えない項目**(段階 2 の時点): `type: job`、`spec.health_check`、空でない `spec.mounts`、空でない `spec.api_permissions`、
+        **まだ使えない項目**: `type: job`、空でない `spec.mounts`、空でない `spec.api_permissions`、
         `spec.image_pull_auth`。黙って捨てずに、400(`invalid_request`、`details` に項目名)で「まだ使えません」と返す。空の配列は通す。
         `spec.retries` と `spec.timeout_seconds` は、`long_running` では常に 400。
 
@@ -317,7 +318,11 @@ paths:
       description: |
         反映の完了は `spec_version` と `observed_spec_version` が同じで `status` が `running` のとき。
         失敗は `status` が `degraded`(job は `failed`)で、理由は `reasons` にある。
-        段階 2 では、`degraded` と理由は出ない(段階 3)。Tenant が削除中なら、中の Workload の `status` は `deleting`。
+        `oom_killed` は、`OOMKilled` の終了に加えて、liveness の無いコンテナの終了コード 137(強制終了。ランタイムによっては、メモリ不足でも `OOMKilled` と報告されない)でも付く。
+        `degraded` は、新しい版の反映が `deploy_timeout_seconds` の間に終わらないとき、待っても直らない理由が出たとき、
+        反映が終わった後に使える台数が `count` に足りない状態が 60 秒続いたときに付く。直れば `running` に戻る。
+        反映が終わるまで(`spec_version` と `observed_spec_version` が違う間)に付く `reasons` は、新しい版の Instance のものだけ。
+        Tenant が削除中なら、中の Workload の `status` は `deleting`。
 
         Workload の鍵: `workload.read`
       operationId: getWorkload
@@ -403,10 +408,10 @@ paths:
       tags: [workloads]
       summary: 中身を変えずに入れ替える(再起動)
       description: |
-        **まだ実装していない(段階 3b)。**
-
-        `long_running` だけ(`job` は 409)。`restart_generation` を 1 増やし、ローリング更新で順に入れ替える。
-        版は作らない。`count` が 0 のときは何も起きない(`restart_generation` だけ増える)。
+        `long_running` だけ(`job` は 409 `not_supported_for_job`)。`restart_generation` を 1 増やし、ローリング更新で順に入れ替える。
+        版は作らない。`count` が 0 のときは何も起きない(`restart_generation` だけ増える)。本文は読まない。
+        入れ替わる前に `running` にはならない(`status` は `progressing` に戻り、全台が入れ替わって使える状態になると `running`)。
+        送るたびに入れ替わる(同じ要求を送り直すと、その分だけ入れ替わる)。削除中の Workload は 409 `deleting`。
 
         Workload の鍵: `workload.restart`
       operationId: restartWorkload
@@ -1310,10 +1315,13 @@ components:
             - oom_killed
             - quota_exceeded
             - unschedulable
+            - create_failed
+            - evicted
             - image_pull_failed
             - crash_loop
             - readiness_failed
             - deploy_timeout
+            - instances_unavailable
             - job_timeout
             - job_failed
             - migration_failed
@@ -1330,7 +1338,7 @@ components:
         何を動かすか。他のものを参照せず、中身をすべて持つ。env と files は合わせて 1MiB まで。
         `long_running` だけの項目と `job` だけの項目を、違う種類で送ると 400。
 
-        **まだ使えない項目**(送ると 400、`details` に項目名。空の配列は通す): `health_check`(段階 3b)、`mounts`(段階 5)、
+        **まだ使えない項目**(送ると 400、`details` に項目名。空の配列は通す): `mounts`(段階 5)、
         `api_permissions`(段階 8)、`image_pull_auth`(後)。`retries` と `timeout_seconds` は `job`(段階 4)だけの項目で、`long_running` では常に 400。
 
         NUL 文字は、command、args、env、files、image のどこでも 400。command と args は合わせて 64KiB まで。
@@ -1396,9 +1404,15 @@ components:
             $ref: "#/components/schemas/ApiPermission"
         deploy_timeout_seconds:
           type: integer
-          minimum: 1
+          minimum: 30
           default: 300
-          description: "`long_running` だけ。この間に新しい版が `count` 台とも準備できなければ失敗(degraded)。上限は環境変数 MAX_DEPLOY_TIMEOUT_SECONDS(既定 3600)。省いたときの既定(300 秒)が上限より大きければ、上限の値になる"
+          description: |
+            `long_running` だけ。この間に新しい版が `count` 台とも準備できなければ失敗(degraded)。下限は 30 秒
+            (10 秒続けて準備できてから成功とみなすことに、イメージの取得、起動、確認の間隔が加わるため。前に作られた、30 秒より短い版は 30 秒とみなす)。
+            1台ずつ入れ替わるので、台数が多いときや起動が遅いときは、その分だけ長くする(目安: 起動にかかる時間 + 10 秒) × 台数。
+            上限は環境変数 MAX_DEPLOY_TIMEOUT_SECONDS(既定 3600。30 より小さければ runner は起動しない)。省いたときの既定(300 秒)が上限より大きければ、上限の値になる。
+            上限(Tenant の `quota`)ぎりぎりの Tenant で、止めている途中の古い Pod が上限に数えられ続けると、時間切れになることがある
+            (`stop_grace_seconds` が長いとき)。readiness の `initial_delay_seconds` + 10 がこの値以上なら、必ず失敗するので 400
         retries:
           type: integer
           minimum: 0
@@ -1548,46 +1562,60 @@ components:
         liveness:
           $ref: "#/components/schemas/Probe"
       description: |
-        readiness を省くと、http か tcp のポートがあれば最初のポートに TCP 接続で確かめる。
-        liveness を省くと、確かめない。
+        `null` と `{}` は省略と同じ。readiness と liveness は片方だけでもよい。
+        readiness を省くと、http か tcp のポートがあれば、番号が一番小さいポートに TCP 接続で確かめる(応答でも省いたままで、
+        「最初のポート」にしないのは、ポートの並び順だけで中身が変わらないようにするため)。ポートが無ければ確かめない。
+        liveness を省くと、確かめない。確認の数の項目を省くと、既定値が入って保存され、応答に出る。
+        `command` の確認の command は、Spec の command と args の上限(合わせて 1000 個、64KiB)に足して数える。
+        command の確認に書いた `$` は、command と args と同じく、そのままコンテナに渡る。
 
     Probe:
       type: object
       additionalProperties: false
       required: [type]
+      description: |
+        確認の種類で使わない項目を送ると 400(`http` に `command`、`tcp` に `path`、`command` に `port` など)。
+        `port` は、同じ Spec の ports の name で、protocol が `http` か `tcp` のもの(`udp` は TCP で確かめられないので 400)。
+        Kubernetes(kubelet)が実行し、結果は watcher が読む。
       properties:
         type:
           type: string
           enum: [http, tcp, command]
         port:
           type: string
-          description: "`http` と `tcp` で使う。Spec の ports の名前"
+          description: "`http` と `tcp` で必須。Spec の ports の名前"
           example: web
         path:
           type: string
-          description: "`http` で使う。GET するパス"
+          maxLength: 2048
+          pattern: "^/"
+          description: "`http` で必須。GET するパス(`/` で始まり、2048 バイトまで。制御文字(0x00〜0x1f、0x7f)、空白、`#` は 400)"
           example: /healthz
         command:
           type: array
           items:
             type: string
-          description: "`command` で使う。0 で終われば成功"
+          description: "`command` で必須。0 で終われば成功。NUL は 400"
         initial_delay_seconds:
           type: integer
           minimum: 0
+          maximum: 3600
           default: 0
-          description: 確かめ始めるまでの猶予
+          description: 確かめ始めるまでの猶予。readiness では、この値 + 10 が `deploy_timeout_seconds` 未満でなければ 400
         period_seconds:
           type: integer
           minimum: 1
+          maximum: 3600
           default: 10
         timeout_seconds:
           type: integer
           minimum: 1
+          maximum: 3600
           default: 1
         failure_threshold:
           type: integer
           minimum: 1
+          maximum: 1000
           default: 3
           description: 続けて何回失敗したら失敗とみなすか
 

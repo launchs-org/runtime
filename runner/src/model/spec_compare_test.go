@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
 )
 
@@ -222,15 +223,18 @@ func TestSpec_EveryFieldIsCompared(test *testing.T) {
 		mutate func(spec *Spec)
 		same   bool // 比べない項目なら true
 	}{
-		"version":              {func(spec *Spec) { spec.version = 9 }, true},
-		"image":                {func(spec *Spec) { spec.image = "other:1" }, true},
-		"digest":               {func(spec *Spec) { spec.digest = "docker.io/library/nginx@sha256:zzz" }, false},
-		"command":              {func(spec *Spec) { spec.command = []string{"other"} }, false},
-		"args":                 {func(spec *Spec) { spec.args = []string{"other"} }, false},
-		"env":                  {func(spec *Spec) { spec.env = spec.env[:1] }, false},
-		"files":                {func(spec *Spec) { spec.files = spec.files[:1] }, false},
-		"ports":                {func(spec *Spec) { spec.ports = spec.ports[:1] }, false},
-		"resources":            {func(spec *Spec) { spec.resources.CPUMillis++ }, false},
+		"version":   {func(spec *Spec) { spec.version = 9 }, true},
+		"image":     {func(spec *Spec) { spec.image = "other:1" }, true},
+		"digest":    {func(spec *Spec) { spec.digest = "docker.io/library/nginx@sha256:zzz" }, false},
+		"command":   {func(spec *Spec) { spec.command = []string{"other"} }, false},
+		"args":      {func(spec *Spec) { spec.args = []string{"other"} }, false},
+		"env":       {func(spec *Spec) { spec.env = spec.env[:1] }, false},
+		"files":     {func(spec *Spec) { spec.files = spec.files[:1] }, false},
+		"ports":     {func(spec *Spec) { spec.ports = spec.ports[:1] }, false},
+		"resources": {func(spec *Spec) { spec.resources.CPUMillis++ }, false},
+		"healthCheck": {func(spec *Spec) {
+			spec.healthCheck = HealthCheck{liveness: &Probe{record: sharedmodel.ProbeRecord{Type: "tcp", Port: "http", PeriodSeconds: 10, TimeoutSeconds: 1, FailureThreshold: 3}}}
+		}, false},
 		"stopGraceSeconds":     {func(spec *Spec) { spec.stopGraceSeconds++ }, false},
 		"deployTimeoutSeconds": {func(spec *Spec) { spec.deployTimeoutSeconds++ }, false},
 		"createdAt":            {func(spec *Spec) { spec.createdAt = spec.createdAt.Add(time.Hour) }, true},

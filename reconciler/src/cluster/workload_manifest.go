@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -62,7 +63,9 @@ func deploymentManifest(workload model.Workload, runtimeClass string, replicas i
 			RevisionHistoryLimit: &revisionHistory,
 			Selector:             &metav1.LabelSelector{MatchLabels: map[string]string{sharedmodel.LabelWorkloadID: ref.ID.String()}},
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: podLabels},
+				// 再起動を指示した回数を注釈に書く。回数が変わるとひな形が変わり、ローリング更新で順に入れ替わる(kubectl rollout restart と同じ仕組み)。
+				// watcher は、この注釈が DB の値と同じ Pod だけを、入れ替わったとみなす
+				ObjectMeta: metav1.ObjectMeta{Labels: podLabels, Annotations: map[string]string{sharedmodel.AnnotationRestartGeneration: strconv.Itoa(workload.RestartGeneration)}},
 				Spec:       podSpec(workload, runtimeClass, config),
 			},
 		},
@@ -107,6 +110,8 @@ func container(workload model.Workload, config string) corev1.Container {
 		Name: containerName, Image: spec.ImageDigest,
 		Command: escapeDollars(spec.Command), Args: escapeDollars(spec.Args),
 		Env: envVars(workload, config),
+		// 確認は、省いたときの readiness も含めて model が決めている。liveness を省けば確かめない
+		ReadinessProbe: probeManifest(spec.Readiness), LivenessProbe: probeManifest(spec.Liveness),
 		// NET_RAW を外す。baseline の既定では付いていて、他の Pod になりすました通信(ARP や ICMP のなりすまし)に使えるため
 		SecurityContext: &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"NET_RAW"}}},
 		Resources: corev1.ResourceRequirements{

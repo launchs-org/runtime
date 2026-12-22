@@ -134,6 +134,12 @@ tasks:
       - task: lint:docker
       - task: lint:openapi
 
+  docs:code:
+    desc: 関数の一覧(dev-docs/guide/code)を、コードのコメントから作り直す
+    deps: [tools:install]
+    cmds:
+      - "{{.TOOLS_BIN}}/checks codeindex ."
+
   lint:docker:
     desc: Dockerfile を hadolint で確かめる
     cmds:
