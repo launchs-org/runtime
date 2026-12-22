@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-23 02:54 JST
+最終更新: 2026-12-23 03:22 JST
 
 [← コードの索引](README.md)
 
@@ -786,7 +786,6 @@ runner だけが使うモデルを持つ
 | `Workload.Cursor` | メソッド | この Workload を最後に返した一覧の続きの位置を返す |
 | `Workload.CheckAcceptsChange` | メソッド | 変えてよい状態かを確かめる |
 | `Workload.Scale` | メソッド | 台数を変える |
-| `Workload.Restart` | メソッド | 中身を変えずに入れ替える(再起動)ことを受け付ける |
 | `Workload.RequestDelete` | メソッド | 削除を受け付けた印を付ける |
 
 ### [workload_cursor.go](../../../runner/src/model/workload_cursor.go)
@@ -820,6 +819,13 @@ runner だけが使うモデルを持つ
 | `WorkloadRequest.Name` | メソッド | Workload の name を返す |
 | `WorkloadRequest.Count` | メソッド | 台数を返す |
 | `WorkloadRequest.Spec` | メソッド | Spec(まだ版と digest が決まっていない)を返す |
+
+### [workload_restart.go](../../../runner/src/model/workload_restart.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Workload.advance` | メソッド | あるべき状態を変えたので、世代を 1 増やし、時刻を進める |
+| `Workload.Restart` | メソッド | 中身を変えずに入れ替える(再起動)ことを受け付ける |
 
 ## runner/src/registry
 
