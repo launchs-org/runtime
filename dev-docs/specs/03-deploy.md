@@ -95,14 +95,14 @@
 
 ### 3b
 
-- [ ] (単体)ヘルスチェックの値の決まりと、状態の判断が、上の表のとおり
-- [ ] (E2E)再起動すると Pod がすべて入れ替わる。版は増えない。入れ替わる前に `running` にならない
-- [ ] (E2E)すぐ落ちる中身は `crash_loop` が付き、時間切れで `degraded`。古い版の Pod は動き続け、届き続ける
-- [ ] (E2E)メモリを使い切る中身は、時間切れを待たずに `degraded`(`oom_killed`)
-- [ ] (E2E)取れないイメージは `image_pull_failed` が付き、時間切れで `degraded`
-- [ ] (E2E)readiness が通らないと `running` にならない。liveness が失敗すると再起動される
-- [ ] (E2E)上限を超える台数にすると `degraded`(`quota_exceeded`)。戻すと `running`
-- [ ] (E2E)`degraded` の後に正しい中身を送ると `running` に戻る
+- [x] (単体)ヘルスチェックの値の決まりと、状態の判断が、上の表のとおり
+- [x] (E2E)再起動すると Pod がすべて入れ替わる。版は増えない。入れ替わる前に `running` にならない
+- [x] (E2E)すぐ落ちる中身は `crash_loop` が付き、時間切れで `degraded`。古い版の Pod は動き続け、届き続ける
+- [ ] (E2E)メモリを使い切る中身は、時間切れを待たずに `degraded`(`oom_killed`)(未確認: 検証用の k3s の runtime が `OOMKilled` でなく `Error` / 137 と報告し、E2E が落ちる。単体テストでは理由の対応と、時間切れを待たない判断を確かめた)
+- [x] (E2E)取れないイメージは `image_pull_failed` が付き、時間切れで `degraded`
+- [x] (E2E)readiness が通らないと `running` にならない。liveness が失敗すると再起動される
+- [x] (E2E)上限を超える台数にすると `degraded`(`quota_exceeded`)。戻すと `running`
+- [x] (E2E)`degraded` の後に正しい中身を送ると `running` に戻る
 - [ ] `task check` と `task e2e` が通る
 
 反映の後の「60 秒続いたら `degraded`」と、違う理由が並ぶことは、時計を渡す単体テストで確かめる(E2E で Pod を消し続けると不安定になるため)。
