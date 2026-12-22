@@ -33,14 +33,14 @@ type WorkloadCluster interface {
 type WorkloadStep struct {
 	source  WorkloadSource
 	cluster WorkloadCluster
-	open    model.Opener
+	secrets SecretSource
 	results *TenantResults
 }
 
-// NewWorkloadStep は WorkloadStep を作る。open は、DB の秘密の値を復号する関数。
+// NewWorkloadStep は WorkloadStep を作る。secrets は、秘密の値の復号と、API の鍵の用意。
 // results は、同じ回に Tenant の反映が失敗した Tenant を知るためのもの(TenantStep と同じものを渡す)。
-func NewWorkloadStep(source WorkloadSource, cluster WorkloadCluster, open model.Opener, results *TenantResults) *WorkloadStep {
-	return &WorkloadStep{source: source, cluster: cluster, open: open, results: results}
+func NewWorkloadStep(source WorkloadSource, cluster WorkloadCluster, secrets SecretSource, results *TenantResults) *WorkloadStep {
+	return &WorkloadStep{source: source, cluster: cluster, secrets: secrets, results: results}
 }
 
 // Name はログと区間に出す、仕事の名前。
@@ -78,11 +78,11 @@ func (step *WorkloadStep) reconcile(ctx context.Context, record model.WorkloadRe
 	case model.WorkloadDelete:
 		return step.cluster.DeleteWorkload(ctx, record.Ref())
 	case model.WorkloadApply:
-		workload, err := record.Restore()
+		workload, err := step.secrets.restore(ctx, record)
 		if err != nil {
-			return fmt.Errorf("Spec の復元: %w", err)
+			return err
 		}
-		return step.cluster.ApplyWorkload(ctx, workload, step.open, func(ctx context.Context) (bool, error) {
+		return step.cluster.ApplyWorkload(ctx, workload, step.secrets.Open, func(ctx context.Context) (bool, error) {
 			return step.source.Wanted(ctx, record.ID, record.Generation)
 		})
 	default:

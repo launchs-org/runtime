@@ -64,7 +64,7 @@ func TestJobStep_Run(test *testing.T) {
 		{WorkloadRecord: model.WorkloadRecord{ID: "done", TenantID: "t", TenantReady: true}, FinishedAt: &finished},
 		{WorkloadRecord: model.WorkloadRecord{ID: "broken", TenantID: "t", TenantReady: true}},
 	}}
-	step := NewJobStep(fake, fake, nil, NewTenantResults(), func() time.Time { return time.Unix(100, 0) })
+	step := NewJobStep(fake, fake, SecretSource{}, NewTenantResults(), func() time.Time { return time.Unix(100, 0) })
 	for range 2 {
 		if err := step.Run(test.Context()); !errors.Is(err, model.ErrSpecMissing) {
 			test.Errorf("Spec の無い job だけが失敗のはずが %v でした", err)

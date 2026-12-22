@@ -20,7 +20,7 @@ type Config struct {
 	DatabaseURL string             // PostgreSQL の接続文字列
 	KubeContext string             // 使用する kubeconfig のコンテキスト(空なら current-context)
 	Interval    time.Duration      // DB とクラスタを見比べる間隔
-	Network     model.NetworkRules // Tenant の通信の制限の決まり(塞ぐ範囲と Ingress の namespace)
+	Network     model.NetworkRules // Tenant の通信の制限の決まり(塞ぐ範囲と Ingress の namespace、実行基盤の API への行き方)
 
 	SecretEncryptionKey string // 秘密の値を復号する鍵(base64 で 32 バイト。runner と同じ値)。形は shared/secret が確かめる
 	RuntimeClassName    string // 利用者のコンテナを隔離するための RuntimeClass の名前。空なら付けない
@@ -70,27 +70,45 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-// loadNetworkRules は、通信の制限の決まりを環境変数から読む。どちらも必須で、既定値は持たせない。
+// loadNetworkRules は、通信の制限の決まりを環境変数から読む。どれも必須で、既定値は持たせない。
 // クラスタごとに値が違うので、既定値に頼ると、気づかないまま穴が開くため(dev-docs/concepts.md の「Tenant」)。
 func loadNetworkRules() (model.NetworkRules, error) {
 	ingressNamespace := os.Getenv("INGRESS_NAMESPACE")
 	if ingressNamespace == "" {
 		return model.NetworkRules{}, errors.New("INGRESS_NAMESPACE が設定されていません(Ingress コントローラーの namespace)")
 	}
-	var cidrs []string
-	for _, part := range strings.Split(os.Getenv("EGRESS_BLOCKED_CIDRS"), ",") {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			cidrs = append(cidrs, trimmed)
-		}
-	}
+	cidrs := splitList(os.Getenv("EGRESS_BLOCKED_CIDRS"))
 	if len(cidrs) == 0 {
 		return model.NetworkRules{}, errors.New("EGRESS_BLOCKED_CIDRS が設定されていません(塞ぐアドレスの範囲をカンマ区切りで)")
 	}
-	rules, err := model.NewNetworkRules(ingressNamespace, cidrs)
+	apiURL := os.Getenv("LAUNCHS_API_URL")
+	if apiURL == "" {
+		return model.NetworkRules{}, errors.New("LAUNCHS_API_URL が設定されていません(Workload から見た、実行基盤の API の URL)")
+	}
+	apiCIDRs := splitList(os.Getenv("LAUNCHS_API_CIDRS"))
+	if len(apiCIDRs) == 0 {
+		return model.NetworkRules{}, errors.New("LAUNCHS_API_CIDRS が設定されていません(実行基盤の API のアドレスの範囲をカンマ区切りで)")
+	}
+	access, err := model.NewAPIAccess(apiURL, apiCIDRs)
+	if err != nil {
+		return model.NetworkRules{}, fmt.Errorf("LAUNCHS_API_URL または LAUNCHS_API_CIDRS が正しくありません: %w", err)
+	}
+	rules, err := model.NewNetworkRules(ingressNamespace, cidrs, access)
 	if err != nil {
 		return model.NetworkRules{}, fmt.Errorf("EGRESS_BLOCKED_CIDRS または INGRESS_NAMESPACE が正しくありません: %w", err)
 	}
 	return rules, nil
+}
+
+// splitList は、カンマ区切りの一覧を読む。空白と空の項目は除く。
+func splitList(raw string) []string {
+	var items []string
+	for _, part := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			items = append(items, trimmed)
+		}
+	}
+	return items
 }
 
 // getEnv は環境変数の値を返す。未設定または空の場合は fallback を返す。

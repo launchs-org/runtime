@@ -58,7 +58,6 @@ func newProbeResponse(probe *model.Probe) *probeResponse {
 }
 
 // specResponse は Spec の応答(runner/docs/openapi.yaml の Spec)。
-// まだ使えない api_permissions は空の配列で返す。
 type specResponse struct {
 	Version              int                  `json:"version"`
 	Image                string               `json:"image"`
@@ -75,7 +74,7 @@ type specResponse struct {
 	Retries              *int                 `json:"retries,omitempty"`                // job だけ
 	TimeoutSeconds       *int                 `json:"timeout_seconds,omitempty"`        // job だけ
 	Mounts               []mountBody          `json:"mounts"`
-	APIPermissions       []struct{}           `json:"api_permissions"`
+	APIPermissions       []permissionBody     `json:"api_permissions"`
 	CreatedAt            string               `json:"created_at"`
 }
 
@@ -86,7 +85,7 @@ func newSpecResponse(spec model.Spec) specResponse {
 		Version: spec.Version(), Image: spec.Image().String(), ImageDigest: spec.ImageDigest().String(), Command: spec.Command(), Args: spec.Args(),
 		Env: []envResponse{}, Files: []fileResponse{}, Ports: []portBody{},
 		StopGraceSeconds: spec.StopGraceSeconds(), DeployTimeoutSeconds: spec.DeployTimeoutSeconds(), Retries: spec.Retries(), TimeoutSeconds: spec.TimeoutSeconds(),
-		Mounts: []mountBody{}, APIPermissions: []struct{}{}, CreatedAt: spec.CreatedAt().UTC().Format(time.RFC3339Nano),
+		Mounts: []mountBody{}, APIPermissions: []permissionBody{}, CreatedAt: spec.CreatedAt().UTC().Format(time.RFC3339Nano),
 		Resources: resourcesResponse{
 			CPUMillis: spec.Resources().CPUMillis, MemoryMiB: spec.Resources().MemoryMiB, EphemeralStorageMiB: spec.Resources().EphemeralStorageMiB,
 		},
@@ -96,6 +95,9 @@ func newSpecResponse(spec model.Spec) specResponse {
 	}
 	for _, mount := range spec.Mounts() {
 		response.Mounts = append(response.Mounts, mountBody{Volume: mount.Volume(), Path: mount.Path(), ReadOnly: mount.ReadOnly()})
+	}
+	for _, permission := range spec.APIPermissions() {
+		response.APIPermissions = append(response.APIPermissions, permissionBody{Action: string(permission.Action()), Workload: permission.Workload()})
 	}
 	for _, env := range spec.Env() {
 		item := envResponse{Name: env.Name(), Secret: env.IsSecret()}

@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-23 04:11 JST
+最終更新: 2026-12-23 04:51 JST
 
 [← コードの索引](README.md)
 
@@ -39,12 +39,23 @@ reconciler のエントリーポイント
 | `wire` | 関数 | 設定から部品を下の層から順に組み立てる |
 | `wireWithTelemetry` | 関数 | 監視ができた後の部品を組み立てる |
 | `wireWithDatabase` | 関数 | DB に接続した後の部品(クラスタの接続、リーダー、仕事の繰り返し)を組み立てる |
+| `newKeyID` | 関数 | Workload の鍵の ID(UUID v7)を発行する |
 | `verifyCluster` | 関数 | DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる |
 | `application.close` | メソッド | 組み立てた部品が持つ接続を閉じる |
 
 ## reconciler/src/cluster
 
 reconciler が使う Kubernetes の操作を持つ
+
+### [api_key.go](../../../reconciler/src/cluster/api_key.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `apiKeySecretName` | 関数 | 鍵の Secret の名前 |
+| `apiKeyManifest` | 関数 | 鍵の Secret を組み立てる |
+| `addAPIAccess` | 関数 | api_permissions のある版の Pod に、鍵と URL の環境変数と、通信を許すラベルを付ける |
+| `apiPolicyManifest` | 関数 | ラベルの付いた Pod にだけ、実行基盤の API への通信を許す NetworkPolicy を組み立てる |
+| `cidrPeers` | 関数 | アドレスの範囲を、NetworkPolicy の宛先にする |
 
 ### [client.go](../../../reconciler/src/cluster/client.go)
 
@@ -61,7 +72,7 @@ reconciler が使う Kubernetes の操作を持つ
 | `jobManifest` | 関数 | job の Workload の Job を組み立てる |
 | `Client.ApplyJob` | メソッド | job を実行させる |
 | `Client.createJob` | メソッド | 行がまだあることを確かめて、Job を止めた状態で作る |
-| `Client.deleteConfig` | メソッド | ConfigMap と Secret を名前で消す |
+| `Client.deleteConfig` | メソッド | job の ConfigMap と Secret(API の鍵のものも)を名前で消す |
 | `Client.resumeJob` | メソッド | 止めてある Job を動かす |
 | `checkJobOwner` | 関数 | Job がこの Workload のもので、消している途中でないことを確かめる |
 | `Client.DeleteJob` | メソッド | Job を Foreground で消す |
@@ -155,6 +166,7 @@ reconciler が使う Kubernetes の操作を持つ
 |---|---|---|
 | `Client.createDeployment` | メソッド | Deployment を replicas 0 で作る |
 | `Client.createConfig` | メソッド | 今の版の ConfigMap と Secret を、Deployment を持ち主にして作る |
+| `Client.createSecret` | メソッド | Secret を作る |
 
 ### [workload_delete.go](../../../reconciler/src/cluster/workload_delete.go)
 
@@ -255,11 +267,24 @@ reconciler が使う Kubernetes の操作を持つ
 | `Config` | 構造体 | reconciler の設定値をまとめた構造体 |
 | `Load` | 関数 | 環境変数を読み込んで Config を返す |
 | `loadNetworkRules` | 関数 | 通信の制限の決まりを環境変数から読む |
+| `splitList` | 関数 | カンマ区切りの一覧を読む |
 | `getEnv` | 関数 | 環境変数の値を返す |
 
 ## reconciler/src/model
 
 reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通信の制限の決まり)
+
+### [api_key.go](../../../reconciler/src/model/api_key.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `APIKey` | 構造体 | Workload に渡す、実行基盤の API の鍵 |
+| `APIKeyRecord` | 構造体 | DB の workload_api_keys の、使える鍵の1行 |
+| `APIAccess` | 構造体 | Workload から実行基盤の API への行き方 |
+| `NewAPIAccess` | 関数 | URL と、通信を許す宛先の範囲を確かめて作る |
+| `APIAccess.URL` | メソッド | Workload に渡す API の URL を返す |
+| `APIAccess.Port` | メソッド | API のポートを返す |
+| `APIAccess.CIDRs` | メソッド | API への通信を許す宛先の範囲を返す |
 
 ### [job.go](../../../reconciler/src/model/job.go)
 
@@ -305,6 +330,7 @@ reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通
 | `NewNetworkRules` | 関数 | 通信の制限の決まりを作る |
 | `NetworkRules.IngressNamespace` | メソッド | Ingress コントローラーの namespace を返す |
 | `NetworkRules.BlockedCIDRs` | メソッド | 塞ぐアドレスの範囲(メタデータを含み、重複を除き、並び順が決まったもの)を返す |
+| `NetworkRules.API` | メソッド | 実行基盤の API への行き方を返す |
 
 ### [volume.go](../../../reconciler/src/model/volume.go)
 
@@ -341,6 +367,17 @@ reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通
 ## reconciler/src/repository
 
 reconciler が使う DB の操作を持つ
+
+### [api_key.go](../../../reconciler/src/repository/api_key.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `apiKeyRow` | 構造体 | workload_api_keys の行のうち、reconciler が書く列(dev-docs/database.md) |
+| `apiKeyRow.TableName` | メソッド | GORM に、この構造体が workload_api_keys テーブルの行であることを伝える |
+| `APIKeyRepository` | 構造体 | Workload の鍵の行を読み書きする |
+| `NewAPIKeyRepository` | 関数 | APIKeyRepository を作る |
+| `APIKeyRepository.Active` | メソッド | その版の使える鍵を返す |
+| `APIKeyRepository.Create` | メソッド | 鍵の行を作る |
 
 ### [job.go](../../../reconciler/src/repository/job.go)
 
@@ -399,6 +436,18 @@ reconciler が使う DB の操作を持つ
 ## reconciler/src/service
 
 reconciler の手順(DB のあるべき状態を Kubernetes に反映する仕事)を持つ
+
+### [api_key.go](../../../reconciler/src/service/api_key.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `APIKeyStore` | interface | Workload の鍵の行を読み書きする(repository が満たす) |
+| `APIKeyIssuer` | 構造体 | api_permissions のある版の鍵を用意する |
+| `NewAPIKeyIssuer` | 関数 | APIKeyIssuer を作る |
+| `APIKeyIssuer.Issue` | メソッド | 今の版の使える鍵を返す |
+| `APIKeyIssuer.create` | メソッド | 新しい鍵の行を作り、その版の使える鍵を読み直して返す |
+| `SecretSource` | 構造体 | Workload に渡す秘密の値の出どころ(暗号化した値の復号と、実行基盤の API の鍵) |
+| `SecretSource.restore` | メソッド | 行を反映する Workload にし、api_permissions のある版なら鍵を付ける |
 
 ### [job.go](../../../reconciler/src/service/job.go)
 

@@ -54,7 +54,7 @@ func TestLogController_Follow(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), fakeAuthenticator{validToken: testToken}, Controllers{
+			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
 				Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}),
 				Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(&fakeLogService{}, testCase.fake, time.Now),
 			})
@@ -95,7 +95,7 @@ func TestLogController_Follow(test *testing.T) {
 // TestLogController_FollowHead は、HEAD では追尾を始めないことを確かめる。
 func TestLogController_FollowHead(test *testing.T) {
 	// follow の手順が nil なので、呼んでしまえば panic する
-	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), fakeAuthenticator{validToken: testToken}, Controllers{
+	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
 		Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}),
 		Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(&fakeLogService{}, nil, time.Now),
 	})

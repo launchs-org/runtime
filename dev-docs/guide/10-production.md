@@ -46,6 +46,7 @@
 | `PAAS_API_KEY` | 開発用の値を使わない。`openssl rand -hex 32` などで作る |
 | `SECRET_ENCRYPTION_KEY` | runner と reconciler で同じ値。**別の安全な場所にも控える** |
 | `DATABASE_URL` | `sslmode=disable` を使わない |
+| `LAUNCHS_API_URL` / `LAUNCHS_API_CIDRS` | Workload から届く runner の URL と、そのアドレスだけの範囲。広く書くと、鍵を持つ Workload から、ほかの内部のものにも(同じポートなら)届く |
 | `EGRESS_BLOCKED_CIDRS` | そのクラスタの Pod、Service、ノードの範囲を全部入れる。抜けると、利用者のコンテナから内部に届く |
 | `LOGGER_INGEST_KEY` | logger と Fluent Bit で同じ値。違うと、**ログが捨てられ続ける**。入れ替えの順番は [operations.md](../operations.md) |
 | `RUNTIME_CLASS_NAME` | 必ず設定する。空だと警告だけで、隔離されずに動く |

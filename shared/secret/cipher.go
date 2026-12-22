@@ -35,9 +35,10 @@ type Sealed struct {
 
 // Cipher は AES-GCM で秘密の値を暗号化と復号する。
 type Cipher struct {
-	aead   stdcipher.AEAD
-	keyID  string
-	random io.Reader // nonce の元になる乱数。本番は crypto/rand
+	aead     stdcipher.AEAD
+	keyID    string
+	tokenKey Value     // Workload の鍵(APIToken)を作るための鍵。Cipher を出力しても見えないよう、秘密の値の型で持つ
+	random   io.Reader // nonce の元になる乱数。本番は crypto/rand
 }
 
 // NewCipher は、base64 の鍵から Cipher を作る。32 バイトでなければ ErrInvalidKey。
@@ -57,7 +58,7 @@ func NewCipher(encodedKey string) (*Cipher, error) {
 		return nil, fmt.Errorf("AES-GCM の準備: %w", err)
 	}
 	digest := sha256.Sum256(key)
-	return &Cipher{aead: aead, keyID: hex.EncodeToString(digest[:keyIDLength]), random: rand.Reader}, nil
+	return &Cipher{aead: aead, keyID: hex.EncodeToString(digest[:keyIDLength]), tokenKey: deriveTokenKey(key), random: rand.Reader}, nil
 }
 
 // KeyID は、この鍵の ID を返す。

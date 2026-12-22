@@ -279,3 +279,19 @@ Content-Type: application/json
 ### Route を削除する
 DELETE {{baseUrl}}/api/v1/routes/{{routeId}}
 Authorization: Bearer {{paasApiKey}}
+
+### 実行基盤の API を呼べる Workload を作る(同じ Tenant の api の台数を変えられる)
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{
+  "name": "scaler", "type": "long_running", "count": 1,
+  "spec": {
+    "image": "nginx:1.27-alpine",
+    "api_permissions": [
+      { "action": "workload.read", "workload": "*" },
+      { "action": "workload.scale", "workload": "api" }
+    ]
+  }
+}

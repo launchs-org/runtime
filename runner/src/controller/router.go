@@ -15,11 +15,11 @@ type Controllers struct {
 // NewRouter は URL とハンドラーの対応表を作る。
 //
 //   - GET /healthz は認証なし
-//   - /api/ の下は、すべて鍵を確かめてから振り分ける
+//   - /api/ の下は、すべて鍵を確かめてから、鍵の種類ごとの対応表で振り分ける(Workload の鍵は access.go)
 //   - どれにも当たらないパスは 404(決まったエラーの形で返す)
 //
 // 各リソースの API は、段階ごとに api に足す(今は Tenant と Workload)。
-func NewRouter(health *HealthController, authenticator Authenticator, controllers Controllers) http.Handler {
+func NewRouter(health *HealthController, access Access, controllers Controllers) http.Handler {
 	tenants, workloads, instances, logs := controllers.Tenants, controllers.Workloads, controllers.Instances, controllers.Logs
 	api := http.NewServeMux()
 	api.HandleFunc("POST /api/v1/tenants", tenants.create)
@@ -56,7 +56,7 @@ func NewRouter(health *HealthController, authenticator Authenticator, controller
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", health.handle)
-	root.Handle("/api/", requireAuth(authenticator, api))
+	root.Handle("/api/", access.requireAuth(api, access.workloadKeyRoutes(controllers)))
 	root.HandleFunc("/", notFound)
 	return root
 }

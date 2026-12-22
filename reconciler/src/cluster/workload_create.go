@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -25,9 +26,9 @@ func (client *Client) createDeployment(ctx context.Context, workload model.Workl
 		return nil, nil
 	}
 	api := client.Clientset().AppsV1().Deployments(workload.Namespace())
-	// 持ち主の UID を得るためだけに作る。env と files は、ConfigMap と Secret の名前(UID から作る)が決まるまで入れない
+	// 持ち主の UID を得るためだけに作る。env と files と API の鍵は、ConfigMap と Secret の名前(UID から作る)が決まるまで入れない
 	bare := workload
-	bare.Spec.Env, bare.Spec.Files = nil, nil
+	bare.Spec.Env, bare.Spec.Files, bare.Spec.APIKey = nil, nil, nil
 	created, err := api.Create(ctx, deploymentManifest(bare, client.runtimeClass, 0, ""), metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
 		found, getErr := api.Get(ctx, workload.Name, metav1.GetOptions{})
@@ -61,14 +62,31 @@ func (client *Client) createConfig(ctx context.Context, workload model.Workload,
 			slog.InfoContext(ctx, "ConfigMap を作りました", "workload_id", workload.ID.String(), "name", configMap.Name)
 		}
 	}
-	if secretValue := secretManifest(opened, owner); secretValue != nil {
-		_, err := client.Clientset().CoreV1().Secrets(workload.Namespace()).Create(ctx, secretValue, metav1.CreateOptions{})
-		if err != nil && !apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("Secret の作成: %w", err)
-		}
-		if err == nil {
-			slog.InfoContext(ctx, "Secret を作りました", "workload_id", workload.ID.String(), "name", secretValue.Name)
-		}
+	if err := client.createSecret(ctx, workload, secretManifest(opened, owner)); err != nil {
+		return err
 	}
+	key := workload.Spec.APIKey
+	if key == nil {
+		return nil
+	}
+	if key.Err != nil {
+		return key.Err
+	}
+	return client.createSecret(ctx, workload, apiKeyManifest(workload, owner))
+}
+
+// createSecret は、Secret を作る。nil なら何もしない。AlreadyExists は「作ってある」とみなす(createConfig を参照)。
+func (client *Client) createSecret(ctx context.Context, workload model.Workload, manifest *corev1.Secret) error {
+	if manifest == nil {
+		return nil
+	}
+	_, err := client.Clientset().CoreV1().Secrets(workload.Namespace()).Create(ctx, manifest, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("Secret の作成: %w", err)
+	}
+	slog.InfoContext(ctx, "Secret を作りました", "workload_id", workload.ID.String(), "name", manifest.Name)
 	return nil
 }

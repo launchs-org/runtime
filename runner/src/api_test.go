@@ -53,7 +53,7 @@ func (fake *memoryStore) Get(_ context.Context, id sharedmodel.WorkloadID) (mode
 }
 
 // List は全部返す。
-func (fake *memoryStore) List(context.Context, sharedmodel.TenantID, *model.WorkloadCursor, int) ([]model.Workload, error) {
+func (fake *memoryStore) List(context.Context, sharedmodel.TenantID, *model.WorkloadCursor, int, []string) ([]model.Workload, error) {
 	return fake.workloads, nil
 }
 
@@ -167,7 +167,7 @@ func newAPIHarnessOpening(test *testing.T, images service.ImageResolver, sealer 
 		Now:    func() time.Time { return time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC) },
 		Limits: model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600, MaxJobRetries: 10, MaxJobTimeoutSeconds: 86400},
 	})
-	router := controller.NewRouter(controller.NewHealthController(okPinger{}, okPinger{}), service.NewAuthService(key), controller.Controllers{Volumes: controller.NewVolumeController(nil), Tenants: controller.NewTenantController(nil), Workloads: controller.NewWorkloadController(workloads), Instances: controller.NewInstanceController(nil)})
+	router := controller.NewRouter(controller.NewHealthController(okPinger{}, okPinger{}), controller.Access{Authenticator: service.NewAuthService(key, nil, nil)}, controller.Controllers{Volumes: controller.NewVolumeController(nil), Tenants: controller.NewTenantController(nil), Workloads: controller.NewWorkloadController(workloads), Instances: controller.NewInstanceController(nil)})
 	return &apiHarness{router: router, store: store, logs: logs, images: swappable}
 }
 

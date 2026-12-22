@@ -25,7 +25,7 @@ func TestNetworkRules_New(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			rules, err := NewNetworkRules(testCase.ingressNS, testCase.cidrs)
+			rules, err := NewNetworkRules(testCase.ingressNS, testCase.cidrs, testAccess(test))
 			if (err != nil) != testCase.wantErr {
 				test.Fatalf("エラーの有無が違います: %v", err)
 			}

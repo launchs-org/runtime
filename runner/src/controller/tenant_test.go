@@ -75,7 +75,7 @@ func newFakeTenant(test *testing.T) model.Tenant {
 func callTenantAPI(test *testing.T, fake *fakeTenantService, method, path, body string) *httptest.ResponseRecorder {
 	test.Helper()
 	health := NewHealthController(fakePinger{}, fakePinger{})
-	router := NewRouter(health, fakeAuthenticator{validToken: testToken}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(fake), Workloads: NewWorkloadController(&fakeWorkloadService{}), Instances: NewInstanceController(&fakeInstanceService{})})
+	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(fake), Workloads: NewWorkloadController(&fakeWorkloadService{}), Instances: NewInstanceController(&fakeInstanceService{})})
 	request := httptest.NewRequestWithContext(test.Context(), method, path, strings.NewReader(body))
 	request.Header.Set("Authorization", "Bearer "+testToken)
 	if body != "" {
@@ -147,7 +147,7 @@ func TestTenantController_CreateRejects(test *testing.T) {
 		request.Header.Set("Authorization", "Bearer "+testToken)
 		request.Header.Set("Content-Type", "text/plain")
 		recorder := httptest.NewRecorder()
-		NewRouter(NewHealthController(fakePinger{}, fakePinger{}), fakeAuthenticator{validToken: testToken}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}), Instances: NewInstanceController(&fakeInstanceService{})}).ServeHTTP(recorder, request)
+		NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}), Instances: NewInstanceController(&fakeInstanceService{})}).ServeHTTP(recorder, request)
 		if content := decodeError(test, recorder); recorder.Code != http.StatusUnsupportedMediaType || content.Code != codeUnsupportedMediaType {
 			test.Errorf("415 のはずが %d %s でした", recorder.Code, content.Code)
 		}
@@ -296,7 +296,7 @@ func TestTenantController_ListRejects(test *testing.T) {
 // TestTenantController_Auth は、Tenant の API にも既存の認証が効くことを確かめる。
 func TestTenantController_Auth(test *testing.T) {
 	health := NewHealthController(fakePinger{}, fakePinger{})
-	router := NewRouter(health, fakeAuthenticator{validToken: testToken}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}), Instances: NewInstanceController(&fakeInstanceService{})})
+	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}), Instances: NewInstanceController(&fakeInstanceService{})})
 	for _, header := range []string{"", "Bearer wrong"} {
 		request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/api/v1/tenants", nil)
 		if header != "" {

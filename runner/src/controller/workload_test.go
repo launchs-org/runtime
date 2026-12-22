@@ -32,6 +32,7 @@ type fakeWorkloadService struct {
 	scaleCount  *int
 	limit       int
 	cursor      string
+	names       []string // List が受け取った、絞る name
 	version     int
 	specInput   model.SpecInput // Deploy が受け取った入力
 }
@@ -49,8 +50,8 @@ func (fake *fakeWorkloadService) Get(context.Context, sharedmodel.WorkloadID) (m
 }
 
 // List は、受け取った件数と cursor を記録する。
-func (fake *fakeWorkloadService) List(_ context.Context, _ sharedmodel.TenantID, limit int, cursor string) (model.WorkloadPage, error) {
-	fake.called, fake.limit, fake.cursor = "list", limit, cursor
+func (fake *fakeWorkloadService) List(_ context.Context, _ sharedmodel.TenantID, limit int, cursor string, names []string) (model.WorkloadPage, error) {
+	fake.called, fake.limit, fake.cursor, fake.names = "list", limit, cursor, names
 	return fake.page, fake.err
 }
 
@@ -144,7 +145,7 @@ type testRequest struct {
 func callWorkloadAPI(test *testing.T, fake *fakeWorkloadService, instances *fakeInstanceService, call testRequest) *httptest.ResponseRecorder {
 	test.Helper()
 	health := NewHealthController(fakePinger{}, fakePinger{})
-	router := NewRouter(health, fakeAuthenticator{validToken: testToken}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(fake), Instances: NewInstanceController(instances)})
+	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(fake), Instances: NewInstanceController(instances)})
 	request := httptest.NewRequestWithContext(test.Context(), call.method, call.path, strings.NewReader(call.body))
 	request.Header.Set("Authorization", "Bearer "+testToken)
 	if call.body != "" {
@@ -212,7 +213,9 @@ func TestWorkloadController_CreateUnsupportedGiven(test *testing.T) {
 		check func(input model.SpecInput) bool
 	}{
 		{"mounts", `"mounts":[{"volume":"data","path":"/data"}]`, func(input model.SpecInput) bool { return len(input.Mounts) == 1 && input.Mounts[0].Volume == "data" }},
-		{"api_permissions", `"api_permissions":[{"action":"workload.read","workload":"*"}]`, func(input model.SpecInput) bool { return input.APIPermissionsGiven }},
+		{"api_permissions", `"api_permissions":[{"action":"workload.read","workload":"*"}]`, func(input model.SpecInput) bool {
+			return len(input.APIPermissions) == 1 && input.APIPermissions[0].Workload == "*"
+		}},
 		{"image_pull_auth", `"image_pull_auth":{"username":"u","password":"p"}`, func(input model.SpecInput) bool { return input.ImagePullAuthGiven }},
 		{"retries", `"retries":3`, func(input model.SpecInput) bool { return input.Retries != nil }},
 		{"timeout_seconds", `"timeout_seconds":60`, func(input model.SpecInput) bool { return input.TimeoutSeconds != nil }},
@@ -307,7 +310,7 @@ func TestWorkloadController_RequiresValidIDs(test *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+testToken)
 	request.Header.Set("Content-Type", "text/plain")
 	recorder := httptest.NewRecorder()
-	NewRouter(NewHealthController(fakePinger{}, fakePinger{}), fakeAuthenticator{validToken: testToken}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}), Instances: NewInstanceController(&fakeInstanceService{})}).ServeHTTP(recorder, request)
+	NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}), Instances: NewInstanceController(&fakeInstanceService{})}).ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusUnsupportedMediaType {
 		test.Errorf("JSON でなければ 415 のはずが %d でした", recorder.Code)
 	}
@@ -463,7 +466,7 @@ func TestInstanceController_List(test *testing.T) {
 
 // TestWorkloadController_RequiresAuth は、Workload の API も、鍵が無ければ 401 になることを確かめる。
 func TestWorkloadController_RequiresAuth(test *testing.T) {
-	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), fakeAuthenticator{validToken: testToken}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}), Instances: NewInstanceController(&fakeInstanceService{})})
+	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}), Instances: NewInstanceController(&fakeInstanceService{})})
 	for _, path := range []string{"/api/v1/workloads/" + validWorkloadID, "/api/v1/workloads/" + validWorkloadID + "/instances", "/api/v1/tenants/" + validTenantID + "/workloads"} {
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, httptest.NewRequestWithContext(test.Context(), http.MethodGet, path, nil))

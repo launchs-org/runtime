@@ -42,7 +42,7 @@ func (fake *fakeTenantCluster) Delete(_ context.Context, tenant model.Tenant) er
 
 // TestTenantStep_Run は、Tenant を作る・消す手順と、失敗の扱いを確かめる。
 func TestTenantStep_Run(test *testing.T) {
-	rules, err := model.NewNetworkRules("kube-system", []string{"10.0.0.0/8"})
+	rules, err := model.NewNetworkRules("kube-system", []string{"10.0.0.0/8"}, testAccess(test))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestTenantStep_Run(test *testing.T) {
 
 // TestTenantStep_RunRecordsFailures は、Tenant の失敗が、WorkloadStep に渡す記録に残ることを確かめる。
 func TestTenantStep_RunRecordsFailures(test *testing.T) {
-	rules, err := model.NewNetworkRules("kube-system", []string{"10.0.0.0/8"})
+	rules, err := model.NewNetworkRules("kube-system", []string{"10.0.0.0/8"}, testAccess(test))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -96,4 +96,14 @@ func TestTenantStep_RunRecordsFailures(test *testing.T) {
 	if err := listFails.Run(test.Context()); err == nil || !results.Failed("b") {
 		test.Error("一覧を読めなければ、どの Tenant も失敗として記録するはずです")
 	}
+}
+
+// testAccess は、テストの、実行基盤の API への行き方。
+func testAccess(test *testing.T) model.APIAccess {
+	test.Helper()
+	access, err := model.NewAPIAccess("http://172.28.0.60:8080", []string{"172.28.0.60/32"})
+	if err != nil {
+		test.Fatal(err)
+	}
+	return access
 }

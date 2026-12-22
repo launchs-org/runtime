@@ -84,7 +84,7 @@ func (body *probeRequest) input() *model.ProbeInput {
 }
 
 // specRequest は、要求の Spec。
-// まだ使えない項目(api_permissions など)は、中身を読まずに受け取り、model が 400 にする。
+// まだ使えない項目(image_pull_auth)は、中身を読まずに受け取り、model が 400 にする。
 // 知らない項目として断ると「そんな項目は無い」になり、まだ使えないことが伝わらないため。
 type specRequest struct {
 	Image                string              `json:"image"`
@@ -101,20 +101,13 @@ type specRequest struct {
 	ImagePullAuth        *json.RawMessage    `json:"image_pull_auth"`
 	HealthCheck          *healthCheckRequest `json:"health_check"`
 	Mounts               []mountBody         `json:"mounts"`
-	APIPermissions       json.RawMessage     `json:"api_permissions"`
+	APIPermissions       []permissionBody    `json:"api_permissions"`
 }
 
-// listGiven は、まだ使えない一覧の項目が「送られた」かを返す。省略、null、空の配列は、送られていないのと同じ。
-// それ以外(中身のある配列、配列でない値)は、送られたとして断る。中身は読まない(使えないので、読む必要が無い)。
-func listGiven(raw json.RawMessage) bool {
-	if len(raw) == 0 {
-		return false
-	}
-	var items []json.RawMessage
-	if err := json.Unmarshal(raw, &items); err != nil {
-		return true
-	}
-	return len(items) > 0
+// permissionBody は、api_permissions の1項目。要求と応答で同じ形。
+type permissionBody struct {
+	Action   string `json:"action"`
+	Workload string `json:"workload"`
 }
 
 // input は、要求の Spec を model の入力にする。
@@ -124,12 +117,14 @@ func (body specRequest) input() model.SpecInput {
 		StopGraceSeconds: body.StopGraceSeconds, DeployTimeoutSeconds: body.DeployTimeoutSeconds,
 		Retries: body.Retries, TimeoutSeconds: body.TimeoutSeconds,
 		HealthCheck: body.HealthCheck.input(), ImagePullAuthGiven: body.ImagePullAuth != nil,
-		APIPermissionsGiven: listGiven(body.APIPermissions),
 	}
 	if body.Resources != nil {
 		input.Resources = model.ResourcesInput{
 			CPUMillis: body.Resources.CPUMillis, MemoryMiB: body.Resources.MemoryMiB, EphemeralStorageMiB: body.Resources.EphemeralStorageMiB,
 		}
+	}
+	for _, permission := range body.APIPermissions {
+		input.APIPermissions = append(input.APIPermissions, model.PermissionInput{Action: permission.Action, Workload: permission.Workload})
 	}
 	for _, mount := range body.Mounts {
 		input.Mounts = append(input.Mounts, model.MountInput{Volume: mount.Volume, Path: mount.Path, ReadOnly: mount.ReadOnly})

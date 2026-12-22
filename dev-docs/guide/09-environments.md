@@ -41,6 +41,8 @@ kubectl --kubeconfig "${KUBECONFIG_PATH:-$HOME/.kube/config}" config current-con
 SECRET_ENCRYPTION_KEY=
 # Pod、Service、ノードの範囲。例: 10.42.0.0/16,10.43.0.0/16
 EGRESS_BLOCKED_CIDRS=
+LAUNCHS_API_URL=
+LAUNCHS_API_CIDRS=
 # openssl rand -hex 32 の結果
 LOGGER_INGEST_KEY=
 # Ingress コントローラーの namespace
@@ -92,6 +94,8 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | `MAX_JOB_RETRIES` | 10 | job の `retries` の上限 |
 | `MAX_JOB_TIMEOUT_SECONDS` | 86400 | job の `timeout_seconds` の上限 |
 | `MAX_LOG_FOLLOWS` | 200 | runner の1台が同時にできるログの追尾の数 |
+| `WORKLOAD_KEY_RATE_LIMIT` | 5 | Workload の鍵1つが 1 秒に呼べる回数(runner の1台ごと) |
+| `WORKLOAD_KEY_RATE_BURST` | 10 | Workload の鍵1つが一度に呼べる回数 |
 | `DEFAULT_QUOTA_CPU_MILLIS` | 2000 | Tenant の上限を省いたときの CPU |
 | `DEFAULT_QUOTA_MEMORY_MIB` | 4096 | 同、メモリ |
 | `DEFAULT_QUOTA_EPHEMERAL_STORAGE_MIB` | 10240 | 同、一時的なディスク |
@@ -103,6 +107,8 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | 名前 | 既定 | 内容 |
 |---|---|---|
 | `SECRET_ENCRYPTION_KEY` | 必須 | **runner と同じ値** |
+| `LAUNCHS_API_URL` | 必須 | Workload から見た、実行基盤の API の URL(`http://名前:番号`) |
+| `LAUNCHS_API_CIDRS` | 必須 | 上の URL のアドレスの範囲。カンマ区切り。`api_permissions` のある Workload だけが届く |
 | `EGRESS_BLOCKED_CIDRS` | 必須 | 利用者のコンテナから塞ぐ範囲。カンマ区切り |
 | `INGRESS_NAMESPACE` | 必須 | Ingress コントローラーの namespace |
 | `RUNTIME_CLASS_NAME` | 空(隔離しない。警告が出る) | 隔離したランタイムの名前 |

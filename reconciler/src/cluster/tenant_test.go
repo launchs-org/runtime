@@ -43,7 +43,7 @@ func TestClient_ApplyCreate(test *testing.T) {
 		test.Fatal(err)
 	}
 	got := strings.Join(actionNames(clientset), ",")
-	if got != "create namespaces,create resourcequotas,create networkpolicies" {
+	if got != "create namespaces,create resourcequotas,create networkpolicies,create networkpolicies" {
 		test.Errorf("namespace を先に作るはずが %s でした", got)
 	}
 	namespace, err := clientset.CoreV1().Namespaces().Get(test.Context(), testTenant().Namespace(), metav1.GetOptions{})
@@ -60,8 +60,8 @@ func TestClient_ApplyIdempotent(test *testing.T) {
 			test.Fatal(err)
 		}
 	}
-	if got := actionNames(clientset); len(got) != 3 {
-		test.Errorf("書き込みは最初の 3 つだけのはずが %v でした", got)
+	if got := actionNames(clientset); len(got) != 4 {
+		test.Errorf("書き込みは最初の 4 つだけのはずが %v でした", got)
 	}
 }
 
@@ -100,7 +100,7 @@ func TestClient_ApplyReplaceNetworkPolicy(test *testing.T) {
 	}
 	clientset.ClearActions()
 
-	changed, err := model.NewNetworkRules("ingress-nginx", []string{"10.42.0.0/16"})
+	changed, err := model.NewNetworkRules("ingress-nginx", []string{"10.42.0.0/16"}, testAccess(test))
 	if err != nil {
 		test.Fatal(err)
 	}

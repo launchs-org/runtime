@@ -12,6 +12,7 @@ const (
 	codeInvalidRequest       = "invalid_request"
 	codeUnsupportedMediaType = "unsupported_media_type"
 	codeUnauthorized         = "unauthorized"
+	codeForbidden            = "forbidden"
 	codeNotFound             = "not_found"
 	codeDeleting             = "deleting"
 	codeInternal             = "internal_error"

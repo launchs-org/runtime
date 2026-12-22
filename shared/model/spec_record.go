@@ -46,3 +46,9 @@ type PortRecord struct {
 	Port     int    `json:"port"`
 	Protocol string `json:"protocol"`
 }
+
+// PermissionRecord は、DB の api_permissions(jsonb)の1項目。runner が書き、reconciler は有無だけを見る。
+type PermissionRecord struct {
+	Action   string `json:"action"`
+	Workload string `json:"workload"`
+}

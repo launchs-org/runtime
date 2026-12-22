@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-23 03:22 JST
+最終更新: 2026-12-23 03:51 JST
 
 [← コードの索引](README.md)
 
@@ -93,13 +93,28 @@ runner が使う Kubernetes の操作を持つ
 
 HTTP の入出力を担当する
 
+### [access.go](../../../runner/src/controller/access.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Authorizer` | interface | 呼び出し元がその Workload に操作をしてよいかを確かめる(service.AuthService が満たす) |
+| `KeyLimiter` | interface | Workload の鍵ごとに、呼び出し回数と追尾の数を制限する(service.KeyLimiter が満たす) |
+| `Access` | 構造体 | 認証と権限の確認に使う部品の一式 |
+| `Access.workloadKeyRoutes` | メソッド | Workload の鍵で使える API だけの対応表を作る |
+| `Access.require` | メソッド | パスの Workload に action をしてよいかを確かめてから、next を呼ぶ |
+| `Access.limitFollow` | メソッド | ログの追尾なら、鍵ごとの同時の数と、1本の長さを制限する |
+| `Access.requireAuth` | メソッド | Authorization: Bearer &lt;鍵&gt; を確かめ、呼び出し元を context に入れて、鍵の種類ごとの対応表に渡す |
+| `Access.authenticate` | メソッド | 鍵を確かめる |
+| `forbidden` | 関数 | Workload の鍵では使えない API に 403 を返す |
+
 ### [auth.go](../../../runner/src/controller/auth.go)
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Authenticator` | interface | 送られた鍵を確かめる(service.AuthService) |
 | `principalContextKey` | 構造体 | context に呼び出し元を入れるときの鍵 |
-| `requireAuth` | 関数 | Authorization: Bearer &lt;鍵&gt; を確かめ、通れば呼び出し元を context に入れて next を呼ぶ |
+| `principalFrom` | 関数 | context から呼び出し元を取り出す |
+| `bearerToken` | 関数 | 要求の Authorization ヘッダーから鍵を取り出す |
 | `unauthorized` | 関数 | 401 を返す |
 
 ### [deploy.go](../../../runner/src/controller/deploy.go)
@@ -313,7 +328,7 @@ HTTP の入出力を担当する
 | `healthCheckRequest.input` | メソッド | 要求のヘルスチェックを model の入力にする |
 | `probeRequest.input` | メソッド | 要求の確認を model の入力にする |
 | `specRequest` | 構造体 | 要求の Spec |
-| `listGiven` | 関数 | まだ使えない一覧の項目が「送られた」かを返す |
+| `permissionBody` | 構造体 | api_permissions の1項目 |
 | `specRequest.input` | メソッド | 要求の Spec を model の入力にする |
 | `createWorkloadRequest` | 構造体 | POST /api/v1/tenants/{tenant_id}/workloads の本文 |
 | `scaleWorkloadRequest` | 構造体 | PATCH /api/v1/workloads/{workload_id} の本文 |
@@ -512,6 +527,22 @@ runner だけが使うモデルを持つ
 | `nameProblem` | 関数 | name の決まりを破っている理由を返す |
 | `Name.String` | メソッド | name の文字列を返す |
 
+### [permission.go](../../../runner/src/model/permission.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Action` | 型 | Workload の鍵に許せる操作 |
+| `Action.valid` | メソッド | 知っている操作かを返す |
+| `PermissionInput` | 構造体 | API で受け取った api_permissions の1項目 |
+| `Permission` | 構造体 | Workload の鍵でできることの1つ |
+| `Permission.Action` | メソッド | 許す操作を返す |
+| `Permission.Workload` | メソッド | 対象の Workload の name か * を返す |
+| `newPermissions` | 関数 | api_permissions を確かめて作る |
+| `RestorePermissions` | 関数 | DB から読んだ権限を戻す |
+| `permissionRecords` | 関数 | 権限を DB の形にする |
+| `samePermissions` | 関数 | 権限の一覧が、並び順を無視して同じかを返す |
+| `Spec.APIPermissions` | メソッド | この版の Workload が、実行基盤の API でできることを返す |
+
 ### [port.go](../../../runner/src/model/port.go)
 
 | 名前 | 種類 | 何をするか |
@@ -536,6 +567,16 @@ runner だけが使うモデルを持つ
 | `PaaSKey` | 構造体 | PaaS の鍵 |
 | `NewPaaSKey` | 関数 | PaaS の鍵を作る |
 | `PaaSKey.Matches` | メソッド | 送られた鍵が PaaS の鍵と同じかを返す |
+
+### [principal_workload.go](../../../runner/src/model/principal_workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `APIKeyRecord` | 構造体 | DB から読んだ、使える Workload の鍵と、その版の権限 |
+| `NewWorkloadPrincipal` | 関数 | Workload の鍵で認証を通った呼び出し元を作る |
+| `Principal.KeyID` | メソッド | Workload の鍵の ID を返す |
+| `Principal.Allows` | メソッド | tenantID の中の name の Workload に、action ができるかを返す |
+| `Principal.ReadableNames` | メソッド | tenantID の Workload の一覧で返してよい name を返す |
 
 ### [quota.go](../../../runner/src/model/quota.go)
 
@@ -858,6 +899,16 @@ runner だけが使うモデルを持つ
 
 runner が使う DB の操作を持つ
 
+### [api_key.go](../../../runner/src/repository/api_key.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `apiKeyView` | 構造体 | 鍵の確認に要る列 |
+| `APIKeyRepository` | 構造体 | Workload の鍵を読む |
+| `NewAPIKeyRepository` | 関数 | APIKeyRepository を作る |
+| `APIKeyRepository.Find` | メソッド | 使える鍵を ID で探す |
+| `APIKeyRepository.Target` | メソッド | Workload の Tenant と name を返す(権限の対象かを確かめるため) |
+
 ### [log.go](../../../runner/src/repository/log.go)
 
 | 名前 | 種類 | 何をするか |
@@ -1027,9 +1078,11 @@ runner の手順を組み立てる
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
-| `AuthService` | 構造体 | API に送られた鍵を確かめ、呼び出し元(Principal)を返す |
+| `APIKeyStore` | interface | Workload の鍵と、権限の対象を読む(repository が満たす) |
+| `AuthService` | 構造体 | API に送られた鍵を確かめて、呼び出し元(Principal)を返し、できる操作かを確かめる |
 | `NewAuthService` | 関数 | AuthService を作る |
 | `AuthService.Authenticate` | メソッド | 鍵を確かめる |
+| `AuthService.Authorize` | メソッド | 呼び出し元が Workload に action をしてよいかを確かめる |
 
 ### [deploy.go](../../../runner/src/service/deploy.go)
 
@@ -1054,6 +1107,19 @@ runner の手順を組み立てる
 | `WorkloadFinder` | interface | Instance を読む前に Workload があるかを確かめる操作(WorkloadStore の一部) |
 | `NewInstanceService` | 関数 | InstanceService を作る |
 | `InstanceService.List` | メソッド | Workload の Instance を返す |
+
+### [key_limit.go](../../../runner/src/service/key_limit.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `keyUsage` | 構造体 | 1つの鍵の使い方 |
+| `KeyLimiter` | 構造体 | Workload の鍵ごとに、呼び出し回数(トークンバケット)と、同時の追尾の数を制限する |
+| `NewKeyLimiter` | 関数 | KeyLimiter を作る |
+| `KeyLimiter.Allow` | メソッド | 呼び出しを1回数える |
+| `KeyLimiter.StartFollow` | メソッド | 追尾の枠を1つ取る |
+| `KeyLimiter.EndFollow` | メソッド | 追尾の枠を返す |
+| `KeyLimiter.usage` | メソッド | 鍵の使い方を、今の時刻まで進めて返す |
+| `KeyLimiter.sweep` | メソッド | しばらく使われていない鍵の分を捨てる |
 
 ### [log.go](../../../runner/src/service/log.go)
 

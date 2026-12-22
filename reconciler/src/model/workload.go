@@ -50,6 +50,7 @@ type SpecRecord struct {
 	DeployTimeoutSeconds int       // long_running だけ
 	Retries              int       // job だけ
 	TimeoutSeconds       int       // job だけ
+	HasPermissions       bool      // api_permissions があるか(あれば、API の鍵を渡す)
 	CreatedAt            time.Time // 作った時刻。ConfigMap と Secret の名前の元(Fingerprint)に入れる
 }
 
@@ -149,8 +150,9 @@ type Spec struct {
 	EphemeralStorageMiB  int
 	StopGraceSeconds     int
 	DeployTimeoutSeconds int
-	Retries              int // job だけ
-	TimeoutSeconds       int // job だけ
+	Retries              int     // job だけ
+	TimeoutSeconds       int     // job だけ
+	APIKey               *APIKey // 実行基盤の API の鍵。api_permissions の無い版は nil
 }
 
 // Workload は、Kubernetes に反映するべき Workload の姿(秘密の値は復号済み)。

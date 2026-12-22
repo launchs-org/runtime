@@ -298,14 +298,13 @@ func TestNewSpec_MultipleProblems(test *testing.T) {
 	}
 }
 
-// TestNewSpec_Unsupported は、まだ使えない項目を、受け取った上で断ることを確かめる。空の配列の api_permissions などは、送られていないものとして通す。
+// TestNewSpec_Unsupported は、まだ使えない項目を、受け取った上で断ることを確かめる。
 func TestNewSpec_Unsupported(test *testing.T) {
 	cases := []struct {
 		name  string
 		apply func(input *SpecInput)
 		field string
 	}{
-		{"空でない api_permissions", func(input *SpecInput) { input.APIPermissionsGiven = true }, "spec.api_permissions"},
 		{"image_pull_auth", func(input *SpecInput) { input.ImagePullAuthGiven = true }, "spec.image_pull_auth"},
 		{"retries は long_running では常に断る", func(input *SpecInput) { input.Retries = intPtr(3) }, "spec.retries"},
 		{"retries が 0 でも断る", func(input *SpecInput) { input.Retries = intPtr(0) }, "spec.retries"},

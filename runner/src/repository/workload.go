@@ -124,12 +124,16 @@ func restoreWorkload(view workloadView, err error) (model.Workload, error) {
 
 // List は、Tenant の中の Workload を、作った順(created_at、id)に、cursor の続きから最大 limit 件読む。
 // created_at が同じ行があっても、id で順番が決まるので、抜けも重複も起きない。Tenant が無ければ model.ErrTenantNotFound。
-func (repo *WorkloadRepository) List(ctx context.Context, tenantID sharedmodel.TenantID, after *model.WorkloadCursor, limit int) ([]model.Workload, error) {
+// names が nil でなければ、その name のものだけを読む。
+func (repo *WorkloadRepository) List(ctx context.Context, tenantID sharedmodel.TenantID, after *model.WorkloadCursor, limit int, names []string) ([]model.Workload, error) {
 	db := repo.db.WithContext(ctx)
 	if _, err := readTenant(db, tenantID); err != nil {
 		return nil, err
 	}
 	query := workloadQuery(db).Where("w.tenant_id = ?", tenantID.String()).Order("w.created_at, w.id").Limit(limit)
+	if names != nil {
+		query = query.Where("w.name IN ?", names)
+	}
 	if after != nil {
 		query = query.Where("(w.created_at, w.id) > (?, ?)", after.CreatedAt, after.ID.String())
 	}

@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-23 03:38 JST
+最終更新: 2026-12-23 04:51 JST
 
 [← コードの索引](README.md)
 
@@ -45,6 +45,12 @@ watcher のエントリーポイント
 ## watcher/src/cluster
 
 watcher が使う Kubernetes の操作を持つ
+
+### [api_key.go](../../../watcher/src/cluster/api_key.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Client.VersionRunning` | メソッド | 鍵の版の Pod が残っているかを返す(読むだけ) |
 
 ### [client.go](../../../watcher/src/cluster/client.go)
 
@@ -117,6 +123,12 @@ watcher が使う Kubernetes の操作を持つ
 ## watcher/src/model
 
 watcher が使うモデルを持つ(Kubernetes の様子から、Tenant の状態を判断する決まり)
+
+### [api_key.go](../../../watcher/src/model/api_key.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `StaleKey` | 構造体 | 使えるままになっている、今の版ではない版の Workload の鍵 |
 
 ### [job.go](../../../watcher/src/model/job.go)
 
@@ -240,6 +252,16 @@ watcher が使うモデルを持つ(Kubernetes の様子から、Tenant の状�
 
 watcher が使う DB の操作を持つ
 
+### [api_key.go](../../../watcher/src/repository/api_key.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `staleKeyView` | 構造体 | 使えなくする候補の鍵の行 |
+| `APIKeyRepository` | 構造体 | Workload の鍵を使えなくする |
+| `NewAPIKeyRepository` | 関数 | APIKeyRepository を作る |
+| `APIKeyRepository.ListStale` | メソッド | 使えるままになっている、今の版ではない版の鍵を返す |
+| `APIKeyRepository.Revoke` | メソッド | 鍵を使えなくする |
+
 ### [job.go](../../../watcher/src/repository/job.go)
 
 | 名前 | 種類 | 何をするか |
@@ -297,6 +319,18 @@ watcher が使う DB の操作を持つ
 ## watcher/src/service
 
 watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
+
+### [api_key.go](../../../watcher/src/service/api_key.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `APIKeyStore` | interface | Workload の鍵を読み、使えなくする(repository が満たす) |
+| `VersionObserver` | interface | ある版の Instance が残っているかを読む(cluster が満たす) |
+| `APIKeyStep` | 構造体 | もう動いていない版の鍵を使えなくする仕事(shared/service の Step) |
+| `NewAPIKeyStep` | 関数 | APIKeyStep を作る |
+| `APIKeyStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `APIKeyStep.Run` | メソッド | 古い版の鍵を1つずつ確かめる |
+| `APIKeyStep.revoke` | メソッド | その版の Instance が残っていなければ、鍵を使えなくする |
 
 ### [job.go](../../../watcher/src/service/job.go)
 

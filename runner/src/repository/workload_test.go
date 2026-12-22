@@ -87,11 +87,12 @@ func (fixture *workloadFixture) build(test *testing.T, tenantID sharedmodel.Tena
 	test.Helper()
 	count := 2
 	request, err := model.NewWorkloadRequest(model.WorkloadInput{Name: name, Type: "long_running", Count: &count, Spec: model.SpecInput{
-		Image:   "nginx:1.27",
-		Command: []string{"nginx"},
-		Env:     []model.EnvInput{{Name: "PLAIN", Value: plain("visible")}, {Name: "TOKEN", Value: plain("plain-s3cr3t"), Secret: true}},
-		Files:   []model.FileInput{{Path: "/etc/key", Content: plain("file-s3cr3t"), Secret: true}},
-		Ports:   []model.PortInput{{Name: "web", Port: 80, Protocol: "http"}},
+		Image:          "nginx:1.27",
+		APIPermissions: []model.PermissionInput{{Action: "workload.read", Workload: "*"}},
+		Command:        []string{"nginx"},
+		Env:            []model.EnvInput{{Name: "PLAIN", Value: plain("visible")}, {Name: "TOKEN", Value: plain("plain-s3cr3t"), Secret: true}},
+		Files:          []model.FileInput{{Path: "/etc/key", Content: plain("file-s3cr3t"), Secret: true}},
+		Ports:          []model.PortInput{{Name: "web", Port: 80, Protocol: "http"}},
 	}}, testLimits())
 	if err != nil {
 		test.Fatal(err)
@@ -142,6 +143,10 @@ func TestWorkloadRepository_Create(test *testing.T) {
 	}
 	if value, ok := spec.Env()[0].PlainValue(); !ok || value != "visible" || !spec.Env()[1].IsSecret() {
 		test.Error("秘密でない env は値が読め、秘密の env は印だけのはずです")
+	}
+
+	if permissions := spec.APIPermissions(); len(permissions) != 1 || permissions[0].Action() != model.ActionRead || permissions[0].Workload() != "*" {
+		test.Errorf("api_permissions が読めるはずが %v でした", permissions)
 	}
 
 	var stored string
@@ -399,7 +404,7 @@ func TestWorkloadRepository_List(test *testing.T) {
 	var read []sharedmodel.WorkloadID
 	var after *model.WorkloadCursor
 	for range 10 {
-		page, err := fixture.repo.List(test.Context(), tenant.ID(), after, 2)
+		page, err := fixture.repo.List(test.Context(), tenant.ID(), after, 2, nil)
 		if err != nil {
 			test.Fatal(err)
 		}
@@ -420,7 +425,7 @@ func TestWorkloadRepository_List(test *testing.T) {
 			test.Errorf("%d 番目が作った順になるはずが %s でした", index, read[index])
 		}
 	}
-	if _, err := fixture.repo.List(test.Context(), "00000000-0000-7000-8000-000000000000", nil, 10); !errors.Is(err, model.ErrTenantNotFound) {
+	if _, err := fixture.repo.List(test.Context(), "00000000-0000-7000-8000-000000000000", nil, 10, nil); !errors.Is(err, model.ErrTenantNotFound) {
 		test.Errorf("Tenant が無ければ ErrTenantNotFound のはずが %v でした", err)
 	}
 }
@@ -440,7 +445,7 @@ func TestWorkloadRepository_TenantDeletingStatus(test *testing.T) {
 	if err != nil || got.Status() != model.WorkloadDeleting {
 		test.Errorf("Tenant が削除中なら deleting のはずが %v、%v でした", got.Status(), err)
 	}
-	page, err := fixture.repo.List(test.Context(), tenant.ID(), nil, 10)
+	page, err := fixture.repo.List(test.Context(), tenant.ID(), nil, 10, nil)
 	if err != nil || len(page) != 1 || page[0].Status() != model.WorkloadDeleting {
 		test.Errorf("一覧でも deleting のはずが %v でした", err)
 	}

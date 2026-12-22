@@ -81,7 +81,7 @@ task up            # PostgreSQL と実行基盤を Docker で起動
 task down          # 停止
 ```
 
-**kubeconfig の current-context のクラスタにつながります。** 起動ログの「Kubernetes 接続先」を確認してください。切り替える場合は `.env` に書きます。`SECRET_ENCRYPTION_KEY`、`EGRESS_BLOCKED_CIDRS`、`INGRESS_NAMESPACE`、`LOGGER_INGEST_KEY` は必須です([書き方](dev-docs/guide/09-environments.md#普段の環境を使う))。
+**kubeconfig の current-context のクラスタにつながります。** 起動ログの「Kubernetes 接続先」を確認してください。切り替える場合は `.env` に書きます。`SECRET_ENCRYPTION_KEY`、`EGRESS_BLOCKED_CIDRS`、`INGRESS_NAMESPACE`、`LAUNCHS_API_URL`、`LAUNCHS_API_CIDRS`、`LOGGER_INGEST_KEY` は必須です([書き方](dev-docs/guide/09-environments.md#普段の環境を使う))。
 
 ## 認証
 
@@ -95,6 +95,7 @@ task down          # 停止
 |---|---|---|
 | `PAAS_API_KEY` | ローカル開発用の値 | PaaS の鍵(runner) |
 | `SECRET_ENCRYPTION_KEY` | なし(必須) | 秘密の値を暗号化する鍵(runner)と復号する鍵(reconciler)。同じ値にする。base64 で 32 バイト(`openssl rand -base64 32`)。`.env` に書く |
+| `LAUNCHS_API_URL` / `LAUNCHS_API_CIDRS` | なし(必須) | Workload から見た実行基盤の API の URL と、そのアドレスの範囲(reconciler) |
 | `EGRESS_BLOCKED_CIDRS` | なし(必須) | 利用者のコンテナから塞ぐ範囲(reconciler)。カンマ区切りの CIDR |
 | `INGRESS_NAMESPACE` | なし(必須) | Ingress コントローラーの namespace(reconciler) |
 | `RUNTIME_CLASS_NAME` | 空 | 利用者のコンテナを隔離するための RuntimeClass の名前(reconciler。gVisor など)。空なら隔離せずに動かし、起動時に警告を出す |
