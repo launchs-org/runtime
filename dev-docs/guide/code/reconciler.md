@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-22 23:48 JST
+最終更新: 2026-12-22 23:55 JST
 
 [← コードの索引](README.md)
 
@@ -182,6 +182,7 @@ reconciler が使う Kubernetes の操作を持つ
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
+| `keepExclusive` | 関数 | 今の Deployment が Volume を使っているときの置き換えを Recreate にする |
 | `persistentVolumes` | 関数 | Volume(PVC)をコンテナにマウントする設定を返す |
 
 ### [workload_probe.go](../../../reconciler/src/cluster/workload_probe.go)

@@ -61,9 +61,10 @@ func NewVolumeRepository(db *gorm.DB) *VolumeRepository {
 	return &VolumeRepository{db: db}
 }
 
-// mountedBySQL は、Volume を今の版でマウントしている Workload の ID の一覧(JSON)。終わった job は数えない。
+// mountedBySQL は、Volume を今の版か、反映し終わった版(古い版の Instance がまだ動いていることがある)で
+// マウントしている Workload の ID の一覧(JSON)。終わった job は数えない。
 const mountedBySQL = `(SELECT COALESCE(json_agg(used.id ORDER BY used.id), '[]') FROM (
-	SELECT DISTINCT w.id FROM workloads w JOIN spec_mounts m ON m.workload_id = w.id AND m.version = w.spec_version
+	SELECT DISTINCT w.id FROM workloads w JOIN spec_mounts m ON m.workload_id = w.id AND m.version IN (w.spec_version, w.observed_spec_version)
 	WHERE w.tenant_id = v.tenant_id AND m.volume_name = v.name AND NOT (w.type = 'job' AND w.finished_at IS NOT NULL)
 ) AS used) AS mounted_by`
 

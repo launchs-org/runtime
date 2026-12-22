@@ -21,10 +21,13 @@ Volume を作り、Workload にマウントして、再起動と差し替えの�
 
 5a の `/code-review`(low)は指摘なし。5b(medium)の 6 件は PR #21 の本文のとおり直した。一番重かったのは、ディスクができる前の容量の変更を「増やせないストレージ」と表示していたこと。
 
+5c(medium)の 5 件も直した: Volume を使わない版に切り替えた直後に、別の Workload が同じ専有の Volume に書けた(反映し終わった版も使用中とみなし、置き換えを `Recreate` にした)、root でないイメージが書けない(`fsGroup`)、作成の送り直しが `volume_in_use` になる、`openapi.yaml` の記載漏れ、エラー文。
+
 ## 確かめていないこと
 
 - 共有の Volume(ReadWriteMany)と、容量が実際に増えること。Longhorn のある環境で手で確かめる。
 - 専有の Volume の「古い Pod が消えてから新しい Pod が起動する」は、Deployment が `Recreate` であることを確かめた。順番そのものは観察していない。
 - 別のノードへの付け替え(検証用の環境は 1 ノード)。
 - ディスクの作成に失敗し続ける Volume は `ready` と出る。
+- `fsGroup` で root でないイメージが書けること(`local-path` は効かないので、Longhorn の環境で)。
 - 壊して確かめる(ミューテーション)はしていない。

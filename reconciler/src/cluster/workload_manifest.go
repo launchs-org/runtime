@@ -9,6 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/launchs-org/reconciler/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -104,6 +105,11 @@ func podSpec(workload model.Workload, runtimeClass, config string) corev1.PodSpe
 	}
 	pod.Volumes, pod.Containers[0].VolumeMounts = fileVolumes(workload, config)
 	claimVolumes, claimMounts := persistentVolumes(workload)
+	if len(claimVolumes) > 0 {
+		// root でないイメージも Volume に書けるようにする(新しいディスクは root の持ち物なので、グループで書けるようにする)
+		pod.SecurityContext.FSGroup = ptr.To(volumeGroup)
+		pod.SecurityContext.FSGroupChangePolicy = ptr.To(corev1.FSGroupChangeOnRootMismatch)
+	}
 	pod.Volumes = append(pod.Volumes, claimVolumes...)
 	pod.Containers[0].VolumeMounts = append(pod.Containers[0].VolumeMounts, claimMounts...)
 	return pod

@@ -112,8 +112,28 @@ func TestWorkloadRepository_RollbackToDeletedVolume(test *testing.T) {
 	if _, err := fixture.repo.Deploy(test.Context(), web.ID(), nil, fixture.deployPlan(test, "v2", nil)); err != nil {
 		test.Fatal(err)
 	}
+	// 反映し終わった版が v1 の間は、古い Instance が書いているので、まだ使用中
+	observed := func(version int) {
+		if err := fixture.db.Exec("UPDATE workloads SET observed_spec_version = ? WHERE id = ?", version, web.ID().String()).Error; err != nil {
+			test.Fatal(err)
+		}
+	}
+	observed(1)
+	if err := deleteVolume(test, volumes, data.Record().ID); !errors.Is(err, model.ErrVolumeInUse) {
+		test.Fatalf("古い版が動く間は ErrVolumeInUse のはずが %v でした", err)
+	}
+	other, otherSpec := fixture.buildMounting(test, tenant.ID(), "other", "long_running", &one)
+	if err := fixture.repo.Create(test.Context(), other, otherSpec); !errors.Is(err, model.ErrVolumeInUse) {
+		test.Fatalf("古い版が動く間は、他はマウントできないはずが %v でした", err)
+	}
+	observed(2)
 	if err := deleteVolume(test, volumes, data.Record().ID); err != nil {
 		test.Fatal(err)
+	}
+	// 作成の送り直しは、mounts の確認より先に name の重複になる
+	resent, resentSpec := fixture.buildMounting(test, tenant.ID(), "web", "long_running", &one)
+	if err := fixture.repo.Create(test.Context(), resent, resentSpec); !errors.Is(err, model.ErrNameTaken) {
+		test.Fatalf("ErrNameTaken のはずが %v でした", err)
 	}
 	rollback := func() error {
 		_, err := fixture.repo.Rollback(test.Context(), web.ID(), 1, func(workload *model.Workload, target *model.SpecRecord) error {

@@ -447,7 +447,7 @@ paths:
         - 404: その版が無い(`version` が int32 を超えるときも 404)
         - 409(`deleting`): Workload か Tenant が削除中
         - 400: `version` が無いか、1 未満
-        - 409: マウントする Volume が無いか削除中(`volume_not_found`。PaaS が同じ name の Volume を先に作れば巻き戻せる。データは戻らない)、専有の Volume を他の Workload が使っている(`volume_in_use`)
+        - 409: マウントする Volume が無いか削除中(`volume_not_found`。PaaS が同じ name の Volume を先に作れば巻き戻せる。データは戻らない)、専有の Volume を他の Workload が使っている(`volume_in_use`)、専有の Volume を使う版に戻すのに `count` が 2 以上(`dedicated_volume_count`)
         - 今は未実装: Route が使っているポートが無い版(409)、権限(`api_permissions`)が今の版と変わる巻き戻しを Workload の鍵で行った(403)
       operationId: rollbackWorkload
       requestBody:

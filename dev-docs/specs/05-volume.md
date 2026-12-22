@@ -22,7 +22,9 @@ Workload を消しても、中身を差し替えても残るデータの入れ�
 | `job` の mounts | 使える(データの投入やマイグレーションのため)。専有の Volume の決まりは `long_running` と同じ。終わった job は数えない |
 | `path` の決まり | 絶対パス。`/` そのもの、`..`、同じ Spec の中の重なり(mounts どうし、files との重なり)は 400。個数は 10 まで |
 | 削除 | マウントしている Workload(今の版。終わった job を除く。削除中の Workload は数える)があれば 409 `volume_in_use`。PVC が消え終わったら行を消す |
-| 専有の Volume を使う Workload | `count` は 1 まで(409 `dedicated_volume_count`)、`strategy: Recreate` |
+| 専有の Volume を使う Workload | `count` は 1 まで(409 `dedicated_volume_count`)、`strategy: Recreate`。Volume を使う版から使わない版への置き換えも `Recreate` |
+| 「使っている」の範囲(レビューで足した) | 今の版か、反映し終わった版(`observed_spec_version`)が使っていれば使用中。切り替えた直後は、古い版の Instance がまだ書いているため |
+| 書き込みの権限(レビューで足した) | Volume を使う Pod に `fsGroup: 2000` を付ける(root でないイメージも書けるように)。Longhorn の環境で確かめる |
 
 ## 作るもの
 

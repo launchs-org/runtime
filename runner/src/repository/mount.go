@@ -73,8 +73,10 @@ func lockedVolumes(tx *gorm.DB, tenantID sharedmodel.TenantID, mounts []sharedmo
 	return nil
 }
 
-// otherUsersSQL は、Volume(v)を今の版で使っている、指定した以外の Workload があるか。終わった job は数えない。
-const otherUsersSQL = `EXISTS (SELECT 1 FROM workloads w JOIN spec_mounts m ON m.workload_id = w.id AND m.version = w.spec_version
+// otherUsersSQL は、Volume(v)を使っている、指定した以外の Workload があるか。終わった job は数えない。
+// 今の版だけでなく、反映し終わった版(observed_spec_version)も見る。Volume を使わない版に切り替えた直後は、
+// 古い版の Instance がまだ書いているため。
+const otherUsersSQL = `EXISTS (SELECT 1 FROM workloads w JOIN spec_mounts m ON m.workload_id = w.id AND m.version IN (w.spec_version, w.observed_spec_version)
 	WHERE w.tenant_id = v.tenant_id AND m.volume_name = v.name AND w.id <> ? AND NOT (w.type = 'job' AND w.finished_at IS NOT NULL))`
 
 // checkMounts は、Workload が mounts を持ってよいかを確かめる。Volume の行をロックした後に呼ぶ。

@@ -61,6 +61,15 @@ func (repo *WorkloadRepository) Create(ctx context.Context, workload model.Workl
 		if err := tenant.AdmitWorkload(int(existing)); err != nil {
 			return err
 		}
+		// 名前の重複を、mounts の確認より先に断る。作成を送り直した PaaS に、volume_in_use ではなく name_taken を返すため
+		// (Tenant をロックしているので、この後で同じ name は増えない)
+		var sameName int64
+		if err := tx.Table("workloads").Where("tenant_id = ? AND name = ?", row.TenantID, row.Name).Count(&sameName).Error; err != nil {
+			return fmt.Errorf("workloads の name の確認: %w", err)
+		}
+		if sameName > 0 {
+			return model.ErrNameTaken
+		}
 		if err := lockedVolumes(tx, workload.TenantID(), spec.Mounts); err != nil {
 			return err
 		}

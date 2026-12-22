@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 616 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 105 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 617 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 105 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(52 本)
@@ -198,7 +198,7 @@ Go のテストの関数は 616 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestIsHealthcheck_Args` | healthcheck の引数のときだけ true になることを確かめる。 |  |
 | `TestHealthcheck_WithoutTelemetry` | ヘルスチェックのときだけ、監視のデータを送らない設定になることを確かめる。 ヘルスチェックのプロセスが、動いているリーダーと同じ名前で gauge の 0 を送り、値を乱さないため。 |  |
 
-## reconciler/src/cluster(69 本)
+## reconciler/src/cluster(70 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -236,6 +236,7 @@ Go のテストの関数は 616 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestWorkloadManifest_Labels` | Workload のものすべてに、実行基盤の印と ID のラベルが付き、Pod には版も付くことを確かめる。 |  |
 | `TestWorkloadManifest_Hash` | 同じ入力なら同じハッシュ、中身が変われば違うハッシュになることを確かめる。 |  |
 | `TestDeploymentManifest_Mounts` | PVC のマウントと、専有のときだけ Recreate になることを確かめる。 |  |
+| `TestDeploymentManifest_KeepExclusive` | Volume を使っていた版からの置き換えだけを Recreate にすることを確かめる。 |  |
 | `TestProbe_Manifest` | 確認の種類ごとの probe(http、tcp、command)と、省いたときの形を確かめる。 |  |
 | `TestProbe_ManifestTCP` | tcp の確認が、ポートの番号だけの probe になることを確かめる。 |  |
 | `TestProbe_ManifestCommand` | command の確認で、$ が $$ になることを確かめる。 |  |
