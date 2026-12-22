@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"reflect"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -17,33 +18,33 @@ func (repo *RouteRepository) Update(ctx context.Context, id sharedmodel.RouteID,
 	var result model.Route
 	err := repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Tenant を先にロックするために、どの Tenant のものかだけを、ロックせずに読む(Tenant は変わらない)
-		before, err := readRoute(tx, id)
+		owner, err := readRoute(tx, id)
 		if err != nil {
 			return err
 		}
-		if _, err := lockTenant(tx, before.Record().TenantID, clause.LockingStrengthShare); err != nil {
+		if _, err := lockTenant(tx, owner.Record().TenantID, clause.LockingStrengthShare); err != nil {
 			return err
 		}
 		route, err := readRoute(tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate, Table: clause.Table{Name: "r"}}), id)
 		if err != nil {
 			return err
 		}
-		original := route.Record()
+		original, before := route.Record(), newRouteRow(route)
 		if err := change(&route); err != nil {
 			return err
 		}
 		result = route
-		changed := route.Record()
-		if changed.UpdatedAt.Equal(original.UpdatedAt) {
+		// 時刻ではなく中身で比べる(時計のずれで時刻が同じになっても、受け付けた変更を書き落とさないため)
+		row := newRouteRow(route)
+		if reflect.DeepEqual(before, row) {
 			return nil
 		}
 		// 世代が進むのは、向け先が変わったときだけ(削除の受け付けでは、向け先を確かめない)
-		if changed.Generation != original.Generation {
+		if route.Record().Generation != original.Generation {
 			if err := checkRouteTarget(tx, route); err != nil {
 				return err
 			}
 		}
-		row := newRouteRow(route)
 		if err := tx.Model(&row).Select("workload_id", "port", "generation", "delete_requested_at", "updated_at").Updates(&row).Error; err != nil {
 			return fmt.Errorf("routes の更新: %w", err)
 		}

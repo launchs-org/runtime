@@ -216,3 +216,23 @@ func TestRouteRepository_TenantDeleting(test *testing.T) {
 		test.Errorf("Route は残らないはずが %d 件でした", left)
 	}
 }
+
+// TestRouteRepository_SameTimestamp は、変更の時刻が前の書き込みと同じでも、削除の受け付けが保存されることを確かめる。
+func TestRouteRepository_SameTimestamp(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	repo := NewRouteRepository(fixture.db)
+	tenant := fixture.createTenant(test, 10)
+	route := buildRoute(test, tenant.ID(), fixture.createTarget(test, tenant.ID(), "web").ID(), "a.example.com", "/")
+	if err := repo.Create(test.Context(), route); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := repo.Update(test.Context(), route.Record().ID, func(target *model.Route) error {
+		target.RequestDelete(route.Record().UpdatedAt)
+		return nil
+	}); err != nil {
+		test.Fatal(err)
+	}
+	if got, err := repo.Get(test.Context(), route.Record().ID); err != nil || got.Status() != model.RouteDeleting {
+		test.Errorf("deleting で保存されるはずが %s、%v でした", got.Status(), err)
+	}
+}

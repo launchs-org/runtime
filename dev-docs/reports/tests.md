@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 633 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 111 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 634 本。うち E2E(検証用の k3s)が 52 本、本物の PostgreSQL を使うものが 112 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(52 本)
@@ -524,7 +524,7 @@ Go のテストの関数は 633 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestClient_Pinned` | docker.io の省略形が補われ、レジストリの名前から書く形になることを確かめる。 |  |
 | `TestClassify_Cancel` | 呼び出し側の取り消しも「問い合わせられない」になる(イメージが無いとは言わない)ことを確かめる。 |  |
 
-## runner/src/repository(65 本)
+## runner/src/repository(66 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -542,6 +542,7 @@ Go のテストの関数は 633 本。うち E2E(検証用の k3s)が 52 本、�
 | `TestRouteRepository_Operations` | 保存、一覧の絞り込み、host と path の重なり、付け替えを確かめる。 | 使う |
 | `TestRouteRepository_ProtectsTarget` | Route が向いている Workload の削除と、ポートを無くすデプロイと巻き戻しを断ることを確かめる。 | 使う |
 | `TestRouteRepository_TenantDeleting` | 削除中の Tenant には作れず、Tenant の行を消すと Route も一緒に消えることを確かめる。 | 使う |
+| `TestRouteRepository_SameTimestamp` | 変更の時刻が前の書き込みと同じでも、削除の受け付けが保存されることを確かめる。 | 使う |
 | `TestTenantRepository_Create` | 保存と読み出しを確かめる。 | 使う |
 | `TestTenantRepository_Update` | 変更が runner の列だけを書き、watcher の列に触れないことを確かめる。 | 使う |
 | `TestTenantRepository_UpdateRollback` | 変更が失敗したら何も保存されないことと、無い行の扱いを確かめる。 | 使う |

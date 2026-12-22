@@ -29,6 +29,14 @@
 | 向け先の削除、ポートを無くすデプロイと巻き戻しは 409 | `TestRouteRepository_ProtectsTarget` |
 | Tenant の削除では断らず、行も一緒に消える | `TestRouteRepository_TenantDeleting` |
 
+## レビューの指摘と対応
+
+6a の `/code-review`(medium)は 3 件。
+
+- 付け替えと削除を、更新の時刻が同じだと保存せずに 202 で返すことがあった。中身で比べるように直した(`TestRouteRepository_SameTimestamp`)。
+- 6a だけの間は、Route の行を消すサービスが無い。Route と向け先の Workload を消すと、どちらも `deleting` のまま残る(Tenant ごと消せば消える)。6b で直す。
+- 段階 5c の不具合: 反映が終わらないまま版を切り替えると、専有の Volume を別の Workload も使えてしまう。別の PR で直す。
+
 ## 確かめていないこと
 
 - クラスタの外から届くこと(6b の E2E で確かめる)。
