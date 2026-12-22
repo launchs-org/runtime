@@ -34,17 +34,17 @@ spec:
           valueFrom:
             configMapKeyRef:
               key: env-0
-              name: web-v1
+              name: web-v1-deadbeef
         - name: TOKEN
           valueFrom:
             secretKeyRef:
               key: env-1
-              name: web-v1
+              name: web-v1-deadbeef
         - name: REF
           valueFrom:
             configMapKeyRef:
               key: env-2
-              name: web-v1
+              name: web-v1-deadbeef
         image: docker.io/library/nginx@sha256:0000000000000000000000000000000000000000000000000000000000000001
         name: app
         ports:
@@ -60,6 +60,10 @@ spec:
             cpu: 250m
             ephemeral-storage: 1Gi
             memory: 256Mi
+        securityContext:
+          capabilities:
+            drop:
+            - NET_RAW
         volumeMounts:
         - mountPath: /etc/app/config.txt
           name: config
@@ -80,12 +84,12 @@ spec:
           items:
           - key: file-0
             path: file-0
-          name: web-v1
+          name: web-v1-deadbeef
         name: config
       - name: secret
         secret:
           items:
           - key: file-1
             path: file-1
-          secretName: web-v1
+          secretName: web-v1-deadbeef
 status: {}

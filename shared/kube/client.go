@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
 
@@ -39,6 +40,7 @@ func NewClient(kubeContext string, tracerProvider trace.TracerProvider) (*Client
 	if err != nil {
 		return nil, err
 	}
+	tuneRateLimit(restConfig)
 	// Kubernetes への呼び出しを、親の区間の中の区間として記録する。
 	// 認証のヘッダーは区間の属性に入らない(URL、メソッド、番号だけを記録する)。
 	restConfig.Wrap(func(transport http.RoundTripper) http.RoundTripper {
@@ -50,6 +52,14 @@ func NewClient(kubeContext string, tracerProvider trace.TracerProvider) (*Client
 		return nil, err
 	}
 	return &Client{clientset: clientset, host: restConfig.Host}, nil
+}
+
+// tuneRateLimit は、クライアント側の呼び出し回数の制限を上げる。
+// client-go の既定(5 QPS、バースト 10)では、Workload が増えると 1 回の確認で読む回数が足りず、
+// クライアント側で待たされる。API サーバーを使い切らない範囲で上げる(Pod の変化を受け取る informer は段階 9)。
+func tuneRateLimit(restConfig *rest.Config) {
+	restConfig.QPS = 100
+	restConfig.Burst = 200
 }
 
 // NewClientFromClientset は作成済みの clientset から Client を作る。

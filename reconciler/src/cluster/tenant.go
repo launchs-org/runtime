@@ -145,7 +145,7 @@ func (client *Client) ensureNamespace(ctx context.Context, tenant model.Tenant) 
 // ensureResourceQuota は ResourceQuota をそろえる。
 func (client *Client) ensureResourceQuota(ctx context.Context, tenant model.Tenant) error {
 	api := client.Clientset().CoreV1().ResourceQuotas(tenant.Namespace())
-	desired := resourceQuotaManifest(tenant)
+	desired := resourceQuotaManifest(tenant, client.maxPods)
 	hash, err := manifestHash(desired)
 	if err != nil {
 		return err

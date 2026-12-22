@@ -77,7 +77,7 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	if err != nil {
 		return nil, fmt.Errorf("秘密の値の鍵: %w", err)
 	}
-	clusterClient, err := cluster.NewClient(cfg.KubeContext, cfg.RuntimeClassName, monitoring.TracerProvider())
+	clusterClient, err := cluster.NewClient(cfg.KubeContext, cfg.RuntimeClassName, cfg.MaxPodsPerTenant, monitoring.TracerProvider())
 	if err != nil {
 		return nil, fmt.Errorf("Kubernetes クライアント作成: %w", err)
 	}
@@ -100,10 +100,12 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	if err := leader.Observe(monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
+	// Tenant の反映が失敗した Tenant を、Workload の反映に伝える(2つの Step で同じものを使う)
+	tenantResults := reconcilerservice.NewTenantResults()
 	steps := []service.Step{
-		reconcilerservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient, cfg.Network),
+		reconcilerservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient, cfg.Network, tenantResults),
 		// Tenant の用意(namespace、通信の制限、上限)の後に、中の Workload を反映する
-		reconcilerservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, cipher.Open),
+		reconcilerservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, cipher.Open, tenantResults),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
 	return &application{telemetry: monitoring, leader: leader, loop: loop}, nil

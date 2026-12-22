@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
 )
 
@@ -59,42 +60,78 @@ func sealedRecord(test *testing.T, cipher *secret.Cipher) WorkloadRecord {
 		ID: "0190a1b2-0000-7000-8000-0000000000aa", TenantID: "t", Name: "web", Count: 2, SpecVersion: 1,
 		Spec: &SpecRecord{
 			ImageDigest: "docker.io/library/nginx@sha256:aa",
-			Env: []EnvRecord{
+			Env: []sharedmodel.EnvRecord{
 				{Name: "PLAIN", Value: &plain},
 				{Name: "TOKEN", Secret: true, Ciphertext: env.Ciphertext, KeyID: env.KeyID},
 				{Name: "EMPTY", Value: &empty},
 			},
-			Files: []FileRecord{{Path: "/etc/key", Secret: true, Ciphertext: file.Ciphertext, KeyID: file.KeyID}},
-			Ports: []PortRecord{{Name: "http", Port: 80, Protocol: "http"}},
+			Files: []sharedmodel.FileRecord{{Path: "/etc/key", Secret: true, Ciphertext: file.Ciphertext, KeyID: file.KeyID}},
+			Ports: []sharedmodel.PortRecord{{Name: "http", Port: 80, Protocol: "http"}},
 		},
 	}
 }
 
-// TestWorkloadRecord_Restore は、秘密の値の復号と、秘密でない値の取り出し、失敗の扱いを確かめる。
+// TestWorkloadRecord_Restore は、Restore が秘密の値を復号せずに暗号文のまま持つことと、秘密でない値の取り出しを確かめる。
 func TestWorkloadRecord_Restore(test *testing.T) {
 	cipher := testCipher(test)
-	test.Run("秘密の値を復号し、秘密でない値と空文字はそのまま取り出す", func(test *testing.T) {
-		workload, err := sealedRecord(test, cipher).Restore(cipher.Open)
+	workload, err := sealedRecord(test, cipher).Restore()
+	if err != nil {
+		test.Fatal(err)
+	}
+	if workload.Spec.Env[0].Value.Reveal() != "plain-value" || workload.Spec.Env[2].Value.Reveal() != "" {
+		test.Errorf("秘密でない値と空文字はそのまま取り出すはずが %+v でした", workload.Spec.Env)
+	}
+	if workload.Spec.Env[1].Value.Reveal() != "" || workload.Spec.Env[1].Sealed.Ciphertext == "" || workload.Spec.Files[0].Content.Reveal() != "" {
+		test.Errorf("秘密の値は復号せず、暗号文のまま持つはずが %+v でした", workload.Spec)
+	}
+	if !workload.Spec.Env[1].Secret || workload.Spec.Env[0].Secret || workload.Spec.Ports[0].Number != 80 || workload.Count != 2 {
+		test.Errorf("秘密の印とポートと台数が戻るはずが %+v でした", workload)
+	}
+}
+
+// TestWorkload_OpenSecrets は、復号した Workload が返ることと、失敗の扱い、元の Workload を変えないことを確かめる。
+func TestWorkload_OpenSecrets(test *testing.T) {
+	cipher := testCipher(test)
+	test.Run("秘密の値を復号し、元の Workload は変えない", func(test *testing.T) {
+		sealed, err := sealedRecord(test, cipher).Restore()
 		if err != nil {
 			test.Fatal(err)
 		}
-		if workload.Spec.Env[0].Value.Reveal() != "plain-value" || workload.Spec.Env[1].Value.Reveal() != "env-secret" ||
-			workload.Spec.Env[2].Value.Reveal() != "" || workload.Spec.Files[0].Content.Reveal() != "file-secret" {
-			test.Errorf("値が戻るはずが %+v でした", workload.Spec)
+		opened, err := sealed.OpenSecrets(cipher.Open)
+		if err != nil {
+			test.Fatal(err)
 		}
-		if !workload.Spec.Env[1].Secret || workload.Spec.Env[0].Secret || workload.Spec.Ports[0].Number != 80 || workload.Count != 2 {
-			test.Errorf("秘密の印とポートと台数が戻るはずが %+v でした", workload)
+		if opened.Spec.Env[1].Value.Reveal() != "env-secret" || opened.Spec.Files[0].Content.Reveal() != "file-secret" || opened.Spec.Env[0].Value.Reveal() != "plain-value" {
+			test.Errorf("値が戻るはずが %+v でした", opened.Spec)
+		}
+		if sealed.Spec.Env[1].Value.Reveal() != "" {
+			test.Error("元の Workload の値が書き換わっています")
 		}
 	})
 	test.Run("暗号文を別の Workload に写されたら、復号に失敗する。エラーに値は入らない", func(test *testing.T) {
 		record := sealedRecord(test, cipher)
 		record.ID = "0190a1b2-0000-7000-8000-0000000000bb"
-		_, err := record.Restore(cipher.Open)
+		sealed, err := record.Restore()
+		if err != nil {
+			test.Fatal(err)
+		}
+		_, err = sealed.OpenSecrets(cipher.Open)
 		if !errors.Is(err, secret.ErrDecrypt) {
 			test.Fatalf("ErrDecrypt のはずが %v でした", err)
 		}
 		if strings.Contains(err.Error(), "env-secret") || strings.Contains(err.Error(), record.Spec.Env[1].Ciphertext) {
 			test.Errorf("エラーに値が入っています: %v", err)
+		}
+	})
+	test.Run("ファイルの復号に失敗しても、値は入らない", func(test *testing.T) {
+		record := sealedRecord(test, cipher)
+		record.Spec.Files[0].Ciphertext = "xxxx"
+		sealed, err := record.Restore()
+		if err != nil {
+			test.Fatal(err)
+		}
+		if _, err := sealed.OpenSecrets(cipher.Open); err == nil || !strings.Contains(err.Error(), "/etc/key") {
+			test.Errorf("ファイルの名前を含む失敗のはずが %v でした", err)
 		}
 	})
 }
@@ -103,27 +140,26 @@ func TestWorkloadRecord_Restore(test *testing.T) {
 func TestWorkloadRecord_RestoreFailures(test *testing.T) {
 	cipher := testCipher(test)
 	test.Run("Spec が無ければ ErrSpecMissing、読めなければその理由", func(test *testing.T) {
-		if _, err := (WorkloadRecord{}).Restore(testCipher(test).Open); !errors.Is(err, ErrSpecMissing) {
+		if _, err := (WorkloadRecord{}).Restore(); !errors.Is(err, ErrSpecMissing) {
 			test.Errorf("ErrSpecMissing のはずが %v でした", err)
 		}
 		reason := errors.New("jsonb が壊れています")
-		if _, err := (WorkloadRecord{SpecError: reason}).Restore(testCipher(test).Open); !errors.Is(err, reason) {
+		if _, err := (WorkloadRecord{SpecError: reason}).Restore(); !errors.Is(err, reason) {
 			test.Errorf("読めなかった理由のはずが %v でした", err)
 		}
 	})
 	test.Run("秘密でないのに値が無ければ失敗する", func(test *testing.T) {
 		record := sealedRecord(test, cipher)
 		record.Spec.Env[0].Value = nil
-		if _, err := record.Restore(cipher.Open); !errors.Is(err, ErrSecretValueMissing) {
-			test.Errorf("ErrSecretValueMissing のはずが %v でした", err)
+		if _, err := record.Restore(); !errors.Is(err, ErrPlainValueMissing) {
+			test.Errorf("ErrPlainValueMissing のはずが %v でした", err)
 		}
 	})
-}
-
-// TestWorkload_ConfigName は、ConfigMap と Secret の名前が <name>-v<版> になることを確かめる。
-func TestWorkload_ConfigName(test *testing.T) {
-	workload := Workload{Name: "api", Spec: Spec{Version: 3}}
-	if workload.ConfigName() != "api-v3" {
-		test.Errorf("api-v3 のはずが %s でした", workload.ConfigName())
-	}
+	test.Run("秘密でないファイルに値が無ければ失敗する", func(test *testing.T) {
+		record := sealedRecord(test, cipher)
+		record.Spec.Files = []sharedmodel.FileRecord{{Path: "/a"}}
+		if _, err := record.Restore(); !errors.Is(err, ErrPlainValueMissing) {
+			test.Errorf("ErrPlainValueMissing のはずが %v でした", err)
+		}
+	})
 }

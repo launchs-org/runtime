@@ -28,11 +28,12 @@ type TenantStep struct {
 	source  TenantSource
 	cluster TenantCluster
 	rules   model.NetworkRules
+	results *TenantResults
 }
 
-// NewTenantStep は TenantStep を作る。
-func NewTenantStep(source TenantSource, cluster TenantCluster, rules model.NetworkRules) *TenantStep {
-	return &TenantStep{source: source, cluster: cluster, rules: rules}
+// NewTenantStep は TenantStep を作る。results には、失敗した Tenant を書く(WorkloadStep と同じものを渡す)。
+func NewTenantStep(source TenantSource, cluster TenantCluster, rules model.NetworkRules, results *TenantResults) *TenantStep {
+	return &TenantStep{source: source, cluster: cluster, rules: rules, results: results}
 }
 
 // Name はログと区間に出す、仕事の名前。
@@ -43,13 +44,16 @@ func (step *TenantStep) Name() string {
 // Run は、DB のすべての Tenant を Kubernetes に反映する。
 // 1つの Tenant の失敗で、他の Tenant の反映を止めない。失敗は集めて返し、次の回でやり直す。
 func (step *TenantStep) Run(ctx context.Context) error {
+	step.results.Reset()
 	tenants, err := step.source.List(ctx)
 	if err != nil {
+		step.results.FailAll()
 		return fmt.Errorf("Tenant の一覧の読み込み: %w", err)
 	}
 	var failures []error
 	for _, tenant := range tenants {
 		if err := step.reconcile(ctx, tenant); err != nil {
+			step.results.Fail(tenant.ID)
 			failures = append(failures, fmt.Errorf("Tenant %s の反映: %w", tenant.ID, err))
 		}
 	}

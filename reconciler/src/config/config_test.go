@@ -116,3 +116,32 @@ func TestConfig_LoadSecretAndRuntime(test *testing.T) {
 		})
 	}
 }
+
+// setRequiredEnv は、必須の環境変数をすべて設定する。
+func setRequiredEnv(test *testing.T) {
+	test.Helper()
+	test.Setenv("DATABASE_URL", "postgres://db")
+	test.Setenv("INGRESS_NAMESPACE", "kube-system")
+	test.Setenv("EGRESS_BLOCKED_CIDRS", "10.0.0.0/8")
+	test.Setenv("SECRET_ENCRYPTION_KEY", "key")
+	test.Setenv("MAX_PODS_PER_TENANT", "")
+}
+
+// TestConfig_MaxPodsPerTenant は、Tenant の Pod の数の上限が、既定 150 で、環境変数で変えられ、不正な値は断ることを確かめる。
+func TestConfig_MaxPodsPerTenant(test *testing.T) {
+	setRequiredEnv(test)
+	cfg, err := Load()
+	if err != nil || cfg.MaxPodsPerTenant != 150 {
+		test.Fatalf("既定は 150 のはずが %d、%v でした", cfg.MaxPodsPerTenant, err)
+	}
+	test.Setenv("MAX_PODS_PER_TENANT", "20")
+	if cfg, err = Load(); err != nil || cfg.MaxPodsPerTenant != 20 {
+		test.Errorf("20 になるはずが %d、%v でした", cfg.MaxPodsPerTenant, err)
+	}
+	for _, raw := range []string{"0", "-1", "abc", "2147483648"} {
+		test.Setenv("MAX_PODS_PER_TENANT", raw)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "MAX_PODS_PER_TENANT") {
+			test.Errorf("%q は名前を出して失敗するはずが %v でした", raw, err)
+		}
+	}
+}

@@ -44,7 +44,7 @@ func fileKey(index int) string { return fmt.Sprintf("file-%d", index) }
 // 新しく作るときは replicas を 0 にし、ハッシュの注釈も付けずに作る(dev-docs/rbac.md の「作る順番」)。
 // ConfigMap と Secret ができる前に Pod が起動して、CreateContainerConfigError になるのを防ぐため。
 // selector は後から変えられないので、launchs.org/workload-id だけにする。
-func deploymentManifest(workload model.Workload, runtimeClass string, replicas int) *appsv1.Deployment {
+func deploymentManifest(workload model.Workload, runtimeClass string, replicas int, config string) *appsv1.Deployment {
 	count := int32(replicas)
 	revisionHistory := int32(0)
 	ref := workload.Ref()
@@ -60,14 +60,21 @@ func deploymentManifest(workload model.Workload, runtimeClass string, replicas i
 			Selector:             &metav1.LabelSelector{MatchLabels: map[string]string{sharedmodel.LabelWorkloadID: ref.ID.String()}},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: podLabels},
-				Spec:       podSpec(workload, runtimeClass),
+				Spec:       podSpec(workload, runtimeClass, config),
 			},
 		},
 	}
 }
 
+// contentHash は、Deployment の中身(台数を除く)の manifest のハッシュを返す。
+// 台数を入れないのは、台数だけを変える回(特に減らす回や 0 台にする回)を、新しい中身を作る回と区別するため。
+// 台数の違いは、ハッシュではなく replicas そのものを比べて見つける。
+func contentHash(workload model.Workload, runtimeClass, config string) (string, error) {
+	return manifestHash(deploymentManifest(workload, runtimeClass, 0, config))
+}
+
 // podSpec は Pod のひな形の中身を組み立てる。
-func podSpec(workload model.Workload, runtimeClass string) corev1.PodSpec {
+func podSpec(workload model.Workload, runtimeClass, config string) corev1.PodSpec {
 	spec := workload.Spec
 	grace := int64(spec.StopGraceSeconds)
 	disabled := false
@@ -78,25 +85,27 @@ func podSpec(workload model.Workload, runtimeClass string) corev1.PodSpec {
 		EnableServiceLinks:            &disabled,
 		TerminationGracePeriodSeconds: &grace,
 		SecurityContext:               &corev1.PodSecurityContext{SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
-		Containers:                    []corev1.Container{container(workload)},
+		Containers:                    []corev1.Container{container(workload, config)},
 	}
 	if runtimeClass != "" {
 		pod.RuntimeClassName = &runtimeClass
 	}
-	pod.Volumes, pod.Containers[0].VolumeMounts = fileVolumes(workload)
+	pod.Volumes, pod.Containers[0].VolumeMounts = fileVolumes(workload, config)
 	return pod
 }
 
 // container は利用者のコンテナを組み立てる。
 // メモリと一時的なディスクは確保量と上限を同じにする。CPU は確保量だけで、上限は付けない(dev-docs/concepts.md)。
-func container(workload model.Workload) corev1.Container {
+func container(workload model.Workload, config string) corev1.Container {
 	spec := workload.Spec
-	megabytes := func(value int) resource.Quantity { return *resource.NewQuantity(int64(value)<<20, resource.BinarySI) }
-	memory, storage := megabytes(spec.MemoryMiB), megabytes(spec.EphemeralStorageMiB)
+	mebibytes := func(value int) resource.Quantity { return *resource.NewQuantity(int64(value)<<20, resource.BinarySI) }
+	memory, storage := mebibytes(spec.MemoryMiB), mebibytes(spec.EphemeralStorageMiB)
 	built := corev1.Container{
 		Name: containerName, Image: spec.ImageDigest,
 		Command: escapeDollars(spec.Command), Args: escapeDollars(spec.Args),
-		Env: envVars(workload),
+		Env: envVars(workload, config),
+		// NET_RAW を外す。baseline の既定では付いていて、他の Pod になりすました通信(ARP や ICMP のなりすまし)に使えるため
+		SecurityContext: &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"NET_RAW"}}},
 		Resources: corev1.ResourceRequirements{
 			Requests: corev1.ResourceList{
 				corev1.ResourceCPU:              *resource.NewMilliQuantity(int64(spec.CPUMillis), resource.DecimalSI),
@@ -114,8 +123,8 @@ func container(workload model.Workload) corev1.Container {
 }
 
 // transport は、実行基盤のプロトコルを、Kubernetes のものにする。http は TCP の上で動く。
-func transport(protocol string) corev1.Protocol {
-	if protocol == "udp" {
+func transport(protocol sharedmodel.Protocol) corev1.Protocol {
+	if protocol.Transport() == "udp" {
 		return corev1.ProtocolUDP
 	}
 	return corev1.ProtocolTCP
@@ -137,10 +146,10 @@ func escapeDollars(values []string) []string {
 // envVars は環境変数を、送られた並び順のまま組み立てる。
 // 値は必ず ConfigMap か Secret の参照にする。Deployment に直接書くと、秘密の値が Deployment を読める人に見えてしまい、
 // 値の中の $(NAME) も展開されるため。
-func envVars(workload model.Workload) []corev1.EnvVar {
+func envVars(workload model.Workload, config string) []corev1.EnvVar {
 	var vars []corev1.EnvVar
 	for index, item := range workload.Spec.Env {
-		reference := corev1.LocalObjectReference{Name: workload.ConfigName()}
+		reference := corev1.LocalObjectReference{Name: config}
 		source := corev1.EnvVarSource{}
 		if item.Secret {
 			source.SecretKeyRef = &corev1.SecretKeySelector{LocalObjectReference: reference, Key: envKey(index)}
@@ -154,7 +163,7 @@ func envVars(workload model.Workload) []corev1.EnvVar {
 
 // fileVolumes は、files を、subPath で読み取り専用にマウントする設定を返す。
 // 秘密でないファイルは ConfigMap から、秘密のファイルは Secret から。キーの番号は、files の並び順。
-func fileVolumes(workload model.Workload) ([]corev1.Volume, []corev1.VolumeMount) {
+func fileVolumes(workload model.Workload, config string) ([]corev1.Volume, []corev1.VolumeMount) {
 	var configItems, secretItems []corev1.KeyToPath
 	var mounts []corev1.VolumeMount
 	for index, item := range workload.Spec.Files {
@@ -171,12 +180,12 @@ func fileVolumes(workload model.Workload) ([]corev1.Volume, []corev1.VolumeMount
 	var volumes []corev1.Volume
 	if len(configItems) > 0 {
 		volumes = append(volumes, corev1.Volume{Name: configVolumeName, VolumeSource: corev1.VolumeSource{
-			ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: workload.ConfigName()}, Items: configItems},
+			ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: config}, Items: configItems},
 		}})
 	}
 	if len(secretItems) > 0 {
 		volumes = append(volumes, corev1.Volume{Name: secretVolumeName, VolumeSource: corev1.VolumeSource{
-			Secret: &corev1.SecretVolumeSource{SecretName: workload.ConfigName(), Items: secretItems},
+			Secret: &corev1.SecretVolumeSource{SecretName: config, Items: secretItems},
 		}})
 	}
 	return volumes, mounts

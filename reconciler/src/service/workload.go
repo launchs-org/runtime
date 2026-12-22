@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/launchs-org/reconciler/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -21,8 +22,8 @@ type WorkloadSource interface {
 // WorkloadCluster は、Workload を Kubernetes に反映する操作(cluster が満たす)。
 type WorkloadCluster interface {
 	// ApplyWorkload は、Deployment、ConfigMap、Secret、Service を、workload の姿になるよう作る(違えば置き換える)。
-	// 新しく作る直前に stillWanted を呼び、false なら作らない。
-	ApplyWorkload(ctx context.Context, workload model.Workload, stillWanted model.CreateGuard) error
+	// 新しく作る直前に stillWanted を呼び、false なら作らない。秘密の値は、ConfigMap と Secret を作る直前に open で復号する。
+	ApplyWorkload(ctx context.Context, workload model.Workload, open model.Opener, stillWanted model.CreateGuard) error
 	// DeleteWorkload は Workload の Deployment を消す。すでに無ければ何もしない。
 	DeleteWorkload(ctx context.Context, ref model.WorkloadRef) error
 }
@@ -32,11 +33,13 @@ type WorkloadStep struct {
 	source  WorkloadSource
 	cluster WorkloadCluster
 	open    model.Opener
+	results *TenantResults
 }
 
 // NewWorkloadStep は WorkloadStep を作る。open は、DB の秘密の値を復号する関数。
-func NewWorkloadStep(source WorkloadSource, cluster WorkloadCluster, open model.Opener) *WorkloadStep {
-	return &WorkloadStep{source: source, cluster: cluster, open: open}
+// results は、同じ回に Tenant の反映が失敗した Tenant を知るためのもの(TenantStep と同じものを渡す)。
+func NewWorkloadStep(source WorkloadSource, cluster WorkloadCluster, open model.Opener, results *TenantResults) *WorkloadStep {
+	return &WorkloadStep{source: source, cluster: cluster, open: open, results: results}
 }
 
 // Name はログと区間に出す、仕事の名前。
@@ -45,7 +48,8 @@ func (step *WorkloadStep) Name() string {
 }
 
 // Run は、DB のすべての Workload を Kubernetes に反映する。
-// 1つの Workload の失敗(復号の失敗を含む)で、他の Workload の反映を止めない。失敗は集めて返し、次の回でやり直す。
+// 1つの Workload の失敗で、他の Workload の反映を止めない。失敗は集めて返し、次の回でやり直す。
+// 同じ回に Tenant の反映が失敗した Tenant の Workload は、反映しない(削除は行う。通信の制限が無いまま Pod を動かさないため)。
 func (step *WorkloadStep) Run(ctx context.Context) error {
 	records, err := step.source.List(ctx)
 	if err != nil {
@@ -53,6 +57,11 @@ func (step *WorkloadStep) Run(ctx context.Context) error {
 	}
 	var failures []error
 	for _, record := range records {
+		// 止めるのは反映だけ。削除は、Tenant の反映の成否に関わらず行う(消す方向は、通信の制限が無くても危険が増えないため)
+		if record.Action() == model.WorkloadApply && step.results.Failed(record.TenantID) {
+			slog.WarnContext(ctx, "Tenant の反映が済んでいないので、Workload を反映しません", "tenant_id", record.TenantID.String(), "workload_id", record.ID.String())
+			continue
+		}
 		if err := step.reconcile(ctx, record); err != nil {
 			failures = append(failures, fmt.Errorf("Workload %s の反映: %w", record.ID, err))
 		}
@@ -61,17 +70,18 @@ func (step *WorkloadStep) Run(ctx context.Context) error {
 }
 
 // reconcile は1つの Workload を反映する。
-// 削除は、秘密の値の復号を要らないので、復号の失敗で消せなくならないよう、復号の前に分ける。
+// 削除は、秘密の値の復号を要らない。復号は、ConfigMap と Secret を作る直前に cluster が行うので、
+// 復号の失敗で、削除や、中身を作らない反映(0 台にするなど)が止まらない。
 func (step *WorkloadStep) reconcile(ctx context.Context, record model.WorkloadRecord) error {
 	switch record.Action() {
 	case model.WorkloadDelete:
 		return step.cluster.DeleteWorkload(ctx, record.Ref())
 	case model.WorkloadApply:
-		workload, err := record.Restore(step.open)
+		workload, err := record.Restore()
 		if err != nil {
 			return fmt.Errorf("Spec の復元: %w", err)
 		}
-		return step.cluster.ApplyWorkload(ctx, workload, func(ctx context.Context) (bool, error) {
+		return step.cluster.ApplyWorkload(ctx, workload, step.open, func(ctx context.Context) (bool, error) {
 			return step.source.Wanted(ctx, record.ID)
 		})
 	default:

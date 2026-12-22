@@ -33,11 +33,20 @@ type fakeWorkloadCluster struct {
 	calls     []string
 	failOn    sharedmodel.WorkloadID // この Workload の反映を失敗させる
 	guardSaid []bool                 // 作る前の確認の答え
+	decrypt   bool                   // true なら、cluster と同じく、反映の中で復号する
 }
 
 // ApplyWorkload は、呼ばれたことと、作る前の確認の答えを記録する。
-func (fake *fakeWorkloadCluster) ApplyWorkload(ctx context.Context, workload model.Workload, stillWanted model.CreateGuard) error {
-	fake.calls = append(fake.calls, "apply "+workload.ID.String()+" "+workload.Spec.Env[0].Value.Reveal())
+func (fake *fakeWorkloadCluster) ApplyWorkload(ctx context.Context, workload model.Workload, open model.Opener, stillWanted model.CreateGuard) error {
+	shown := workload.Spec.Env[0].Value.Reveal()
+	if fake.decrypt {
+		opened, err := workload.OpenSecrets(open)
+		if err != nil {
+			return err
+		}
+		shown = opened.Spec.Env[0].Value.Reveal()
+	}
+	fake.calls = append(fake.calls, "apply "+workload.ID.String()+" "+shown)
 	wanted, err := stillWanted(ctx)
 	if err != nil {
 		return err
@@ -68,7 +77,7 @@ func workloadRecord(test *testing.T, id string, mutate func(record *model.Worklo
 	}
 	record := model.WorkloadRecord{
 		ID: sharedmodel.WorkloadID(id), TenantID: "t", Name: id, Count: 1, SpecVersion: 1, TenantReady: true,
-		Spec: &model.SpecRecord{Env: []model.EnvRecord{{Name: "TOKEN", Secret: true, Ciphertext: sealed.Ciphertext, KeyID: sealed.KeyID}}},
+		Spec: &model.SpecRecord{Env: []sharedmodel.EnvRecord{{Name: "TOKEN", Secret: true, Ciphertext: sealed.Ciphertext, KeyID: sealed.KeyID}}},
 	}
 	if mutate != nil {
 		mutate(&record)
@@ -88,7 +97,7 @@ func stepOpener(test *testing.T) model.Opener {
 
 // TestWorkloadStep_Run は、反映する・消す・飛ばす手順と、失敗の扱いを確かめる。
 func TestWorkloadStep_Run(test *testing.T) {
-	test.Run("反映するものは復号して反映し、削除は消し、Tenant が ready でないものは何もしない", func(test *testing.T) {
+	test.Run("反映するものは反映し、削除は消し、Tenant が ready でないものは何もしない", func(test *testing.T) {
 		cluster := &fakeWorkloadCluster{}
 		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{
 			workloadRecord(test, "a", nil),
@@ -96,30 +105,30 @@ func TestWorkloadStep_Run(test *testing.T) {
 			workloadRecord(test, "c", func(record *model.WorkloadRecord) { record.TenantReady = false }),
 			workloadRecord(test, "d", func(record *model.WorkloadRecord) { record.TenantDeleting, record.DeleteRequested = true, true }),
 		}}
-		if err := NewWorkloadStep(source, cluster, stepOpener(test)).Run(test.Context()); err != nil {
+		if err := NewWorkloadStep(source, cluster, stepOpener(test), NewTenantResults()).Run(test.Context()); err != nil {
 			test.Fatal(err)
 		}
-		if strings.Join(cluster.calls, ",") != "apply a hidden,delete b" {
+		if strings.Join(cluster.calls, ",") != "apply a ,delete b" {
 			test.Errorf("a の反映と b の削除だけのはずが %v でした", cluster.calls)
 		}
 	})
 	test.Run("1つの Workload が失敗しても、他の反映を続け、失敗を返す", func(test *testing.T) {
 		cluster := &fakeWorkloadCluster{failOn: "a"}
 		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{workloadRecord(test, "a", nil), workloadRecord(test, "b", nil)}}
-		err := NewWorkloadStep(source, cluster, stepOpener(test)).Run(test.Context())
+		err := NewWorkloadStep(source, cluster, stepOpener(test), NewTenantResults()).Run(test.Context())
 		if err == nil || len(cluster.calls) != 2 {
 			test.Errorf("両方を試して失敗を返すはずが %v、%v でした", cluster.calls, err)
 		}
 	})
 	test.Run("一覧が読めなければ、何も反映せずに失敗する", func(test *testing.T) {
 		cluster := &fakeWorkloadCluster{}
-		err := NewWorkloadStep(&fakeWorkloadSource{err: errors.New("DB が落ちました")}, cluster, stepOpener(test)).Run(test.Context())
+		err := NewWorkloadStep(&fakeWorkloadSource{err: errors.New("DB が落ちました")}, cluster, stepOpener(test), NewTenantResults()).Run(test.Context())
 		if err == nil || len(cluster.calls) != 0 {
 			test.Errorf("失敗して何も呼ばないはずが %v、%v でした", cluster.calls, err)
 		}
 	})
 	test.Run("名前は workload", func(test *testing.T) {
-		if NewWorkloadStep(nil, nil, nil).Name() != "workload" {
+		if NewWorkloadStep(nil, nil, nil, nil).Name() != "workload" {
 			test.Error("Name は workload のはずです")
 		}
 	})
@@ -128,13 +137,13 @@ func TestWorkloadStep_Run(test *testing.T) {
 // TestWorkloadStep_RunDecryptFailure は、復号の失敗が、その Workload だけの失敗になり、削除は復号に頼らないことを確かめる。
 func TestWorkloadStep_RunDecryptFailure(test *testing.T) {
 	test.Run("復号に失敗した Workload があっても、他の反映と削除を止めない。エラーに値は入らない", func(test *testing.T) {
-		cluster := &fakeWorkloadCluster{}
+		cluster := &fakeWorkloadCluster{decrypt: true}
 		broken := workloadRecord(test, "a", func(record *model.WorkloadRecord) { record.Spec.Env[0].Ciphertext = "AAAA" })
 		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{
 			broken, workloadRecord(test, "b", nil),
 			workloadRecord(test, "c", func(record *model.WorkloadRecord) { record.DeleteRequested = true }),
 		}}
-		err := NewWorkloadStep(source, cluster, stepOpener(test)).Run(test.Context())
+		err := NewWorkloadStep(source, cluster, stepOpener(test), NewTenantResults()).Run(test.Context())
 		if !errors.Is(err, secret.ErrDecrypt) || strings.Join(cluster.calls, ",") != "apply b hidden,delete c" {
 			test.Errorf("a だけが失敗し、b と c は続くはずが %v、%v でした", cluster.calls, err)
 		}
@@ -147,18 +156,25 @@ func TestWorkloadStep_RunDecryptFailure(test *testing.T) {
 		broken := workloadRecord(test, "a", func(record *model.WorkloadRecord) {
 			record.DeleteRequested, record.Spec = true, nil
 		})
-		if err := NewWorkloadStep(&fakeWorkloadSource{records: []model.WorkloadRecord{broken}}, cluster, stepOpener(test)).Run(test.Context()); err != nil {
+		if err := NewWorkloadStep(&fakeWorkloadSource{records: []model.WorkloadRecord{broken}}, cluster, stepOpener(test), NewTenantResults()).Run(test.Context()); err != nil {
 			test.Fatal(err)
 		}
 		if strings.Join(cluster.calls, ",") != "delete a" {
 			test.Errorf("消すはずが %v でした", cluster.calls)
 		}
 	})
+	test.Run("Step は復号せず、復号の関数を cluster に渡す(復号は、中身を作る直前に cluster が行う)", func(test *testing.T) {
+		cluster := &fakeWorkloadCluster{}
+		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{workloadRecord(test, "a", func(record *model.WorkloadRecord) { record.Spec.Env[0].Ciphertext = "AAAA" })}}
+		if err := NewWorkloadStep(source, cluster, stepOpener(test), NewTenantResults()).Run(test.Context()); err != nil {
+			test.Errorf("復号しないので、壊れた暗号文でも Step は失敗しないはずが %v でした", err)
+		}
+	})
 	test.Run("作る前の確認は、DB の読み直しの答えを cluster に渡す", func(test *testing.T) {
 		for _, wanted := range []bool{true, false} {
 			cluster := &fakeWorkloadCluster{}
 			source := &fakeWorkloadSource{wanted: wanted, records: []model.WorkloadRecord{workloadRecord(test, "a", nil)}}
-			if err := NewWorkloadStep(source, cluster, stepOpener(test)).Run(test.Context()); err != nil {
+			if err := NewWorkloadStep(source, cluster, stepOpener(test), NewTenantResults()).Run(test.Context()); err != nil {
 				test.Fatal(err)
 			}
 			if len(cluster.guardSaid) != 1 || cluster.guardSaid[0] != wanted {
@@ -166,4 +182,56 @@ func TestWorkloadStep_RunDecryptFailure(test *testing.T) {
 			}
 		}
 	})
+}
+
+// TestWorkloadStep_RunTenantFailed は、同じ回に Tenant の反映が失敗した Tenant の Workload を、反映も削除もしないことを確かめる。
+func TestWorkloadStep_RunTenantFailed(test *testing.T) {
+	forTenant := func(tenant string) func(record *model.WorkloadRecord) {
+		return func(record *model.WorkloadRecord) { record.TenantID = sharedmodel.TenantID(tenant) }
+	}
+	test.Run("失敗した Tenant の反映は飛ばし、削除は行い、他の Tenant の Workload は反映する", func(test *testing.T) {
+		results := NewTenantResults()
+		results.Fail("bad")
+		cluster := &fakeWorkloadCluster{}
+		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{
+			workloadRecord(test, "a", forTenant("bad")),
+			workloadRecord(test, "b", forTenant("good")),
+			workloadRecord(test, "c", func(record *model.WorkloadRecord) { forTenant("bad")(record); record.DeleteRequested = true }),
+		}}
+		if err := NewWorkloadStep(source, cluster, stepOpener(test), results).Run(test.Context()); err != nil {
+			test.Fatal(err)
+		}
+		if strings.Join(cluster.calls, ",") != "apply b ,delete c" {
+			test.Errorf("b の反映と c の削除だけのはずが %v でした", cluster.calls)
+		}
+	})
+	test.Run("Tenant の一覧を読めなかった回は、どの Workload も反映しない", func(test *testing.T) {
+		results := NewTenantResults()
+		results.FailAll()
+		cluster := &fakeWorkloadCluster{}
+		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{workloadRecord(test, "a", nil)}}
+		if err := NewWorkloadStep(source, cluster, stepOpener(test), results).Run(test.Context()); err != nil || len(cluster.calls) != 0 {
+			test.Errorf("何も呼ばないはずが %v、%v でした", cluster.calls, err)
+		}
+	})
+}
+
+// TestTenantResults_FailedAndReset は、失敗の記録と、回ごとの初期化を確かめる。
+func TestTenantResults_FailedAndReset(test *testing.T) {
+	results := NewTenantResults()
+	if results.Failed("a") {
+		test.Error("最初は失敗していないはずです")
+	}
+	results.Fail("a")
+	if !results.Failed("a") || results.Failed("b") {
+		test.Error("a だけが失敗のはずです")
+	}
+	results.Reset()
+	if results.Failed("a") {
+		test.Error("Reset の後は失敗していないはずです")
+	}
+	results.FailAll()
+	if !results.Failed("zzz") {
+		test.Error("FailAll の後は、どの Tenant も失敗のはずです")
+	}
 }

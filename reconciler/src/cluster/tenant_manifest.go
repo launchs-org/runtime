@@ -48,7 +48,9 @@ func namespaceManifest(tenant model.Tenant) *corev1.Namespace {
 // resourceQuotaManifest は Tenant の上限(ResourceQuota)を組み立てる。
 // CPU は上限(limits)を付けない決まりなので、確保量(requests)だけを数える。
 // limits.cpu を数えると、CPU の上限が無い Pod が作れなくなる(dev-docs/concepts.md)。
-func resourceQuotaManifest(tenant model.Tenant) *corev1.ResourceQuota {
+// pods は、メモリの確保量が小さい Pod を大量に作って、ノードの Pod の数(既定 110)を使い切られないための上限。
+// 利用者(PaaS)が指定する quota には入れず、実行基盤の環境変数(MAX_PODS_PER_TENANT)で決める。
+func resourceQuotaManifest(tenant model.Tenant, maxPods int) *corev1.ResourceQuota {
 	quota := tenant.Quota
 	return &corev1.ResourceQuota{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "ResourceQuota"},
@@ -58,6 +60,7 @@ func resourceQuotaManifest(tenant model.Tenant) *corev1.ResourceQuota {
 			corev1.ResourceRequestsMemory:           *resource.NewQuantity(int64(quota.MemoryMiB)<<20, resource.BinarySI),
 			corev1.ResourceRequestsEphemeralStorage: *resource.NewQuantity(int64(quota.EphemeralStorageMiB)<<20, resource.BinarySI),
 			corev1.ResourceRequestsStorage:          *resource.NewQuantity(int64(quota.VolumeGiB)<<30, resource.BinarySI),
+			corev1.ResourcePods:                     *resource.NewQuantity(int64(maxPods), resource.DecimalSI),
 		}},
 	}
 }

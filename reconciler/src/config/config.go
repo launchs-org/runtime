@@ -4,7 +4,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +24,7 @@ type Config struct {
 
 	SecretEncryptionKey string // 秘密の値を復号する鍵(base64 で 32 バイト。runner と同じ値)。形は shared/secret が確かめる
 	RuntimeClassName    string // 利用者のコンテナを隔離するための RuntimeClass の名前。空なら付けない
+	MaxPodsPerTenant    int    // Tenant の Pod の数の上限(ResourceQuota の pods)
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無い場合や、値が不正な場合はエラーを返す。
@@ -50,6 +53,12 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.Network = network
+	// ノードの Pod の数(既定 110)を、1つの Tenant が使い切らないための上限。小さすぎると何も動かないので、1 以上にする
+	maxPods, err := strconv.Atoi(getEnv("MAX_PODS_PER_TENANT", "150"))
+	if err != nil || maxPods < 1 || maxPods > math.MaxInt32 {
+		return Config{}, fmt.Errorf("MAX_PODS_PER_TENANT は 1 以上の整数にしてください: %q", os.Getenv("MAX_PODS_PER_TENANT"))
+	}
+	cfg.MaxPodsPerTenant = maxPods
 	return cfg, nil
 }
 

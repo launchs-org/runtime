@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/launchs-org/migration/testdb"
+	"github.com/launchs-org/reconciler/model"
 	"github.com/launchs-org/shared/database"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -131,5 +132,55 @@ func TestWorkloadRepository_Wanted(test *testing.T) {
 				test.Errorf("%v のはずが %v、%v でした", testCase.want, got, err)
 			}
 		})
+	}
+}
+
+// TestWorkloadRepository_ListTenantCreating は、status が creating の Tenant(と NULL)の Workload を、反映の対象にしないことを確かめる。
+func TestWorkloadRepository_ListTenantCreating(test *testing.T) {
+	db, err := database.Open(testdb.Create(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	insertTenant(test, db, readyTenantID, "creating", nil)
+	insertTenant(test, db, creatingTenantID, nil, nil)
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a1", readyTenantID, "explicit", "long_running", "[]", nil)
+	insertWorkload(test, db, "0190a1b2-0000-7000-8000-0000000000a2", creatingTenantID, "null", "long_running", "[]", nil)
+	records, err := NewWorkloadRepository(db).List(test.Context())
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, record := range records {
+		if record.TenantReady || record.Action() != model.WorkloadSkip {
+			test.Errorf("ready でない Tenant の Workload は、反映しない(Skip)はずが %+v でした", record)
+		}
+	}
+}
+
+// TestWorkloadRepository_ListCurrentVersion は、版が2つある Workload で、今の版(spec_version)の Spec を読むことを確かめる。
+func TestWorkloadRepository_ListCurrentVersion(test *testing.T) {
+	db, err := database.Open(testdb.Create(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	insertTenant(test, db, readyTenantID, "ready", nil)
+	const id = "0190a1b2-0000-7000-8000-0000000000a1"
+	insertWorkload(test, db, id, readyTenantID, "web", "long_running", "[]", nil)
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`INSERT INTO specs (workload_id, version, image, image_digest, env, files, ports, cpu_millis, memory_mib,
+			ephemeral_storage_mib, stop_grace_seconds, deploy_timeout_seconds, created_at)
+			VALUES (?, 2, 'nginx:2', 'docker.io/library/nginx@sha256:bb', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 500, 512, 2048, 30, 300, '2026-12-22 00:00:00+00')`, id).Error; err != nil {
+			return err
+		}
+		return tx.Exec(`UPDATE workloads SET spec_version = 2 WHERE id = ?`, id).Error
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	records, err := NewWorkloadRepository(db).List(test.Context())
+	if err != nil || len(records) != 1 {
+		test.Fatalf("1 件のはずが %d 件、%v でした", len(records), err)
+	}
+	if records[0].SpecVersion != 2 || records[0].Spec == nil || records[0].Spec.ImageDigest != "docker.io/library/nginx@sha256:bb" || records[0].Spec.CPUMillis != 500 {
+		test.Errorf("今の版(2)の Spec を読むはずが %+v でした", records[0].Spec)
 	}
 }

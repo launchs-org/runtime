@@ -13,6 +13,15 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
+// configName は、版ごとの ConfigMap と Secret の名前(<name>-v<version>-<持ち主の UID の先頭 8 文字>)。
+// UID を入れるのは、Deployment を作り直したときに、古い Deployment の ConfigMap と Secret(まだ消えていない)と
+// 名前がぶつかって、中身の違うものを「作ってある」と誤って使わないため。読む権限を持たなくても、
+// 名前だけで持ち主が決まる(dev-docs/rbac.md)。
+func configName(workload model.Workload, owner *appsv1.Deployment) string {
+	uid := string(owner.UID)
+	return fmt.Sprintf("%s-v%d-%s", workload.Name, workload.Spec.Version, uid[:min(len(uid), 8)])
+}
+
 // versionLabels は、版ごとの ConfigMap と Secret に付けるラベル。
 func versionLabels(workload model.Workload) map[string]string {
 	labels := workloadLabels(workload.Ref())
@@ -51,7 +60,7 @@ func configMapManifest(workload model.Workload, owner *appsv1.Deployment) *corev
 	return &corev1.ConfigMap{
 		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
 		ObjectMeta: metav1.ObjectMeta{
-			Name: workload.ConfigName(), Namespace: workload.Namespace(), Labels: versionLabels(workload),
+			Name: configName(workload, owner), Namespace: workload.Namespace(), Labels: versionLabels(workload),
 			OwnerReferences: []metav1.OwnerReference{ownerReference(owner)},
 		},
 		Immutable: ptr.To(true), Data: data,
@@ -77,7 +86,7 @@ func secretManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.S
 	return &corev1.Secret{
 		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
 		ObjectMeta: metav1.ObjectMeta{
-			Name: workload.ConfigName(), Namespace: workload.Namespace(), Labels: versionLabels(workload),
+			Name: configName(workload, owner), Namespace: workload.Namespace(), Labels: versionLabels(workload),
 			OwnerReferences: []metav1.OwnerReference{ownerReference(owner)},
 		},
 		Immutable: ptr.To(true), Type: corev1.SecretTypeOpaque, Data: data,

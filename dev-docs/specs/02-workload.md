@@ -23,6 +23,7 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 | `image_digest` の形 | `docker.io/library/nginx@sha256:...` のように、レジストリ名から書く。タグと digest の両方が書かれていれば digest を使う。digest で指定されていれば問い合わせない。組み立てた結果は `github.com/distribution/reference` でも確かめ、コンテナランタイムが読めない書き方は 400(`spec.image`) |
 | レジストリの接続先の制限(SSRF) | イメージの名前は利用者が決めるので、runner から内部のアドレスへ要求を出させられないようにする。名前を解決した後の、実際に接続する IP を見て、グローバルでないもの(ループバック、私設、リンクローカル、CGNAT、マルチキャスト、未指定など。IPv4 を埋め込んだ IPv6 も)を断る。IPv6 は、公開の範囲(`2000::/3`)だけを許し、その中の特別な範囲を除く。リダイレクトとトークンの取得先にも効く。プロキシの環境変数は使わない。自前のレジストリのために、許す範囲を環境変数 `REGISTRY_ALLOWED_CIDRS`(カンマ区切り、既定は空)で足せる。断ったときは `registry_unavailable` |
 | レジストリの失敗のログ | HTTP の番号と失敗の種類だけを出す。応答の本文は、相手が自由に書けるので、エラーの文に入れない |
+| メモリの下限 | `memory_mib` は 16 以上。4 以下ではコンテナが起動できない(実測) |
 | 上限が既定値より小さいとき | `MAX_*` を既定値(CPU 250 など)より小さくしたら、省いた項目には上限の値を入れる。省くだけで上限を超えられないようにするため |
 | `count` の必須 | `long_running` で省くと 400。上限は `MAX_COUNT` |
 | Workload の数の上限 | DB の行を数える(削除中も、消え終わるまで数える)。Tenant の行を `FOR UPDATE` でロックして数える |
@@ -32,7 +33,7 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 | ポート | name は Workload の name と同じ決まり。name の重複は 400。番号と L4 のプロトコル(`http` と `tcp` は同じ TCP)の組の重複も 400。50 個まで。Kubernetes のコンテナのポート名は 15 文字までなので、コンテナ側には名前を付けず、Service のポートにだけ名前を付け、`targetPort` は番号にする |
 | env の name | Kubernetes の従来の決まり(英字、数字、`-`、`_`、`.`。数字で始まらない。1〜253 文字)。重複は 400。`LAUNCHS_` で始まる名前は、実行基盤が使うので 400(段階 8 の `LAUNCHS_API_TOKEN` などを上書きされないようにするため)。`.` と、`..` で始まる名前も 400。1000 個まで。`value` は必須で、省略と null は 400(空文字は通る)。files の `content` も同じ。応答は秘密の値を省くので、PaaS がそれを送り返したときに、黙って空の値に変わらないようにするため |
 | env の1つの大きさ | `名前=値` が 131071 バイトまで。Linux が、環境変数1つをそれより大きく渡せず、コンテナが起動しないため。大きい値は files を使う |
-| files の path | 絶対パスで、`path.Clean` した形と同じもの(`..`、`//`、末尾の `/` は 400)。`/` そのもの、`:` を含むもの、`/proc` と `/sys` と `/dev` の下は 400。重複と、片方がもう片方の親になる組(`/a` と `/a/b`)も 400。全体で 4096 バイトまで、`/` で区切った1つは 255 バイトまで(Linux の上限)、100 個まで |
+| files の path | 絶対パスで、`path.Clean` した形と同じもの(`..`、`//`、末尾の `/` は 400)。`/` そのもの、`:` を含むもの、`/proc` と `/sys` と `/dev` の下は 400。重複と、片方がもう片方の親になる組(`/a` と `/a/b`)も 400。全体で 1024 バイトまで(コンテナランタイムが前に付ける path と合わせて 4096 を超えると起動しないため。4000 で失敗することを確かめた)、`/` で区切った1つは 255 バイトまで(Linux の上限)、100 個まで |
 | 文字列の NUL | command、args、env、files、image のどこでも 400。PostgreSQL の `jsonb` に入らず、環境変数にも入れられないため |
 | 1MiB の数え方 | env の value と files の content の、UTF-8 のバイト数の合計(秘密の値は暗号化する前)。ちょうど 1MiB は通る。超えたら 400(`spec_too_large`)。command と args は合わせて 64KiB まで、かつ合わせて 1000 個まで(`invalid_request`。空の文字列を大量に並べられないようにするため)。JSON にすると膨らむ文字(改行など)が多いと、1MiB の前に本文の上限(2MiB)に当たって `invalid_request` になる |
 | 誤りの一覧の長さ | `details` は 100 件まで。それより多ければ切る(小さな要求で巨大な応答を作らせないため) |
@@ -40,12 +41,20 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 | 秘密の値の応答 | `secret: true` と name(か path)だけを返す。`value`、`content` の項目そのものを入れない |
 | Instance の `state` | Pod が消えている途中か、`phase` が Succeeded なら `terminated`。`phase` が Failed なら `failed`。コンテナが動いていて準備できていれば `running`。待ちの理由が `CrashLoopBackOff`、`ImagePullBackOff`、`ErrImagePull`、`InvalidImageName`、`CreateContainerConfigError`、`CreateContainerError`、`RunContainerError` なら `failed`。それ以外は `starting`。`last_error` は、失敗とみなす待ちの理由(上の一覧。`ContainerCreating` などの正常な待ちは入れない)と、一番新しい終了の理由と終了コード。Kubernetes が返す自由文(`message`)は、環境の情報が混ざることがあるので入れない |
 | Kubernetes に届かないときの Instance の一覧 | 503(`cluster_unavailable`)。問い合わせの上限時間は 5 秒 |
-| Kubernetes のものの名前 | Deployment と Service は Workload の name。版ごとの ConfigMap と Secret は `<name>-v<版>`。中身が無ければ作らない。キーは `env-<番号>`、`file-<番号>`(env の name と path には、ConfigMap のキーに使えない文字があるため) |
+| Kubernetes のものの名前 | Deployment と Service は Workload の name。版ごとの ConfigMap と Secret は `<name>-v<版>-<持ち主の Deployment の UID の先頭 8 文字>`。UID を入れるのは、Deployment が手で消されて作り直されたときや、同じ name で別の Workload を作ったときに、残っている古いものを「作ってある」と取り違えないため(読む権限が無いので、中身では見分けられない)。中身が無ければ作らない。キーは `env-<番号>`、`file-<番号>`(env の name と path には、ConfigMap のキーに使えない文字があるため) |
 | 作っている途中の印 | 初めて作る Deployment は `replicas: 0` で、`launchs.org/manifest-hash` を付けない。ConfigMap と Secret を作ってから、あるべき manifest(ハッシュ付き)に置き換える。途中で落ちても、次の回はハッシュが無いので続きから行う |
-| 反映の差の見つけ方 | 注釈のハッシュと、`replicas` の実際の値を比べる(`kubectl scale` で変えられても戻す)。ほかの項目は Kubernetes が既定値を足すので、比べない |
+| 反映の差の見つけ方 | 注釈のハッシュに加えて、こちらが決めた項目が、実際の Deployment と Service でもその値かを比べる(`equality.Semantic.DeepDerivative`。Kubernetes が足した項目は無視される)。`replicas`、イメージ、env などを手で変えられても戻す。`paused` と Service の `type`、`ownerReferences` も見る |
+| 置き換え方 | Deployment は、変えられない `selector` を除いて、`spec` を丸ごと置き換える。項目を選んで写すと、後の段階で足した項目が黙って抜けるため |
+| 置き換える直前の読み直し | してよいが、判断に使ったものと UID と `metadata.generation` が同じことを確かめ、違えば失敗にして次の回に任せる。確かめないと、二重のリーダーのとき、古い判断で新しい内容を上書きできてしまうため |
+| ConfigMap と Secret が消されたとき | 使える台数が `count` に足りない間は、差が無くても毎回作り直しを試す(`AlreadyExists` は続ける)。読む権限が無くても、参照先が無いまま止まり続けないようにするため |
+| 復号する時 | ConfigMap と Secret を実際に作る直前だけ。差が無い回と、削除では復号しない(`concepts.md` の「秘密の値」) |
 | Tenant の用意ができていないとき | reconciler は、Tenant の `status` が `ready` の間だけ、中の Workload を反映する。通信の制限と上限が無いまま Pod を動かさないため |
-| 持ち主の違うもの | 同じ名前の Deployment や Service があっても、`launchs.org/workload-id` が違えば触らずに失敗を返す |
-| Pod の安全の設定 | `automountServiceAccountToken: false`、`enableServiceLinks: false`(他の Workload の情報が env に混ざらないように)、`seccompProfile: RuntimeDefault`。RuntimeClass は環境変数 `RUNTIME_CLASS_NAME`(reconciler。空なら付けず、起動時に警告を出す) |
+| 持ち主の違うもの | 自分のものとは、`app.kubernetes.io/managed-by` と `launchs.org/workload-id` の両方が合うもの。判定は `shared/model` の1つの関数で行う。同じ名前の違うものがあれば、reconciler も watcher も触らずに失敗を返し、行も消さない(動いているものを、DB から見えなくしないため。人が片付ける) |
+| 行を消す条件 | Deployment が無く、終わっていない Pod も残っていないこと |
+| Pod の数え方 | `phase` が `Failed` と `Succeeded` の Pod は数えない。一時的なディスクの超過で追い出された Pod の記録は、台数を減らしても残るので、数えると `stopped` にならないため |
+| 1つの Tenant の Pod の数 | ResourceQuota の `pods` で上限を付ける(reconciler の環境変数 `MAX_PODS_PER_TENANT`、既定 150)。小さな Pod を大量に作って、ノードの Pod の枠(既定 110)と IP を使い切れるため。API の `quota` には出さない |
+| Kubernetes を呼ぶ速さ | client-go の既定(1 秒 5 回)では、Workload 50 個で1周に 10 秒かかる(実測)。`shared/kube` で 1 秒 100 回、一度に 200 回までにする。informer への移行は段階 9 |
+| Pod の安全の設定 | `automountServiceAccountToken: false`、`enableServiceLinks: false`(他の Workload の情報が env に混ざらないように)、`seccompProfile: RuntimeDefault`、`capabilities.drop: [NET_RAW]`(同じノードの他の Tenant に、偽の ARP などでなりすませないように)。RuntimeClass は環境変数 `RUNTIME_CLASS_NAME`(reconciler。空なら付けず、起動時に警告を出す) |
 | watcher の判断(段階 2) | `count` が 0 で Pod が残っていなければ `stopped`。全台が今の版で使える状態なら `running` にして `observed_spec_version` を今の版にする。それ以外は `progressing`。`reasons` は空の配列。`degraded` と理由は段階 3 |
 | 変更の直後の `status` | runner は、あるべき状態(台数。段階 3 からは版と再起動も)を変えるたびに `generation` を 1 増やし、watcher は、判断に使った行の `generation` を `observed_generation` に、`status` と一緒に書く。2つが違う間は、API は `progressing` を返す(`reasons` は空)。変えた直後に古い `running` が返ると、PaaS が反映の前に成功とみなすため。同じ台数への変更は、何も変わらないので増やさない |
 | `count` を変えたとき | 台数がそろうまで `progressing`、そろうと `running`(0 なら `stopped`)。`observed_spec_version` は変わらない |
@@ -141,7 +150,7 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 | ケース | 確かめる仕様 | 確かめ方 |
 |---|---|---|
 | Deployment、Service、ConfigMap、Secret の manifest が正解のファイルと一致する。同じ入力から同じハッシュ | `testing.md` の「cluster(manifest の組み立て)」 | 単体(golden) |
-| 作る順番(`replicas: 0` → ConfigMap と Secret → 置き換え → Service)。途中で失敗した後の次の回で続きができる。`AlreadyExists` は続ける。Conflict は上書きしない | `rbac.md` の「作る順番」 | 単体(偽の clientset) |
+| 作る順番(`replicas: 0` → ConfigMap と Secret → Service → 置き換え。Pod が動く前に Service があるように)。途中で失敗した後の次の回で続きができる。`AlreadyExists` は続ける。Conflict は上書きしない | `rbac.md` の「作る順番」 | 単体(偽の clientset) |
 | Secret と ConfigMap を読まない、`patch` を使わない | `rbac.md` | 単体(操作の記録) |
 | 持ち主の違うものに触らない。削除は Foreground で、無ければ何もしない | 決めること | 単体 |
 | Tenant が `ready` でないか削除中なら反映しない。1 つの失敗で他を止めない | 決めること | 単体(fake)、DB |
@@ -156,6 +165,12 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 - DB に行が無いものの削除と、作り方の移行(段階 9)。
 
 ## リスクと注意
+
+- **k3s の標準構成の NetworkPolicy には穴がある(2026-12-22 に実測)。利用者に公開する前に、CNI を決める必要がある。**
+  - Pod の起動から約 1 秒の間、塞いだはずの先(API サーバー、kubelet、実行基盤の PostgreSQL と runner)に接続できる。その間に張った接続は、制限が効いた後も使える。別の Tenant の Pod には、この間も届かなかった。
+  - IPv4 だけのクラスタでは IPv6 に規則が入らず、リンクローカル(`fe80::`)で、同じノードの別の Tenant の Pod に届く。検証用の k3s では、`task k3s:up` がノードの ip6tables で塞ぐ。
+  - 実行基盤のコードでは直せない。`dev-docs/concepts.md` の「前提」と `dev-docs/operations.md` に、CNI とノードに求めることを書いた。
+- digest で指定されたイメージは、runner が問い合わせないので、ノードのコンテナランタイムが、書かれたレジストリに直接取りに行く。ノードから内部のアドレスへの通信は、ノードのファイアウォールで塞ぐ(`dev-docs/operations.md`)。
 
 - `workloads` と `specs` は互いに外部キーを持つ。`specs` への外部キーは `DEFERRABLE INITIALLY DEFERRED` にし、違反がコミットのときに出ることをテストで確かめる。
 - reconciler は、中身を比べるために毎回すべての Spec を読む。env と files が大きい Workload が増えると DB の負荷になる(段階 9 で見直す)。

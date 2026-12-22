@@ -8,6 +8,7 @@ metadata:
   namespace: t-0190a1b2-0000-7000-8000-000000000001
 spec:
   hard:
+    pods: "150"
     requests.cpu: "2"
     requests.ephemeral-storage: 10Gi
     requests.memory: 4Gi

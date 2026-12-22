@@ -11,7 +11,7 @@ metadata:
     launchs.org/spec-version: "1"
     launchs.org/tenant-id: 0190a1b2-0000-7000-8000-000000000001
     launchs.org/workload-id: 0190a1b2-0000-7000-8000-0000000000aa
-  name: web-v1
+  name: web-v1-deadbeef
   namespace: t-0190a1b2-0000-7000-8000-000000000001
   ownerReferences:
   - apiVersion: apps/v1
@@ -19,4 +19,4 @@ metadata:
     controller: true
     kind: Deployment
     name: web
-    uid: 11111111-2222-3333-4444-555555555555
+    uid: deadbeef-0000-4000-8000-000000000000

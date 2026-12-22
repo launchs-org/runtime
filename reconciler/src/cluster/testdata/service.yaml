@@ -13,7 +13,7 @@ metadata:
     controller: true
     kind: Deployment
     name: web
-    uid: 11111111-2222-3333-4444-555555555555
+    uid: deadbeef-0000-4000-8000-000000000000
 spec:
   ports:
   - name: http

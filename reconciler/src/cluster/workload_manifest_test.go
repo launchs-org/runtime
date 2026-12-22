@@ -16,19 +16,19 @@ import (
 func TestWorkloadManifest_Golden(test *testing.T) {
 	workload := testWorkload()
 	test.Run("Deployment: selector は workload-id だけ、メモリと一時的なディスクは requests と limits が同じ", func(test *testing.T) {
-		assertGolden(test, "deployment", deploymentManifest(workload, "gvisor", workload.Count))
+		assertGolden(test, "deployment", deploymentManifest(workload, "gvisor", workload.Count, "web-v1-deadbeef"))
 	})
 	test.Run("Deployment: RuntimeClass が空なら付けない", func(test *testing.T) {
-		manifest := deploymentManifest(workload, "", workload.Count)
+		manifest := deploymentManifest(workload, "", workload.Count, "web-v1-deadbeef")
 		if manifest.Spec.Template.Spec.RuntimeClassName != nil {
 			test.Errorf("RuntimeClass を付けないはずが %v でした", *manifest.Spec.Template.Spec.RuntimeClassName)
 		}
 	})
 	test.Run("ConfigMap: 秘密でないものだけ、immutable、持ち主つき", func(test *testing.T) {
-		assertGolden(test, "configmap", configMapManifest(workload, testOwner()))
+		assertGolden(test, "configmap", configMapManifest(testOpened(), testOwner()))
 	})
 	test.Run("Secret: 秘密のものだけ、immutable、持ち主つき", func(test *testing.T) {
-		manifest := secretManifest(workload, testOwner())
+		manifest := secretManifest(testOpened(), testOwner())
 		// 正解のファイルには、値を書かない(値を書くと、秘密の値の検出に引っかかり、値の書き方に正解のファイルが縛られるため)。
 		// 値の中身は、下で別に確かめる。正解のファイルには、キーと値の長さを書く
 		redacted := manifest.DeepCopy()
@@ -50,7 +50,7 @@ func TestWorkloadManifest_Golden(test *testing.T) {
 // TestWorkloadManifest_Pod は、Pod の安全の設定と値の渡し方の決まりを確かめる(正解のファイルとは別に、決まりそのものを見る)。
 func TestWorkloadManifest_Pod(test *testing.T) {
 	workload := testWorkload()
-	pod := deploymentManifest(workload, "gvisor", workload.Count).Spec.Template.Spec
+	pod := deploymentManifest(workload, "gvisor", workload.Count, "web-v1-deadbeef").Spec.Template.Spec
 	container := pod.Containers[0]
 
 	test.Run("ServiceAccount のトークンと Service の環境変数を渡さず、seccomp を RuntimeDefault にする", func(test *testing.T) {
@@ -68,7 +68,7 @@ func TestWorkloadManifest_Pod(test *testing.T) {
 // TestWorkloadManifest_Values は、env と files が、並び順のまま、値を直接書かない参照で渡ることを確かめる。
 func TestWorkloadManifest_Values(test *testing.T) {
 	workload := testWorkload()
-	pod := deploymentManifest(workload, "gvisor", workload.Count).Spec.Template.Spec
+	pod := deploymentManifest(workload, "gvisor", workload.Count, "web-v1-deadbeef").Spec.Template.Spec
 	container := pod.Containers[0]
 
 	test.Run("env は並び順のまま、値はすべて参照で、直接書かない", func(test *testing.T) {
@@ -97,7 +97,7 @@ func TestWorkloadManifest_Values(test *testing.T) {
 // TestWorkloadManifest_Container は、ポートの名前と、CPU、メモリ、一時的なディスクの決まりを確かめる。
 func TestWorkloadManifest_Container(test *testing.T) {
 	workload := testWorkload()
-	container := deploymentManifest(workload, "gvisor", workload.Count).Spec.Template.Spec.Containers[0]
+	container := deploymentManifest(workload, "gvisor", workload.Count, "web-v1-deadbeef").Spec.Template.Spec.Containers[0]
 
 	test.Run("コンテナのポートに名前を付けない", func(test *testing.T) {
 		for _, port := range container.Ports {
@@ -121,13 +121,13 @@ func TestWorkloadManifest_Container(test *testing.T) {
 
 // TestWorkloadManifest_NoConfigWhenEmpty は、中身が無ければ ConfigMap と Secret と Service を作らないことを確かめる。
 func TestWorkloadManifest_NoConfigWhenEmpty(test *testing.T) {
-	workload := testWorkload()
+	workload := testOpened()
 	workload.Spec.Env, workload.Spec.Files, workload.Spec.Ports = nil, nil, nil
 	if configMapManifest(workload, testOwner()) != nil || secretManifest(workload, testOwner()) != nil || serviceManifest(workload, testOwner()) != nil {
 		test.Error("中身が無ければ作らないはずです")
 	}
 	// 秘密だけなら Secret だけ
-	workload = testWorkload()
+	workload = testOpened()
 	workload.Spec.Env = workload.Spec.Env[1:2]
 	workload.Spec.Files = nil
 	if configMapManifest(workload, testOwner()) != nil || secretManifest(workload, testOwner()) == nil {
@@ -138,10 +138,10 @@ func TestWorkloadManifest_NoConfigWhenEmpty(test *testing.T) {
 // TestWorkloadManifest_Labels は、Workload のものすべてに、実行基盤の印と ID のラベルが付き、Pod には版も付くことを確かめる。
 func TestWorkloadManifest_Labels(test *testing.T) {
 	workload := testWorkload()
-	deployment := deploymentManifest(workload, "", workload.Count)
+	deployment := deploymentManifest(workload, "", workload.Count, "web-v1-deadbeef")
 	for name, labels := range map[string]map[string]string{
 		"deployment": deployment.Labels, "pod": deployment.Spec.Template.Labels,
-		"configmap": configMapManifest(workload, testOwner()).Labels, "secret": secretManifest(workload, testOwner()).Labels,
+		"configmap": configMapManifest(testOpened(), testOwner()).Labels, "secret": secretManifest(testOpened(), testOwner()).Labels,
 		"service": serviceManifest(workload, testOwner()).Labels,
 	} {
 		if labels[sharedmodel.LabelManagedBy] != "runner" || labels[sharedmodel.LabelTenantID] != workload.TenantID.String() ||
@@ -161,7 +161,7 @@ func TestWorkloadManifest_Hash(test *testing.T) {
 		if mutate != nil {
 			mutate(&workload)
 		}
-		hash, err := manifestHash(deploymentManifest(workload, "gvisor", workload.Count))
+		hash, err := contentHash(workload, "gvisor", "web-v1-deadbeef")
 		if err != nil {
 			test.Fatal(err)
 		}
@@ -171,8 +171,8 @@ func TestWorkloadManifest_Hash(test *testing.T) {
 	if base != hashOf(nil) {
 		test.Error("同じ入力なら同じハッシュのはずです")
 	}
-	if base == hashOf(func(workload *model.Workload) { workload.Count = 3 }) {
-		test.Error("台数が変わればハッシュも変わるはずです")
+	if base != hashOf(func(workload *model.Workload) { workload.Count = 3 }) {
+		test.Error("台数だけが変わってもハッシュは同じのはずです(台数は replicas で比べる)")
 	}
 	if base == hashOf(func(workload *model.Workload) { workload.Spec.Version = 2 }) {
 		test.Error("版が変われば(ConfigMap の名前が変わるので)ハッシュも変わるはずです")

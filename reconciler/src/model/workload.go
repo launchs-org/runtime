@@ -13,8 +13,8 @@ import (
 // 外部キーで防いでいるので普段は起きないが、起きたら黙って空の Pod を作らず、その Workload の反映だけを失敗にする。
 var ErrSpecMissing = errors.New("今の版の Spec が見つかりません")
 
-// ErrSecretValueMissing は、秘密でない項目に値が無いことを表す。DB が壊れているときだけ起きる。
-var ErrSecretValueMissing = errors.New("値が保存されていません")
+// ErrPlainValueMissing は、秘密でない項目に、平文の値が保存されていないことを表す。DB が壊れているときだけ起きる。
+var ErrPlainValueMissing = errors.New("値が保存されていません")
 
 // Opener は、DB に暗号化して保存した秘密の値を復号する関数。鍵を持つのは service なので、model は関数として受け取る。
 type Opener func(sealed secret.Sealed, slot secret.Slot) (secret.Value, error)
@@ -31,39 +31,14 @@ const (
 	WorkloadDelete
 )
 
-// EnvRecord は、DB の env(jsonb)の1項目。秘密の値は、value ではなく暗号文(ciphertext と key_id)を持つ。
-type EnvRecord struct {
-	Name       string  `json:"name"`
-	Value      *string `json:"value"`
-	Secret     bool    `json:"secret"`
-	Ciphertext string  `json:"ciphertext"`
-	KeyID      string  `json:"key_id"`
-}
-
-// FileRecord は、DB の files(jsonb)の1項目。env と同じ形で、value が content になる。
-type FileRecord struct {
-	Path       string  `json:"path"`
-	Content    *string `json:"content"`
-	Secret     bool    `json:"secret"`
-	Ciphertext string  `json:"ciphertext"`
-	KeyID      string  `json:"key_id"`
-}
-
-// PortRecord は、DB の ports(jsonb)の1項目。
-type PortRecord struct {
-	Name     string `json:"name"`
-	Port     int    `json:"port"`
-	Protocol string `json:"protocol"`
-}
-
 // SpecRecord は、DB の specs の1行(反映に要る列だけ)。秘密の値は暗号化されたまま。
 type SpecRecord struct {
 	ImageDigest          string
 	Command              []string
 	Args                 []string
-	Env                  []EnvRecord
-	Files                []FileRecord
-	Ports                []PortRecord
+	Env                  []sharedmodel.EnvRecord
+	Files                []sharedmodel.FileRecord
+	Ports                []sharedmodel.PortRecord
 	CPUMillis            int
 	MemoryMiB            int
 	EphemeralStorageMiB  int
@@ -123,24 +98,27 @@ func (ref WorkloadRef) Namespace() string {
 }
 
 // EnvItem は、反映する環境変数。値は秘密の型で持つ(復号した値がログやエラーに出ないようにするため)。
+// 秘密の項目は、OpenSecrets で復号するまで Value が空で、暗号文を Sealed に持つ。
 type EnvItem struct {
 	Name   string
 	Value  secret.Value
 	Secret bool
+	Sealed secret.Sealed
 }
 
-// FileItem は、反映するファイル。
+// FileItem は、反映するファイル。秘密の扱いは EnvItem と同じ。
 type FileItem struct {
 	Path    string
 	Content secret.Value
 	Secret  bool
+	Sealed  secret.Sealed
 }
 
 // Port は、反映するポート。
 type Port struct {
 	Name     string
 	Number   int
-	Protocol string // http、tcp、udp
+	Protocol sharedmodel.Protocol
 }
 
 // Spec は、反映する Spec(秘密の値は復号済み)。
@@ -178,19 +156,14 @@ func (workload Workload) Ref() WorkloadRef {
 	return WorkloadRef{ID: workload.ID, TenantID: workload.TenantID, Name: workload.Name}
 }
 
-// ConfigName は、今の版の ConfigMap と Secret の名前(<name>-v<版>)を返す。
-// 版ごとに作って変えないので、ローリング更新中の古い Pod に新しい設定が届かない。
-func (workload Workload) ConfigName() string {
-	return fmt.Sprintf("%s-v%d", workload.Name, workload.Spec.Version)
-}
-
 // CreateGuard は、Kubernetes に新しく作る直前に、まだ作ってよいか(行が消えていないか、削除中でないか)を確かめる関数。
 // 一覧を読んだ後に行が消えても、持ち主の無い Deployment を作らないようにするため。
 type CreateGuard func(ctx context.Context) (bool, error)
 
-// Restore は、DB の行を、反映する Workload にする。秘密の値は opener で復号する。
-// 失敗のエラーには、項目の名前だけを入れる(復号のエラーは値も鍵も含まない)。
-func (record WorkloadRecord) Restore(open Opener) (Workload, error) {
+// Restore は、DB の行を、反映する Workload にする。秘密の値は復号せず、暗号文のまま持つ。
+// 復号は、ConfigMap と Secret を実際に作る直前だけ(OpenSecrets)にする。復号に失敗しても、
+// 中身を作る必要の無い回(差が無い、台数を減らす、0 台にする)を止めないため。
+func (record WorkloadRecord) Restore() (Workload, error) {
 	if record.SpecError != nil {
 		return Workload{}, record.SpecError
 	}
@@ -203,34 +176,56 @@ func (record WorkloadRecord) Restore(open Opener) (Workload, error) {
 		StopGraceSeconds: record.Spec.StopGraceSeconds, DeployTimeoutSeconds: record.Spec.DeployTimeoutSeconds,
 	}
 	for _, item := range record.Spec.Env {
-		value, err := restoreValue(open, item.Value, item.Secret, secret.Sealed{Ciphertext: item.Ciphertext, KeyID: item.KeyID},
-			secret.Slot{WorkloadID: record.ID.String(), Version: record.SpecVersion, Kind: secret.SlotEnv, Name: item.Name})
-		if err != nil {
-			return Workload{}, fmt.Errorf("環境変数 %s: %w", item.Name, err)
+		if !item.Secret && item.Value == nil {
+			return Workload{}, fmt.Errorf("環境変数 %s: %w", item.Name, ErrPlainValueMissing)
 		}
-		spec.Env = append(spec.Env, EnvItem{Name: item.Name, Value: value, Secret: item.Secret})
+		env := EnvItem{Name: item.Name, Secret: item.Secret, Sealed: secret.Sealed{Ciphertext: item.Ciphertext, KeyID: item.KeyID}}
+		if item.Value != nil {
+			env.Value = secret.NewValue(*item.Value)
+		}
+		spec.Env = append(spec.Env, env)
 	}
 	for _, item := range record.Spec.Files {
-		value, err := restoreValue(open, item.Content, item.Secret, secret.Sealed{Ciphertext: item.Ciphertext, KeyID: item.KeyID},
-			secret.Slot{WorkloadID: record.ID.String(), Version: record.SpecVersion, Kind: secret.SlotFile, Name: item.Path})
-		if err != nil {
-			return Workload{}, fmt.Errorf("ファイル %s: %w", item.Path, err)
+		if !item.Secret && item.Content == nil {
+			return Workload{}, fmt.Errorf("ファイル %s: %w", item.Path, ErrPlainValueMissing)
 		}
-		spec.Files = append(spec.Files, FileItem{Path: item.Path, Content: value, Secret: item.Secret})
+		file := FileItem{Path: item.Path, Secret: item.Secret, Sealed: secret.Sealed{Ciphertext: item.Ciphertext, KeyID: item.KeyID}}
+		if item.Content != nil {
+			file.Content = secret.NewValue(*item.Content)
+		}
+		spec.Files = append(spec.Files, file)
 	}
 	for _, item := range record.Spec.Ports {
-		spec.Ports = append(spec.Ports, Port{Name: item.Name, Number: item.Port, Protocol: item.Protocol})
+		spec.Ports = append(spec.Ports, Port{Name: item.Name, Number: item.Port, Protocol: sharedmodel.Protocol(item.Protocol)})
 	}
 	return Workload{ID: record.ID, TenantID: record.TenantID, Name: record.Name, Count: record.Count, Spec: spec}, nil
 }
 
-// restoreValue は、1項目の値を取り出す。秘密なら復号し、秘密でなければ保存された値を使う。
-func restoreValue(open Opener, plain *string, isSecret bool, sealed secret.Sealed, slot secret.Slot) (secret.Value, error) {
-	if isSecret {
-		return open(sealed, slot)
+// OpenSecrets は、秘密の項目を復号した Workload を返す(元の Workload は変えない)。
+// 失敗のエラーには、項目の名前だけを入れる(復号のエラーは値も鍵も含まない)。
+func (workload Workload) OpenSecrets(open Opener) (Workload, error) {
+	opened := workload
+	opened.Spec.Env = append([]EnvItem(nil), workload.Spec.Env...)
+	opened.Spec.Files = append([]FileItem(nil), workload.Spec.Files...)
+	for index, item := range opened.Spec.Env {
+		if !item.Secret {
+			continue
+		}
+		value, err := open(item.Sealed, secret.Slot{WorkloadID: workload.ID.String(), Version: workload.Spec.Version, Kind: secret.SlotEnv, Name: item.Name})
+		if err != nil {
+			return Workload{}, fmt.Errorf("環境変数 %s の復号: %w", item.Name, err)
+		}
+		opened.Spec.Env[index].Value = value
 	}
-	if plain == nil {
-		return secret.Value{}, ErrSecretValueMissing
+	for index, item := range opened.Spec.Files {
+		if !item.Secret {
+			continue
+		}
+		value, err := open(item.Sealed, secret.Slot{WorkloadID: workload.ID.String(), Version: workload.Spec.Version, Kind: secret.SlotFile, Name: item.Path})
+		if err != nil {
+			return Workload{}, fmt.Errorf("ファイル %s の復号: %w", item.Path, err)
+		}
+		opened.Spec.Files[index].Content = value
 	}
-	return secret.NewValue(*plain), nil
+	return opened, nil
 }

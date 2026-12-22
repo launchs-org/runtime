@@ -4,16 +4,17 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 	clienttesting "k8s.io/client-go/testing"
 
@@ -21,17 +22,71 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// newWorkloadClient は、Deployment を作るときに UID を付ける偽物につないだ Client を返す。
-// 本物の API サーバーは UID を付けるが、偽物は付けないので、持ち主の確認に要る UID を補う。
+// newWorkloadClient は、本物の API サーバーに近い動きをする偽物につないだ Client を返す。
+// 本物は、作るときに UID と resourceVersion を付け、更新のとき resourceVersion が古ければ Conflict にし、
+// spec が変わると世代(generation)を進める。偽物は何もしないので、置き換えが resourceVersion を守っているかを
+// 確かめられるよう、同じ動きを足す。
 func newWorkloadClient(objects ...runtime.Object) (*Client, *fake.Clientset) {
 	client, clientset := newTestClient(objects...)
 	clientset.PrependReactor("create", "deployments", func(action clienttesting.Action) (bool, runtime.Object, error) {
 		if deployment, ok := action.(clienttesting.CreateAction).GetObject().(*appsv1.Deployment); ok {
-			deployment.UID = types.UID("uid-" + deployment.Name)
+			deployment.UID = testUID
+			deployment.ResourceVersion = "1"
+		}
+		return false, nil, nil
+	})
+	clientset.PrependReactor("update", "deployments", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		updated := action.(clienttesting.UpdateAction).GetObject().(*appsv1.Deployment)
+		stored, err := clientset.Tracker().Get(action.GetResource(), updated.Namespace, updated.Name)
+		if err != nil {
+			return true, nil, err
+		}
+		current := stored.(*appsv1.Deployment)
+		if current.ResourceVersion != updated.ResourceVersion {
+			return true, nil, apierrors.NewConflict(schema.GroupResource{Group: "apps", Resource: "deployments"}, updated.Name, errors.New("resourceVersion が古いです"))
+		}
+		updated.ResourceVersion = nextVersion(current.ResourceVersion)
+		updated.Generation = current.Generation
+		if !equality.Semantic.DeepEqual(current.Spec, updated.Spec) {
+			updated.Generation++
 		}
 		return false, nil, nil
 	})
 	return client, clientset
+}
+
+// nextVersion は、resourceVersion を 1 進めた値を返す。
+func nextVersion(version string) string {
+	number, _ := strconv.Atoi(version) // 偽物が付けた数字だけなので、失敗しない
+	return strconv.Itoa(number + 1)
+}
+
+// changeStatus は、controller が status を書いたときのように、spec を変えずに resourceVersion だけを進める。
+// 本物の Deployment は、Pod が準備できるたびに status が更新され、そのたびに resourceVersion が進む。
+func changeStatus(test *testing.T, clientset *fake.Clientset, name string, available int32) {
+	test.Helper()
+	deployment := trackedDeployment(test, clientset, name)
+	deployment.Status.AvailableReplicas = available
+	deployment.ResourceVersion = nextVersion(deployment.ResourceVersion)
+	if err := clientset.Tracker().Update(appsGVR(), deployment, deployment.Namespace); err != nil {
+		test.Fatal(err)
+	}
+}
+
+// trackedDeployment は、偽物の保管庫から、Deployment を直接読む。
+// 偽物の reactor の中から clientset を呼ぶと、偽物の中の鍵で止まるので、reactor の中ではこちらを使う。
+func trackedDeployment(test *testing.T, clientset *fake.Clientset, name string) *appsv1.Deployment {
+	test.Helper()
+	stored, err := clientset.Tracker().Get(appsGVR(), testTenant().Namespace(), name)
+	if err != nil {
+		test.Fatal(err)
+	}
+	return stored.(*appsv1.Deployment).DeepCopy()
+}
+
+// appsGVR は、Deployment の GroupVersionResource。
+func appsGVR() schema.GroupVersionResource {
+	return schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
 }
 
 // assertNoForbidden は、ConfigMap と Secret を読まず(get、list、watch)、どのものにも patch を使っていないことを確かめる。
@@ -68,7 +123,7 @@ func getDeployment(test *testing.T, clientset *fake.Clientset, name string) *app
 func TestClient_ApplyWorkloadCreate(test *testing.T) {
 	client, clientset := newWorkloadClient()
 	workload := testWorkload()
-	if err := client.ApplyWorkload(test.Context(), workload, alwaysWanted); err != nil {
+	if err := client.ApplyWorkload(test.Context(), workload, testOpen, alwaysWanted); err != nil {
 		test.Fatal(err)
 	}
 	want := "create deployments,create configmaps,create secrets,create services,update deployments"
@@ -83,8 +138,8 @@ func TestClient_ApplyWorkloadCreate(test *testing.T) {
 		test.Errorf("replicas 0 でハッシュ無しのはずが %d、%v でした", *first.Spec.Replicas, first.Annotations)
 	}
 	// ConfigMap と Secret の持ち主は、作った Deployment(UID 付き)
-	configMap, err := clientset.CoreV1().ConfigMaps(workload.Namespace()).Get(test.Context(), "web-v1", metav1.GetOptions{})
-	if err != nil || len(configMap.OwnerReferences) != 1 || configMap.OwnerReferences[0].UID != "uid-web" || !*configMap.OwnerReferences[0].BlockOwnerDeletion {
+	configMap, err := clientset.CoreV1().ConfigMaps(workload.Namespace()).Get(test.Context(), "web-v1-deadbeef", metav1.GetOptions{})
+	if err != nil || len(configMap.OwnerReferences) != 1 || configMap.OwnerReferences[0].UID != testUID || !*configMap.OwnerReferences[0].BlockOwnerDeletion {
 		test.Errorf("Deployment を持ち主にするはずが %+v、%v でした", configMap.OwnerReferences, err)
 	}
 	// 最後は、あるべき姿(count 台、ハッシュ付き)
@@ -98,9 +153,11 @@ func TestClient_ApplyWorkloadCreate(test *testing.T) {
 func TestClient_ApplyWorkloadIdempotent(test *testing.T) {
 	client, clientset := newWorkloadClient()
 	for range 3 {
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
+		// Pod が準備できて、台数がそろった状態にする(そろうまでは、ConfigMap と Secret を毎回作ろうとする)
+		changeStatus(test, clientset, "web", 2)
 	}
 	if got := len(actionNames(clientset)); got != 5 {
 		test.Errorf("書き込みは最初の 5 つだけのはずが %v でした", actionNames(clientset))
@@ -111,11 +168,11 @@ func TestClient_ApplyWorkloadIdempotent(test *testing.T) {
 // TestClient_ApplyWorkloadResume は、途中で落ちた後(replicas 0、ハッシュ無しの Deployment だけがある)の次の回で、続きができることを確かめる。
 func TestClient_ApplyWorkloadResume(test *testing.T) {
 	workload := testWorkload()
-	half := deploymentManifest(workload, "", 0)
-	half.UID = "uid-web"
+	half := deploymentManifest(workload, "", 0, "")
+	half.UID = testUID
 	client, clientset := newWorkloadClient(half)
 
-	if err := client.ApplyWorkload(test.Context(), workload, alwaysWanted); err != nil {
+	if err := client.ApplyWorkload(test.Context(), workload, testOpen, alwaysWanted); err != nil {
 		test.Fatal(err)
 	}
 	// Deployment は作り直さず、続きの ConfigMap と Secret と Service と置き換えをする
@@ -132,15 +189,15 @@ func TestClient_ApplyWorkloadResume(test *testing.T) {
 func TestClient_ApplyWorkloadResumeStopped(test *testing.T) {
 	workload := testWorkload()
 	workload.Count = 0
-	half := deploymentManifest(workload, "", 0)
-	half.UID = "uid-web"
+	half := deploymentManifest(workload, "", 0, "")
+	half.UID = testUID
 	client, clientset := newWorkloadClient(half)
 
-	if err := client.ApplyWorkload(test.Context(), workload, alwaysWanted); err != nil {
+	if err := client.ApplyWorkload(test.Context(), workload, testOpen, alwaysWanted); err != nil {
 		test.Fatal(err)
 	}
-	if got := writes(clientset); got != "create configmaps,create secrets,create services,update deployments" {
-		test.Errorf("ConfigMap と Secret と Service を作り、ハッシュ付きに置き換えるはずが %s でした", got)
+	if got := writes(clientset); got != "create services,update deployments" {
+		test.Errorf("0 台なので ConfigMap と Secret は作らず(復号もせず)、Service を作ってハッシュ付きに置き換えるはずが %s でした", got)
 	}
 	if getDeployment(test, clientset, "web").Annotations[sharedmodel.AnnotationManifestHash] == "" {
 		test.Error("ハッシュの注釈が付くはずです")
@@ -151,13 +208,13 @@ func TestClient_ApplyWorkloadResumeStopped(test *testing.T) {
 func TestClient_ApplyWorkloadReplace(test *testing.T) {
 	test.Run("count が変わると、先に ConfigMap と Secret を作ってから置き換える(同じ版なら AlreadyExists で続く)", func(test *testing.T) {
 		client, clientset := newWorkloadClient()
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
 		clientset.ClearActions()
 		scaled := testWorkload()
 		scaled.Count = 5
-		if err := client.ApplyWorkload(test.Context(), scaled, alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), scaled, testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
 		if got := writes(clientset); got != "create configmaps,create secrets,update deployments" {
@@ -170,7 +227,7 @@ func TestClient_ApplyWorkloadReplace(test *testing.T) {
 	})
 	test.Run("kubectl scale で replicas を変えられても、戻す", func(test *testing.T) {
 		client, clientset := newWorkloadClient()
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
 		tampered := getDeployment(test, clientset, "web")
@@ -180,7 +237,7 @@ func TestClient_ApplyWorkloadReplace(test *testing.T) {
 			test.Fatal(err)
 		}
 		clientset.ClearActions()
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
 		if *getDeployment(test, clientset, "web").Spec.Replicas != 2 {
@@ -196,7 +253,7 @@ func TestClient_ApplyWorkloadErrors(test *testing.T) {
 		clientset.PrependReactor("update", "deployments", func(clienttesting.Action) (bool, runtime.Object, error) {
 			return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "deployments"}, "web", errors.New("古い版です"))
 		})
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); !apierrors.IsConflict(err) {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); !apierrors.IsConflict(err) {
 			test.Fatalf("Conflict を返すはずが %v でした", err)
 		}
 		updates := 0
@@ -213,10 +270,10 @@ func TestClient_ApplyWorkloadErrors(test *testing.T) {
 		client, clientset := newWorkloadClient()
 		for _, resource := range []string{"configmaps", "secrets"} {
 			clientset.PrependReactor("create", resource, func(clienttesting.Action) (bool, runtime.Object, error) {
-				return true, nil, apierrors.NewAlreadyExists(schema.GroupResource{Resource: resource}, "web-v1")
+				return true, nil, apierrors.NewAlreadyExists(schema.GroupResource{Resource: resource}, "web-v1-deadbeef")
 			})
 		}
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
 			test.Fatalf("AlreadyExists は作ってあるとみなすはずが %v でした", err)
 		}
 		if final := getDeployment(test, clientset, "web"); *final.Spec.Replicas != 2 {
@@ -225,20 +282,20 @@ func TestClient_ApplyWorkloadErrors(test *testing.T) {
 	})
 	test.Run("作る前の確認が false なら、何も作らない。失敗なら、作らずにエラー", func(test *testing.T) {
 		client, clientset := newWorkloadClient()
-		err := client.ApplyWorkload(test.Context(), testWorkload(), guard(false, nil))
+		err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, guard(false, nil))
 		if err != nil || len(actionNames(clientset)) != 0 {
 			test.Errorf("何も作らないはずが %v、%v でした", err, actionNames(clientset))
 		}
-		err = client.ApplyWorkload(test.Context(), testWorkload(), guard(true, errors.New("DB に届きません")))
+		err = client.ApplyWorkload(test.Context(), testWorkload(), testOpen, guard(true, errors.New("DB に届きません")))
 		if err == nil || len(actionNames(clientset)) != 0 {
 			test.Errorf("エラーで何も作らないはずが %v、%v でした", err, actionNames(clientset))
 		}
 	})
 	test.Run("既にある Deployment は、作る前の確認を呼ばない", func(test *testing.T) {
-		existing := deploymentManifest(testWorkload(), "", 0)
+		existing := deploymentManifest(testWorkload(), "", 0, "")
 		client, _ := newWorkloadClient(existing)
 		called := false
-		err := client.ApplyWorkload(test.Context(), testWorkload(), func(context.Context) (bool, error) { called = true; return false, nil })
+		err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, func(context.Context) (bool, error) { called = true; return false, nil })
 		if err != nil || called {
 			test.Errorf("確認せずに続きをするはずが %v、%v でした", err, called)
 		}
@@ -249,10 +306,10 @@ func TestClient_ApplyWorkloadErrors(test *testing.T) {
 func TestClient_ApplyWorkloadForeign(test *testing.T) {
 	foreignLabels := map[string]string{sharedmodel.LabelManagedBy: "runner", sharedmodel.LabelWorkloadID: "someone-else"}
 	test.Run("Deployment", func(test *testing.T) {
-		foreign := deploymentManifest(testWorkload(), "", 1)
+		foreign := deploymentManifest(testWorkload(), "", 1, "")
 		foreign.Labels = foreignLabels
 		client, clientset := newWorkloadClient(foreign)
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); !errors.Is(err, ErrNotOwned) || len(actionNames(clientset)) != 0 {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); !errors.Is(err, ErrNotOwned) || len(actionNames(clientset)) != 0 {
 			test.Errorf("ErrNotOwned で何も書かないはずが %v、%v でした", err, actionNames(clientset))
 		}
 	})
@@ -260,7 +317,7 @@ func TestClient_ApplyWorkloadForeign(test *testing.T) {
 		foreign := serviceManifest(testWorkload(), testOwner())
 		foreign.Labels = foreignLabels
 		client, clientset := newWorkloadClient(foreign)
-		err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted)
+		err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted)
 		if !errors.Is(err, ErrNotOwned) {
 			test.Fatalf("ErrNotOwned のはずが %v でした", err)
 		}
@@ -269,11 +326,11 @@ func TestClient_ApplyWorkloadForeign(test *testing.T) {
 		}
 	})
 	test.Run("消している途中の Deployment には作り直さずエラー", func(test *testing.T) {
-		terminating := deploymentManifest(testWorkload(), "", 0)
+		terminating := deploymentManifest(testWorkload(), "", 0, "")
 		now := metav1.Now()
 		terminating.DeletionTimestamp = &now
 		client, clientset := newWorkloadClient(terminating)
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); !errors.Is(err, ErrWorkloadTerminating) || len(actionNames(clientset)) != 0 {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); !errors.Is(err, ErrWorkloadTerminating) || len(actionNames(clientset)) != 0 {
 			test.Errorf("ErrWorkloadTerminating で何も書かないはずが %v、%v でした", err, actionNames(clientset))
 		}
 	})
@@ -283,9 +340,10 @@ func TestClient_ApplyWorkloadForeign(test *testing.T) {
 func TestClient_ApplyWorkloadService(test *testing.T) {
 	test.Run("ポートが違えば update で直す", func(test *testing.T) {
 		client, clientset := newWorkloadClient()
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
+		changeStatus(test, clientset, "web", 2)
 		api := clientset.CoreV1().Services(testTenant().Namespace())
 		service, err := api.Get(test.Context(), "web", metav1.GetOptions{})
 		if err != nil {
@@ -296,7 +354,7 @@ func TestClient_ApplyWorkloadService(test *testing.T) {
 			test.Fatal(err)
 		}
 		clientset.ClearActions()
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
 		if got := writes(clientset); got != "update services" {
@@ -308,9 +366,10 @@ func TestClient_ApplyWorkloadService(test *testing.T) {
 	})
 	test.Run("Kubernetes が埋める項目(clusterIP など)があっても、更新しない", func(test *testing.T) {
 		client, clientset := newWorkloadClient()
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
+		changeStatus(test, clientset, "web", 2)
 		api := clientset.CoreV1().Services(testTenant().Namespace())
 		service, _ := api.Get(test.Context(), "web", metav1.GetOptions{})
 		service.Spec.ClusterIP, service.Spec.ClusterIPs = "10.43.1.2", []string{"10.43.1.2"}
@@ -319,7 +378,7 @@ func TestClient_ApplyWorkloadService(test *testing.T) {
 			test.Fatal(err)
 		}
 		clientset.ClearActions()
-		if err := client.ApplyWorkload(test.Context(), testWorkload(), alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), testWorkload(), testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
 		if got := writes(clientset); got != "" {
@@ -330,7 +389,7 @@ func TestClient_ApplyWorkloadService(test *testing.T) {
 		client, clientset := newWorkloadClient()
 		workload := testWorkload()
 		workload.Spec.Ports = nil
-		if err := client.ApplyWorkload(test.Context(), workload, alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), workload, testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
 		if slices.Contains(actionNames(clientset), "create services") {
@@ -343,8 +402,8 @@ func TestClient_ApplyWorkloadService(test *testing.T) {
 func TestClient_DeleteWorkload(test *testing.T) {
 	ref := testWorkload().Ref()
 	test.Run("Foreground で、読んだ UID を条件にして消す", func(test *testing.T) {
-		existing := deploymentManifest(testWorkload(), "", 2)
-		existing.UID = "uid-web"
+		existing := deploymentManifest(testWorkload(), "", 2, "")
+		existing.UID = testUID
 		client, clientset := newWorkloadClient(existing)
 		if err := client.DeleteWorkload(test.Context(), ref); err != nil {
 			test.Fatal(err)
@@ -356,7 +415,7 @@ func TestClient_DeleteWorkload(test *testing.T) {
 			}
 		}
 		if options.PropagationPolicy == nil || *options.PropagationPolicy != metav1.DeletePropagationForeground ||
-			options.Preconditions == nil || options.Preconditions.UID == nil || *options.Preconditions.UID != "uid-web" {
+			options.Preconditions == nil || options.Preconditions.UID == nil || *options.Preconditions.UID != testUID {
 			test.Errorf("Foreground で UID を条件にするはずが %+v でした", options)
 		}
 		assertNoForbidden(test, clientset)
@@ -368,7 +427,7 @@ func TestClient_DeleteWorkload(test *testing.T) {
 		}
 	})
 	test.Run("消している途中なら、もう一度消さない", func(test *testing.T) {
-		terminating := deploymentManifest(testWorkload(), "", 2)
+		terminating := deploymentManifest(testWorkload(), "", 2, "")
 		now := metav1.Now()
 		terminating.DeletionTimestamp = &now
 		client, clientset := newWorkloadClient(terminating)
@@ -377,7 +436,7 @@ func TestClient_DeleteWorkload(test *testing.T) {
 		}
 	})
 	test.Run("workload-id が違うものは消さない", func(test *testing.T) {
-		foreign := deploymentManifest(testWorkload(), "", 2)
+		foreign := deploymentManifest(testWorkload(), "", 2, "")
 		foreign.Labels[sharedmodel.LabelWorkloadID] = "someone-else"
 		client, clientset := newWorkloadClient(foreign)
 		if err := client.DeleteWorkload(test.Context(), ref); !errors.Is(err, ErrNotOwned) || len(actionNames(clientset)) != 0 {
