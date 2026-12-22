@@ -40,6 +40,7 @@ type SpecRecord struct {
 	Env                  []sharedmodel.EnvRecord
 	Files                []sharedmodel.FileRecord
 	Ports                []sharedmodel.PortRecord
+	HealthCheck          *sharedmodel.HealthCheckRecord // 省かれていれば nil(DB では NULL)
 	CPUMillis            int
 	MemoryMiB            int
 	EphemeralStorageMiB  int
@@ -56,6 +57,7 @@ type WorkloadRecord struct {
 	Name            string
 	Count           int
 	SpecVersion     int
+	RestartGen      int   // 再起動を指示した回数(restart_generation)。Pod のひな形の注釈になる
 	Generation      int64 // あるべき状態を変えた回数。置き換える直前に、判断に使った行のままかを確かめるのに使う
 	DeleteRequested bool
 	TenantReady     bool        // Tenant の status が ready
@@ -135,6 +137,8 @@ type Spec struct {
 	Env                  []EnvItem
 	Files                []FileItem
 	Ports                []Port
+	Readiness            *Probe // 実際に使う readiness。省かれていれば、番号が一番小さい http か tcp のポートへの TCP 接続。確かめないときは nil
+	Liveness             *Probe // 省かれていれば nil(確かめない)
 	CPUMillis            int
 	MemoryMiB            int
 	EphemeralStorageMiB  int
@@ -148,7 +152,9 @@ type Workload struct {
 	TenantID sharedmodel.TenantID
 	Name     string
 	Count    int
-	Spec     Spec
+	// RestartGeneration は、再起動を指示した回数。Pod のひな形の注釈に書き、変わると、ローリング更新で入れ替わる
+	RestartGeneration int
+	Spec              Spec
 }
 
 // Namespace は、Workload がある namespace 名を返す。
@@ -209,7 +215,10 @@ func (record WorkloadRecord) Restore() (Workload, error) {
 	for _, item := range record.Spec.Ports {
 		spec.Ports = append(spec.Ports, Port{Name: item.Name, Number: item.Port, Protocol: sharedmodel.Protocol(item.Protocol)})
 	}
-	return Workload{ID: record.ID, TenantID: record.TenantID, Name: record.Name, Count: record.Count, Spec: spec}, nil
+	if spec.Readiness, spec.Liveness, err = restoreProbes(record.Spec, spec.Ports); err != nil {
+		return Workload{}, err
+	}
+	return Workload{ID: record.ID, TenantID: record.TenantID, Name: record.Name, Count: record.Count, RestartGeneration: record.RestartGen, Spec: spec}, nil
 }
 
 // OpenSecrets は、秘密の項目を復号した Workload を返す(元の Workload は変えない)。

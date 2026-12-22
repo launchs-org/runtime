@@ -58,7 +58,7 @@ func testOpened() model.Workload {
 // 秘密でない env と files、秘密の env と files、ポート、$ を含む command と args をすべて持つ。
 func testWorkload() model.Workload {
 	return model.Workload{
-		ID: sharedmodel.WorkloadID(testWorkloadID()), TenantID: testTenant().ID, Name: "web", Count: 2,
+		ID: sharedmodel.WorkloadID(testWorkloadID()), TenantID: testTenant().ID, Name: "web", Count: 2, RestartGeneration: 3,
 		Spec: model.Spec{
 			Version: 1, Fingerprint: "0f1e2d3c", ImageDigest: "docker.io/library/nginx@sha256:0000000000000000000000000000000000000000000000000000000000000001",
 			Command: []string{"sh", "-c"}, Args: []string{"echo $(HOME) $$ $FOO"},
@@ -71,7 +71,10 @@ func testWorkload() model.Workload {
 				{Path: "/etc/app/config.txt", Content: secret.NewValue("config-body")},
 				{Path: "/etc/app/key.pem", Secret: true, Sealed: testSealed(secret.SlotFile, "/etc/app/key.pem", "key-body")},
 			},
-			Ports:     []model.Port{{Name: "http", Number: 80, Protocol: "http"}, {Name: "dns", Number: 53, Protocol: "udp"}},
+			Ports: []model.Port{{Name: "http", Number: 80, Protocol: "http"}, {Name: "dns", Number: 53, Protocol: "udp"}},
+			// readiness は http、liveness は $ を含む command(コンテナに渡るときに $$ になる)
+			Readiness: &model.Probe{Type: "http", Port: 80, Path: "/ready", InitialDelaySeconds: 2, PeriodSeconds: 10, TimeoutSeconds: 1, FailureThreshold: 3},
+			Liveness:  &model.Probe{Type: "command", Command: []string{"sh", "-c", "test -f $HOME/ok"}, PeriodSeconds: 20, TimeoutSeconds: 2, FailureThreshold: 5},
 			CPUMillis: 250, MemoryMiB: 256, EphemeralStorageMiB: 1024, StopGraceSeconds: 30, DeployTimeoutSeconds: 300,
 		},
 	}

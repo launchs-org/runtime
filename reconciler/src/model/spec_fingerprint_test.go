@@ -81,14 +81,17 @@ func TestSpecRecord_Fingerprint(test *testing.T) {
 func TestSpecRecord_FingerprintIgnoresOtherFields(test *testing.T) {
 	got := fingerprintOf(test, fingerprintRecord(), 1)
 	ignored := map[string]func(record *SpecRecord){
-		"イメージ":      func(record *SpecRecord) { record.ImageDigest += "x" },
-		"command":   func(record *SpecRecord) { record.Command = []string{"bash"} },
-		"args":      func(record *SpecRecord) { record.Args = nil },
-		"ports":     func(record *SpecRecord) { record.Ports[0].Port = 81 },
-		"CPU":       func(record *SpecRecord) { record.CPUMillis++ },
-		"メモリ":       func(record *SpecRecord) { record.MemoryMiB++ },
-		"一時的なディスク":  func(record *SpecRecord) { record.EphemeralStorageMiB++ },
-		"止める猶予":     func(record *SpecRecord) { record.StopGraceSeconds++ },
+		"イメージ":     func(record *SpecRecord) { record.ImageDigest += "x" },
+		"command":  func(record *SpecRecord) { record.Command = []string{"bash"} },
+		"args":     func(record *SpecRecord) { record.Args = nil },
+		"ports":    func(record *SpecRecord) { record.Ports[0].Port = 81 },
+		"CPU":      func(record *SpecRecord) { record.CPUMillis++ },
+		"メモリ":      func(record *SpecRecord) { record.MemoryMiB++ },
+		"一時的なディスク": func(record *SpecRecord) { record.EphemeralStorageMiB++ },
+		"止める猶予":    func(record *SpecRecord) { record.StopGraceSeconds++ },
+		"ヘルスチェック": func(record *SpecRecord) {
+			record.HealthCheck = &sharedmodel.HealthCheckRecord{Liveness: &sharedmodel.ProbeRecord{Type: "tcp", Port: "http", PeriodSeconds: 10}}
+		},
 		"デプロイの待ち時間": func(record *SpecRecord) { record.DeployTimeoutSeconds++ },
 	}
 	for name, mutate := range ignored {
