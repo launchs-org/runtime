@@ -345,3 +345,26 @@ func TestTenant_Delete(test *testing.T) {
 	response = send(test, request{method: http.MethodDelete, path: "/api/v1/tenants/" + created.ID})
 	expectError(test, response, http.StatusNotFound, "not_found")
 }
+
+// TestTenant_RestoresNamespaceLabels は、Tenant の namespace から Pod Security のラベルを手で外されても、
+// reconciler が戻すことを確かめる。外されたままだと、特権コンテナや hostPath を Kubernetes が拒否しなくなる。
+func TestTenant_RestoresNamespaceLabels(test *testing.T) {
+	test.Parallel()
+	created := createReadyTenant(test, "e2e-tenant-labels", nil)
+	namespaces := env.kube.CoreV1().Namespaces()
+	namespace, err := namespaces.Get(test.Context(), "t-"+created.ID, metav1.GetOptions{})
+	if err != nil {
+		test.Fatal(err)
+	}
+	delete(namespace.Labels, "pod-security.kubernetes.io/enforce")
+	if _, err := namespaces.Update(test.Context(), namespace, metav1.UpdateOptions{}); err != nil {
+		test.Fatal(err)
+	}
+	eventually(test, 30*time.Second, "Pod Security のラベルが戻ること", func() (bool, string, error) {
+		current, err := namespaces.Get(test.Context(), "t-"+created.ID, metav1.GetOptions{})
+		if err != nil {
+			return false, "", err
+		}
+		return current.Labels["pod-security.kubernetes.io/enforce"] == "baseline", "ラベルがまだ戻っていません", nil
+	})
+}

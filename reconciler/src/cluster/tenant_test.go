@@ -266,3 +266,45 @@ func TestClient_Delete(test *testing.T) {
 		}
 	})
 }
+
+// TestClient_ApplyRestoresLabelsWithSameHash は、注釈のハッシュが同じままでも、namespace のラベル(Pod Security)が
+// 手で外されたり変えられたりしたら、戻すことを確かめる。ハッシュだけを見ると、注釈を触らない変更に気づけないため。
+func TestClient_ApplyRestoresLabelsWithSameHash(test *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(labels map[string]string)
+	}{
+		{"Pod Security のラベルを外す", func(labels map[string]string) { delete(labels, sharedmodel.LabelPodSecurityEnforce) }},
+		{"Pod Security を privileged にする", func(labels map[string]string) { labels[sharedmodel.LabelPodSecurityEnforce] = "privileged" }},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			tenant := testTenant()
+			client, clientset := newTestClient()
+			if err := client.Apply(test.Context(), tenant, testRules(test)); err != nil {
+				test.Fatal(err)
+			}
+			api := clientset.CoreV1().Namespaces()
+			namespace, err := api.Get(test.Context(), tenant.Namespace(), metav1.GetOptions{})
+			if err != nil {
+				test.Fatal(err)
+			}
+			hash := namespace.Annotations[sharedmodel.AnnotationManifestHash]
+			testCase.mutate(namespace.Labels)
+			if _, err := api.Update(test.Context(), namespace, metav1.UpdateOptions{}); err != nil {
+				test.Fatal(err)
+			}
+			clientset.ClearActions()
+			if err := client.Apply(test.Context(), tenant, testRules(test)); err != nil {
+				test.Fatal(err)
+			}
+			if got := strings.Join(actionNames(clientset), ","); got != "update namespaces" {
+				test.Errorf("namespace の置き換えだけのはずが %s でした", got)
+			}
+			fixed, _ := api.Get(test.Context(), tenant.Namespace(), metav1.GetOptions{})
+			if fixed.Labels[sharedmodel.LabelPodSecurityEnforce] != sharedmodel.PodSecurityBaseline || fixed.Annotations[sharedmodel.AnnotationManifestHash] != hash {
+				test.Errorf("baseline に戻り、ハッシュは同じのはずが %v、%v でした", fixed.Labels, fixed.Annotations)
+			}
+		})
+	}
+}
