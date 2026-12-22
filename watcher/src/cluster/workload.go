@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -14,6 +15,9 @@ import (
 	"github.com/launchs-org/watcher/model"
 )
 
+// ErrNotOwned は、同じ名前のものがあるが、この Workload のものではないことを表す。
+var ErrNotOwned = errors.New("この Workload のものではありません")
+
 // ObserveWorkload は、Workload の Deployment と Pod を読んで、様子を返す(読むだけ)。
 // ConfigMap、Secret、Service は読まない。消え終わったかは、持ち主の Deployment で分かる(dev-docs/rbac.md)。
 func (client *Client) ObserveWorkload(ctx context.Context, workload model.Workload) (model.WorkloadObservation, error) {
@@ -22,9 +26,13 @@ func (client *Client) ObserveWorkload(ctx context.Context, workload model.Worklo
 	if err != nil && !apierrors.IsNotFound(err) {
 		return observation, fmt.Errorf("Deployment の取得: %w", err)
 	}
-	// 同じ名前でも、この Workload のものでなければ、無いものとして扱う。
-	// 数えると、持ち主の違うものが残っている限り、削除が終わらない(reconciler も、そのものには触らない)
-	if err == nil && deployment.Labels[sharedmodel.LabelWorkloadID] == workload.ID.String() {
+	// 同じ名前でも、この Workload のものでなければ、状態にも削除の完了にも使わず、失敗にする。
+	// 無いものとして扱うと、他のものが居座っているのに、行を消して「消え終わった」ことにしてしまう
+	// (reconciler も、そのものには触らないので、人が対応するまで失敗のまま残す)
+	if err == nil && !workload.ID.OwnedBy(deployment.Labels) {
+		return observation, fmt.Errorf("Deployment %s: %w", workload.Name, ErrNotOwned)
+	}
+	if err == nil {
 		observation = deploymentObservation(deployment)
 	}
 	// Pod は Deployment の後に読む。Deployment の status が示す数より、Pod が古いことが無いようにするため
@@ -34,9 +42,15 @@ func (client *Client) ObserveWorkload(ctx context.Context, workload model.Worklo
 		return observation, fmt.Errorf("Pod の一覧の取得: %w", err)
 	}
 	for index := range pods.Items {
-		observation.PodCount++
-		if podReady(&pods.Items[index]) {
-			observation.ReadyPodCount++
+		pod := &pods.Items[index]
+		// 終わった Pod(失敗、成功)は動いていないので数えない。数えると、残った Pod のせいで stopped にも、行の削除にも進めない。
+		// 持ち主の印の無い Pod も数えない
+		if !workload.ID.OwnedBy(pod.Labels) || pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded {
+			continue
+		}
+		observation.InstanceCount++
+		if podReady(pod) {
+			observation.ReadyInstanceCount++
 		}
 	}
 	return observation, nil

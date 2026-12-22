@@ -3,6 +3,7 @@
 package repository
 
 import (
+	"encoding/json"
 	"testing"
 
 	"gorm.io/gorm"
@@ -62,6 +63,7 @@ func TestWorkloadRepository_List(test *testing.T) {
 func TestWorkloadRepository_UpdateState(test *testing.T) {
 	db := openWithWorkloads(test)
 	repo := NewWorkloadRepository(db)
+	before := wholeRow(test, db, workloadOne)
 	version := 1
 	state := model.WorkloadState{Status: model.WorkloadRunning, ReadyCount: 2, ObservedSpecVersion: &version, ObservedGeneration: 7}
 	if err := repo.UpdateState(test.Context(), workloadOne, state); err != nil {
@@ -79,17 +81,22 @@ func TestWorkloadRepository_UpdateState(test *testing.T) {
 	if !written.Matches(state) {
 		test.Error("書いた状態と一致するはずです(同じ状態を書き続けない)")
 	}
-	// runner の列(generation、count、updated_at)は変わらない
-	var row struct {
-		Generation int64
-		Count      int
-		UpdatedAt  string
+	// 書いた列は状態の5つだけで、runner の列(generation、count、updated_at など)と、他の行は変わらない
+	after := wholeRow(test, db, workloadOne)
+	written5 := map[string]bool{"status": true, "reasons": true, "ready_count": true, "observed_spec_version": true, "observed_generation": true}
+	for column, value := range after {
+		if !written5[column] && value != before[column] {
+			test.Errorf("列 %s は変わらないはずが %v から %v になりました", column, before[column], value)
+		}
 	}
-	if err := db.Raw(`SELECT generation, count, to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at FROM workloads WHERE id = ?`, workloadOne.String()).Scan(&row).Error; err != nil {
-		test.Fatal(err)
+	for column := range written5 {
+		// reasons は、段階 2 では、書く前も後も空の配列
+		if column != "reasons" && after[column] == before[column] {
+			test.Errorf("列 %s は書かれるはずが変わりません: %v", column, after[column])
+		}
 	}
-	if row.Generation != 7 || row.Count != 2 || row.UpdatedAt != "2026-12-22 00:00:00" {
-		test.Errorf("runner の列は変わらないはずが %+v でした", row)
+	if len(after) != len(before) || wholeRow(test, db, workloadTwo)["status"] != nil {
+		test.Error("列の数が変わらず、他の行(workloadTwo)の status も NULL のままのはずです")
 	}
 	// 反映済みの版が無い(NULL)状態も書ける
 	if err := repo.UpdateState(test.Context(), workloadOne, model.WorkloadState{Status: model.WorkloadProgressing, ObservedGeneration: 8}); err != nil {
@@ -117,5 +124,75 @@ func TestWorkloadRepository_Delete(test *testing.T) {
 	var specs int64
 	if err := db.Raw(`SELECT count(*) FROM specs`).Scan(&specs).Error; err != nil || specs != 1 {
 		test.Errorf("specs も CASCADE で消えて 1 件のはずが %d、%v でした", specs, err)
+	}
+}
+
+// wholeRow は、workloads の1行を、すべての列の名前と値の組で返す(書いた列と書いていない列を、行全体で比べるため)。
+func wholeRow(test *testing.T, db *gorm.DB, id sharedmodel.WorkloadID) map[string]any {
+	test.Helper()
+	var encoded string
+	if err := db.Raw(`SELECT to_jsonb(w)::text FROM workloads w WHERE id = ?`, id.String()).Scan(&encoded).Error; err != nil {
+		test.Fatal(err)
+	}
+	row := map[string]any{}
+	if err := json.Unmarshal([]byte(encoded), &row); err != nil {
+		test.Fatal(err)
+	}
+	return row
+}
+
+// TestWorkloadRepository_UpdateStateStale は、新しい generation の判断が書かれた後は、古い generation の判断で上書きしないことを確かめる。
+func TestWorkloadRepository_UpdateStateStale(test *testing.T) {
+	repo := NewWorkloadRepository(openWithWorkloads(test))
+	newer := model.WorkloadState{Status: model.WorkloadRunning, ReadyCount: 2, ObservedGeneration: 8}
+	older := model.WorkloadState{Status: model.WorkloadProgressing, ReadyCount: 0, ObservedGeneration: 7}
+	if err := repo.UpdateState(test.Context(), workloadOne, newer); err != nil {
+		test.Fatal(err)
+	}
+	if err := repo.UpdateState(test.Context(), workloadOne, older); err != nil {
+		test.Fatal(err)
+	}
+	workloads, _ := repo.List(test.Context())
+	if workloads[0].Status == nil || *workloads[0].Status != "running" || *workloads[0].ObservedGeneration != 8 {
+		test.Errorf("新しい判断(running、8)が残るはずが %+v でした", workloads[0])
+	}
+	// 同じ generation の書き直しは通る(同じ世代の中で、状態が進むため)
+	same := model.WorkloadState{Status: model.WorkloadProgressing, ReadyCount: 1, ObservedGeneration: 8}
+	if err := repo.UpdateState(test.Context(), workloadOne, same); err != nil {
+		test.Fatal(err)
+	}
+	if workloads, _ = repo.List(test.Context()); *workloads[0].Status != "progressing" {
+		test.Errorf("同じ generation なら書けるはずが %+v でした", workloads[0])
+	}
+}
+
+// TestWorkloadRepository_ListScope は、job を読まないことと、Tenant が削除中の行を、そう分かる形で読むことを確かめる。
+func TestWorkloadRepository_ListScope(test *testing.T) {
+	db := openWithTenant(test, true)
+	insert := func(id, name, workloadType string) {
+		count, restart := any(1), any(0)
+		if workloadType == "job" {
+			count, restart = nil, nil
+		}
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Exec(`INSERT INTO workloads (id, tenant_id, name, type, count, spec_version, restart_generation, generation, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, 1, ?, 1, '2026-12-22 00:00:00+00', '2026-12-22 00:00:00+00')`, id, tenantID.String(), name, workloadType, count, restart).Error; err != nil {
+				return err
+			}
+			return tx.Exec(`INSERT INTO specs (workload_id, version, image, image_digest, cpu_millis, memory_mib, ephemeral_storage_mib, stop_grace_seconds,
+				deploy_timeout_seconds, created_at) VALUES (?, 1, 'nginx', 'nginx@sha256:aa', 250, 256, 1024, 30, 300, '2026-12-22 00:00:00+00')`, id).Error
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+	}
+	insert(workloadOne.String(), "svc", "long_running")
+	insert(workloadTwo.String(), "batch", "job")
+	workloads, err := NewWorkloadRepository(db).List(test.Context())
+	if err != nil || len(workloads) != 1 || workloads[0].ID != workloadOne {
+		test.Fatalf("job を読まず 1 件のはずが %+v、%v でした", workloads, err)
+	}
+	if !workloads[0].TenantDeleting || workloads[0].Action() != model.WorkloadSkip {
+		test.Errorf("Tenant が削除中の行は、何もしない(Skip)はずが %+v でした", workloads[0])
 	}
 }

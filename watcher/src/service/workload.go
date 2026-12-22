@@ -61,8 +61,8 @@ func (step *WorkloadStep) Run(ctx context.Context) error {
 // observe は1つの Workload の様子を見て、必要なら DB に書く。
 //
 //   - Tenant が削除中: 何もしない(namespace ごと消え、行は Tenant の行と一緒に消える)
-//   - 削除を受け付けている: Deployment が無くなっていれば行を消す。Foreground で消えるので、
-//     Deployment が無いことは、ConfigMap、Secret、Service、Pod も消え終わったことを表す。読めなければ、行は残す
+//   - 削除を受け付けている: Deployment が無く、終わっていない Pod も無ければ行を消す。Foreground で消えるので、
+//     Deployment が無いことは、ConfigMap、Secret、Service も消え終わったことを表す。読めなければ、行は残す
 //   - それ以外: 状態を判断し、DB と違うときだけ書く
 func (step *WorkloadStep) observe(ctx context.Context, workload model.Workload) error {
 	if workload.Action() == model.WorkloadSkip {
@@ -73,7 +73,9 @@ func (step *WorkloadStep) observe(ctx context.Context, workload model.Workload) 
 		return err
 	}
 	if workload.Action() == model.WorkloadFinishDelete {
-		if observation.DeploymentFound {
+		// Deployment が無く、動いている Pod も無いときだけ消え終わりとみなす
+		// (Deployment が先に消えても、Pod が残っている間は、行を残す)
+		if observation.DeploymentFound || observation.InstanceCount > 0 {
 			return nil
 		}
 		slog.InfoContext(ctx, "消え終わった Workload の行を削除します", "workload_id", workload.ID.String(), "tenant_id", workload.TenantID.String())

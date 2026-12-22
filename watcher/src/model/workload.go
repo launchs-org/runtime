@@ -84,9 +84,9 @@ func (workload Workload) Matches(state WorkloadState) bool {
 	return state.ObservedSpecVersion == nil || *workload.ObservedSpecVersion == *state.ObservedSpecVersion
 }
 
-// WorkloadObservation は、Kubernetes にある Workload のものの様子(Deployment と Pod から読んだ数)。
+// WorkloadObservation は、Kubernetes にある Workload のものの様子(Deployment と Instance から読んだ数)。
 type WorkloadObservation struct {
-	DeploymentFound     bool // この Workload の Deployment がある(持ち主の違うものは、無いものとして扱う)
+	DeploymentFound     bool // この Workload の Deployment がある(持ち主の違うものは、読む側が失敗にする)
 	Generation          int64
 	ObservedGeneration  int64 // Deployment の controller が見た世代。Generation に追いつくまでは、status の数が古い
 	SpecReplicas        int
@@ -94,14 +94,15 @@ type WorkloadObservation struct {
 	Replicas            int // status の、全体の数
 	UpdatedReplicas     int
 	AvailableReplicas   int
-	PodCount            int // Pod の数。消えている途中のものも含む
-	ReadyPodCount       int // 準備ができている Pod の数。消えている途中のものは含まない
+	InstanceCount       int // Instance の数。消えている途中のものを含み、終わったもの(失敗、成功)は含まない
+	ReadyInstanceCount  int // 準備ができている Instance の数。消えている途中のものは含まない
 }
 
 // Judge は、様子から Workload の状態を判断する(段階 2。degraded と理由は段階 3)。
 //
-//   - stopped: count が 0 で、消えている途中のものも含めて Pod が1つも残っていない。
-//     Deployment があれば replicas も 0 のとき。まだ replicas が残っていると、Pod がこれから作られるため
+//   - stopped: count が 0 で、消えている途中のものも含めて Instance が1つも残っていない。
+//     Deployment があれば replicas も 0 で、Deployment の controller がその世代を見ているとき。
+//     まだ replicas が残っていたり、controller が古い世代を見ていたりすると、Pod がこれから作られるため
 //   - running: Deployment の controller が最新の世代を見ていて、Pod のひな形が今の版で、replicas が count で、
 //     更新済み、使える、全体の数がすべて count
 //   - それ以外: progressing(作っている途中、台数がそろうのを待っている、更新中)
@@ -109,7 +110,7 @@ type WorkloadObservation struct {
 // 全台への反映が終わった(running か stopped の)ときだけ、observed_spec_version を今の版にする。
 func (observation WorkloadObservation) Judge(workload Workload) WorkloadState {
 	state := WorkloadState{
-		Status: WorkloadProgressing, ReadyCount: observation.ReadyPodCount,
+		Status: WorkloadProgressing, ReadyCount: observation.ReadyInstanceCount,
 		ObservedSpecVersion: workload.ObservedSpecVersion, ObservedGeneration: workload.Generation,
 	}
 	switch {
@@ -127,10 +128,13 @@ func (observation WorkloadObservation) Judge(workload Workload) WorkloadState {
 
 // stopped は、止まり終わっているかを返す。
 func (observation WorkloadObservation) stopped(workload Workload) bool {
-	if workload.Count != 0 || observation.PodCount != 0 {
+	if workload.Count != 0 || observation.InstanceCount != 0 {
 		return false
 	}
-	return !observation.DeploymentFound || observation.SpecReplicas == 0
+	if !observation.DeploymentFound {
+		return true
+	}
+	return observation.SpecReplicas == 0 && observation.ObservedGeneration >= observation.Generation
 }
 
 // running は、全台が今の版で使える状態かを返す。

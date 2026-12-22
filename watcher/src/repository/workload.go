@@ -83,8 +83,9 @@ func (view workloadView) workload() model.Workload {
 // UpdateState は、判断した状態を1回の更新で書く。runner の列(updated_at を含む)には触れない。
 // reasons は、段階 2 では常に空の配列(degraded と理由は段階 3)。
 // observed_generation は、判断に使った行を読んだときの generation を、呼ぶ側が渡す(書くときに読み直した値は入れない)。
+// すでにもっと新しい generation の判断が書かれていれば書かない(複数のリーダーが重なったとき、古い判断が新しい判断を上書きしないため)。
 func (repo *WorkloadRepository) UpdateState(ctx context.Context, id sharedmodel.WorkloadID, state model.WorkloadState) error {
-	err := repo.db.WithContext(ctx).Table(workloadsTable).Where("id = ?", id.String()).Updates(map[string]any{
+	err := repo.db.WithContext(ctx).Table(workloadsTable).Where("id = ? AND (observed_generation IS NULL OR observed_generation <= ?)", id.String(), state.ObservedGeneration).Updates(map[string]any{
 		"status": state.Status, "reasons": gorm.Expr("?::jsonb", "[]"), "ready_count": state.ReadyCount,
 		"observed_spec_version": state.ObservedSpecVersion, "observed_generation": state.ObservedGeneration,
 	}).Error

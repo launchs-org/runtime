@@ -57,7 +57,7 @@ func (fake *fakeWorkloadObserver) ObserveWorkload(_ context.Context, workload mo
 func runningObservation() model.WorkloadObservation {
 	return model.WorkloadObservation{
 		DeploymentFound: true, Generation: 1, ObservedGeneration: 1, SpecReplicas: 2, TemplateSpecVersion: 1,
-		Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2, PodCount: 2, ReadyPodCount: 2,
+		Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2, InstanceCount: 2, ReadyInstanceCount: 2,
 	}
 }
 
@@ -97,6 +97,8 @@ func TestWorkloadStep_RunDelete(test *testing.T) {
 	}{
 		{"Deployment が無ければ行を消す", &fakeWorkloadObserver{}, model.Workload{ID: "a", DeleteRequested: true}, true, false},
 		{"Deployment が残っていれば行を残す", &fakeWorkloadObserver{observations: map[sharedmodel.WorkloadID]model.WorkloadObservation{"a": {DeploymentFound: true}}},
+			model.Workload{ID: "a", DeleteRequested: true}, false, false},
+		{"Deployment が無くても、動いている Pod が残っていれば行を残す", &fakeWorkloadObserver{observations: map[sharedmodel.WorkloadID]model.WorkloadObservation{"a": {InstanceCount: 1}}},
 			model.Workload{ID: "a", DeleteRequested: true}, false, false},
 		{"読めなければ行を残し、失敗を返す", &fakeWorkloadObserver{failOn: "a"}, model.Workload{ID: "a", DeleteRequested: true}, false, true},
 		{"Tenant が削除中なら、読みもせず、消しもしない", &fakeWorkloadObserver{}, model.Workload{ID: "a", DeleteRequested: true, TenantDeleting: true}, false, false},
