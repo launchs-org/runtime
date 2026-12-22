@@ -14,17 +14,23 @@ import (
 	"github.com/launchs-org/reconciler/model"
 )
 
-// ensureService は、ポートのある Workload の Service を、無ければ作り、違えば置き換える。ポートが無ければ何もしない。
+// ensureService は、ポートのある Workload の Service を、無ければ作り、違えば置き換える。
+//
+// 入れ替えが終わるまでは、新しい版のポートに、古い版のポート(plan.kept。Deployment の注釈と、今のひな形から決める)を足した形にする。
+// 古い Instance が、古い番号で受け続けられるようにするため。今の Service のポートは読まないので、手で消されたり、
+// 失敗が続いたりしても、古い版のポートを忘れない。終わったら、新しい版のポートだけにそろえる。
+// ポートの無い版になったときも、入れ替えが終わってから、この Workload の Service を消す(届かない Service を残さないため)。
 // 同じ名前の、この Workload のものでない Service には触らない。
-func (client *Client) ensureService(ctx context.Context, workload model.Workload, owner *appsv1.Deployment) error {
-	desired := serviceManifest(workload, owner)
-	if desired == nil {
-		return nil
-	}
+func (client *Client) ensureService(ctx context.Context, workload model.Workload, owner *appsv1.Deployment, plan servingPlan) error {
+	wanted := servicePorts(workload)
+	ports := rolloutPorts(wanted, plan.kept)
 	api := client.Clientset().CoreV1().Services(workload.Namespace())
 	existing, err := api.Get(ctx, workload.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		if _, err := api.Create(ctx, desired, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		if len(ports) == 0 {
+			return nil
+		}
+		if _, err := api.Create(ctx, serviceWithPorts(workload, owner, ports), metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
 			return fmt.Errorf("Service の作成: %w", err)
 		}
 		slog.InfoContext(ctx, "Service を作りました", "workload_id", workload.ID.String(), "name", workload.Name)
@@ -34,8 +40,18 @@ func (client *Client) ensureService(ctx context.Context, workload model.Workload
 		return fmt.Errorf("Service の取得: %w", err)
 	}
 	if !workload.ID.OwnedBy(existing.Labels) {
+		if len(wanted) == 0 {
+			return nil // 消す対象でも、他の Workload のものは触らない(古い版のポートを足すだけのときも、ぶつかりは新しい版のポートがあるときだけ)
+		}
 		return fmt.Errorf("Service %s: %w", workload.Name, ErrNotOwned)
 	}
+	if len(wanted) == 0 && plan.finished {
+		return client.removeService(ctx, existing)
+	}
+	if len(ports) == 0 {
+		return nil
+	}
+	desired := serviceWithPorts(workload, owner, ports)
 	if !serviceDrifted(existing, desired) {
 		return nil
 	}
@@ -86,4 +102,24 @@ func portDrifted(have, want corev1.ServicePort) bool {
 // ptrTrue は、*bool が true を指すかを返す。
 func ptrTrue(value *bool) bool {
 	return value != nil && *value
+}
+
+// removeService は、入れ替えが終わった後で、ポートの無い版の Workload の Service を消す。
+// 持ち主を確かめるのは呼ぶ側(ensureService)で、他の人のものを消さないため。
+// UID と resourceVersion を条件に付けるのは、読んだ後で作り直された別の Service や、手で変えられた Service を、古い判断で消さないため。
+func (client *Client) removeService(ctx context.Context, existing *corev1.Service) error {
+	if existing.DeletionTimestamp != nil {
+		return nil
+	}
+	api := client.Clientset().CoreV1().Services(existing.Namespace)
+	options := metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &existing.UID, ResourceVersion: &existing.ResourceVersion}}
+	err := api.Delete(ctx, existing.Name, options)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("Service の削除: %w", err)
+	}
+	slog.InfoContext(ctx, "ポートが無くなったので Service を削除しました", "name", existing.Name, "namespace", existing.Namespace)
+	return nil
 }

@@ -16,14 +16,14 @@ metadata:
     uid: deadbeef-0000-4000-8000-000000000000
 spec:
   ports:
-  - name: http
+  - name: t80
     port: 80
     protocol: TCP
-    targetPort: 80
-  - name: dns
+    targetPort: t80
+  - name: u53
     port: 53
     protocol: UDP
-    targetPort: 53
+    targetPort: u53
   selector:
     launchs.org/workload-id: 0190a1b2-0000-7000-8000-0000000000aa
   type: ClusterIP

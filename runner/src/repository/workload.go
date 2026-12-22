@@ -140,47 +140,6 @@ func (repo *WorkloadRepository) List(ctx context.Context, tenantID sharedmodel.T
 	return workloads, nil
 }
 
-// Update は、1つのトランザクションの中で、Tenant を FOR SHARE、Workload を FOR UPDATE でロックして読み、change を適用して保存する。
-// ロックの順番は Tenant → Workload。Tenant の削除の受け付け(Tenant を FOR UPDATE でロックする)と、
-// 同時に走っても、削除中の Tenant の中を変えてしまわない。
-// 書くのは runner の列だけ(Select で列を指す)。status などの watcher の列には触れない。
-func (repo *WorkloadRepository) Update(ctx context.Context, id sharedmodel.WorkloadID, change func(workload *model.Workload) error) (model.Workload, error) {
-	var updated model.Workload
-	err := repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// ロックの順番を守るため、Tenant の ID を、ロックせずに先に読む(Workload の Tenant は変わらない)
-		var owner struct {
-			TenantID string `gorm:"column:tenant_id"`
-		}
-		if err := tx.Table("workloads").Select("tenant_id").Where("id = ?", id.String()).Take(&owner).Error; err != nil {
-			return missingAs(err, model.ErrWorkloadNotFound, "workloads の Tenant の取得")
-		}
-		if _, err := lockTenant(tx, sharedmodel.TenantID(owner.TenantID), clause.LockingStrengthShare); err != nil {
-			return err
-		}
-		var view workloadView
-		err := workloadQuery(tx).Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate, Table: clause.Table{Name: "w"}}).
-			Where("w.id = ?", id.String()).Take(&view).Error
-		workload, err := restoreWorkload(view, err)
-		if err != nil {
-			return err
-		}
-		if err := change(&workload); err != nil {
-			return err
-		}
-		row := newWorkloadRow(workload)
-		columns := []string{"count", "generation", "delete_requested_at", "updated_at"}
-		if err := tx.Model(&workloadRow{}).Where("id = ?", row.ID).Select(columns).Updates(&row).Error; err != nil {
-			return fmt.Errorf("workloads の更新: %w", err)
-		}
-		updated = workload
-		return nil
-	})
-	if err != nil {
-		return model.Workload{}, err
-	}
-	return updated, nil
-}
-
 // missingAs は、行が無いときのエラー(gorm.ErrRecordNotFound)を missing に変え、他のエラーは action を付けて包む。
 func missingAs(err, missing error, action string) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {

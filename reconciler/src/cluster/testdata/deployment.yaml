@@ -8,6 +8,7 @@ metadata:
   name: web
   namespace: t-0190a1b2-0000-7000-8000-000000000001
 spec:
+  minReadySeconds: 10
   replicas: 2
   revisionHistoryLimit: 0
   selector:
@@ -49,8 +50,10 @@ spec:
         name: app
         ports:
         - containerPort: 80
+          name: t80
           protocol: TCP
         - containerPort: 53
+          name: u53
           protocol: UDP
         resources:
           limits:

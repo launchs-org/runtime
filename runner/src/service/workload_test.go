@@ -19,8 +19,12 @@ type fakeWorkloadStore struct {
 	workloads []model.Workload
 	specs     []model.SpecRecord
 	calls     []string
-	lastLimit int
-	failWith  error // 設定すると、どの操作もこのエラーで失敗する
+	writes    int // Deploy と Rollback が実際に書いた回数
+	// listedMaxBytes は、ListSpecs に渡された中身の大きさの上限。cutBySize が true なら、大きさで切ったことにする
+	listedMaxBytes int64
+	cutBySize      bool
+	lastLimit      int
+	failWith       error // 設定すると、どの操作もこのエラーで失敗する
 }
 
 // Create は Workload と Spec を記録する。
@@ -100,10 +104,11 @@ func (fake *fakeWorkloadStore) GetSpec(_ context.Context, id sharedmodel.Workloa
 }
 
 // ListSpecs は、版の新しい順に、cursor の次から返す。
-func (fake *fakeWorkloadStore) ListSpecs(_ context.Context, id sharedmodel.WorkloadID, after *model.SpecCursor, limit int) ([]model.Spec, error) {
+func (fake *fakeWorkloadStore) ListSpecs(_ context.Context, id sharedmodel.WorkloadID, after *model.SpecCursor, limit int, maxContentBytes int64) ([]model.Spec, bool, error) {
 	fake.calls = append(fake.calls, "list_specs")
+	fake.listedMaxBytes = maxContentBytes
 	if fake.failWith != nil {
-		return nil, fake.failWith
+		return nil, false, fake.failWith
 	}
 	// 本物の repository と同じく、版の新しい順に返す(保存した順とは逆にして、並べ替えを service が頼られていないことも確かめる)
 	var specs []model.Spec
@@ -114,7 +119,8 @@ func (fake *fakeWorkloadStore) ListSpecs(_ context.Context, id sharedmodel.Workl
 		}
 	}
 	slices.SortFunc(specs, func(left, right model.Spec) int { return right.Version() - left.Version() })
-	return specs[:min(limit, len(specs))], nil
+	kept := specs[:min(limit, len(specs))]
+	return kept, len(specs) > limit || (fake.cutBySize && len(kept) > 0), nil
 }
 
 // fakeTenantReader は、決めた Tenant を返す TenantReader の偽物。
@@ -135,19 +141,27 @@ type fakeImageResolver struct {
 	digest model.ImageDigest
 	err    error
 	images []model.ImageRef
+	// onResolve は、問い合わせの途中(DB のトランザクションの外)に起きる出来事を、テストが差し込むための関数
+	onResolve func()
 }
 
 // Resolve は、受け取ったイメージを記録する。
 func (fake *fakeImageResolver) Resolve(_ context.Context, image model.ImageRef) (model.ImageDigest, error) {
 	fake.images = append(fake.images, image)
+	if fake.onResolve != nil {
+		fake.onResolve()
+	}
 	return fake.digest, fake.err
 }
 
 // fakeSealer は、値を「暗号文」に置き換える SecretSealer の偽物。暗号化した値を記録する。
 type fakeSealer struct {
-	sealed []string
-	slots  []secret.Slot
-	err    error
+	sealed   []string
+	slots    []secret.Slot
+	values   map[string]string // 暗号文から、元の値への対応(Open で戻すため)
+	err      error
+	openFail error // 設定すると、Open がこのエラーで失敗する
+	opens    int   // Open が呼ばれた回数(復号しなかったことの確認に使う)
 }
 
 // Seal は、値を記録して、暗号文の形を返す。
@@ -157,7 +171,25 @@ func (fake *fakeSealer) Seal(value secret.Value, slot secret.Slot) (secret.Seale
 	}
 	fake.sealed = append(fake.sealed, value.Reveal())
 	fake.slots = append(fake.slots, slot)
-	return secret.Sealed{Ciphertext: "cipher-" + fmt.Sprint(len(fake.sealed)), KeyID: "key-1"}, nil
+	ciphertext := "cipher-" + fmt.Sprint(len(fake.sealed))
+	if fake.values == nil {
+		fake.values = map[string]string{}
+	}
+	fake.values[ciphertext+"@"+fmt.Sprint(slot)] = value.Reveal()
+	return secret.Sealed{Ciphertext: ciphertext, KeyID: "key-1"}, nil
+}
+
+// Open は、Seal したときの置き場所と同じなら、元の値を返す。置き場所が違えば、本物と同じく復号に失敗する。
+func (fake *fakeSealer) Open(sealed secret.Sealed, slot secret.Slot) (secret.Value, error) {
+	fake.opens++
+	if fake.openFail != nil {
+		return secret.Value{}, fake.openFail
+	}
+	plainText, found := fake.values[sealed.Ciphertext+"@"+fmt.Sprint(slot)]
+	if !found {
+		return secret.Value{}, secret.ErrDecrypt
+	}
+	return secret.NewValue(plainText), nil
 }
 
 // workloadFixture は、WorkloadService とその偽物の組。
@@ -182,7 +214,7 @@ func newWorkloadFixture(test *testing.T) *workloadFixture {
 	}
 	nextID := 0
 	fixture.svc = NewWorkloadService(WorkloadDependencies{
-		Store: fixture.store, Tenants: fixture.tenants, Images: fixture.images, Sealer: fixture.sealer,
+		Store: fixture.store, Tenants: fixture.tenants, Images: fixture.images, Sealer: fixture.sealer, Opener: fixture.sealer,
 		NewID: func() (sharedmodel.WorkloadID, error) {
 			nextID++
 			return sharedmodel.WorkloadID(fmt.Sprintf("0190a1b2-0000-7000-8000-%012d", nextID)), nil

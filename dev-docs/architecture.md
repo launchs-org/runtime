@@ -9,8 +9,8 @@
 | サービス | 役割 | 状態 |
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
-| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 2(Workload の API。long_running で、Spec は v1 だけ。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
-| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
+| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
 | watcher | Kubernetes → DB(状態の書き戻し) | 段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | Fluent Bit からログを受け取って DB に書く(Kubernetes は使わない)。リーダーの1台が、パーティションの作成と古いログの片付けも行う | 段階 7a(受け取りと片付け。取得の API は 7b) |
 | backend | PaaS | 未着手 |
@@ -102,7 +102,7 @@ dev-docs/             開発者向けドキュメント
 
 ## Workload の API(段階 2)
 
-- runner は Workload と Spec(v1)を DB に書くだけで、クラスタには何も作らない。反映は reconciler(下の「Workload の反映(段階 2b)」)、状態の書き戻しは watcher。
+- runner は Workload と Spec を DB に書くだけで、クラスタには何も作らない。反映は reconciler(下の「Workload の反映(段階 2b)」)、状態の書き戻しは watcher。
 - 作成は、入力の確認(model)→ Tenant の確認 → レジストリでイメージを digest に固定(`runner/src/registry`。DB のトランザクションの外)→ 秘密の値の暗号化 → 保存(Tenant を `FOR UPDATE` でロックして Workload の数を数え、Workload と Spec を1つのトランザクションで書く)の順。台数の変更と削除は Tenant を `FOR SHARE`、Workload を `FOR UPDATE` でロックする(順番は Tenant → Workload)。
 - 秘密の値(`secret: true` の env と files)は `shared/secret` の `Value` で持ち、出力(文字列、JSON、ログ)に値が出ない。DB には AES-GCM の暗号文と鍵の ID だけが入る。鍵は環境変数 `SECRET_ENCRYPTION_KEY`。
 - Instance の一覧は DB に持たず、runner が Kubernetes の Pod を読む(`runner/src/cluster`)。読めなければ 503。
@@ -111,11 +111,28 @@ dev-docs/             開発者向けドキュメント
 - `workloads.generation`(runner。台数を変えるたびに +1)と `observed_generation`(watcher)が違う間、API は `progressing` を返す(変えた直後に古い `running` が返らない)。同じ台数への変更は増やさない。
 - Instance の問い合わせには 5 秒の上限がある。`last_error` は、失敗とみなす待ちの理由と、一番新しい終了だけを入れる。
 
+## デプロイと巻き戻し(段階 3a)
+
+- `POST /workloads/{id}/specs`(デプロイ)と `POST /workloads/{id}/rollback`。本文は Spec そのもので、入力の誤りの場所に `spec.` が付かない。
+- デプロイの手順は、入力の確認(model)→ Workload が変えられるかの確認(無いか削除中なら、レジストリに問い合わせる前に断る)→ digest への固定(トランザクションの外)→ 保存。保存は Tenant を `FOR SHARE`、Workload を `FOR UPDATE` でロックし、その後に別の文で今の版と一番大きい版を読む(1つの文の JOIN と FOR UPDATE だと、ロックを待った後に古い版の行が見えることがあるため。台数の変更と削除も同じ手順で、応答の `internal_address` が新しい版のものになる)。
+- 比較は `model.Spec.SameContent`(env、files、ports は並び順を無視、command と args は順番も見る、`secret` の印と値は定数時間で比べる)。今の版の秘密の値は service が渡す関数(`model.Opener`)で復号して比べる。復号できなければ違う中身とみなし、警告をログに出す(値、鍵、暗号文は出さない)。
+- 新しい版の番号は一番大きい版 + 1。秘密の値の暗号化は版が決まってから行う(暗号文は版に結び付くため)。同じ中身のデプロイ、今の版への巻き戻し、同じ台数への変更は、何も書かない(`updated_at` と `generation` も)。
+- reconciler は、コンテナのポート名、Service のポート名、`targetPort` を、通信の種類と番号の名前(`t80`、`u53`。http は TCP なので `t`)にする。同じ Workload の中で、同じ番号の TCP は2つ入らないので、ぶつからない。
+- 最後に入れ替えが終わった版のポートを、Deployment の注釈 `launchs.org/serving-ports`(`t80,u53` の形。並びは種類、番号の順)に持つ。入れ替えが終わったのを見た回(ハッシュが同じで終わっている)に、今の版のポート(ひな形のコンテナのポート)が注釈と違えば、注釈だけを更新する(spec は変えず、resourceVersion 付き。1 版につき 1 回。Conflict は次の回に任せる。置き換えと同じ回なら 1 回の Update にまとめる)。Deployment を置き換えるとき、今の版の入れ替えが終わっていれば(今の Deployment 自身のハッシュで判断)その版のポートを書き、終わっていなければ前の注釈を引き継ぐ。空の値の注釈は「ポートの無い版が終わった」、注釈が無いのは「記録が無い」。読めない注釈は無視する。Service のポートは、入れ替えが終わるまで「新しい版 + 注釈のポート」、終わったら新しい版だけ。今の Service のポートは読まないので、手で消されても、失敗が続いても、古い版のポートを忘れない(Service が消えていれば、ポートの無い新しい版でも、注釈のポートで作り直す)。Service の更新と注釈は同じ値から作る。どちらも 50 個までで、Service の上限 100 個に収まる。入れ替えの途中でも、type、selector、nodePort、externalIPs、持ち主、`targetPort` は直す。ポートの無い版になったときの Service の削除も、入れ替えが終わってから、UID と resourceVersion を条件にして行う。
+- 「入れ替えが終わった」は、Deployment の controller が最新の世代を見ていて、Pod のひな形が今の版(送ったハッシュ)で、更新済み、使える、全体の数が、Deployment 自身の replicas とすべて等しいとき(`rolloutFinished`)。台数を変える回を入れ替えの途中と見なして、要らない ConfigMap と Secret の作り直し(復号)を試さないため、比べる相手は、これから置き換える `count` ではなく今の replicas。
+- ConfigMap と Secret の名前は `<name>-v<版>-<Deployment の UID の先頭 8 文字>-<Spec の行の指紋 8 文字>`。指紋は、保存した Spec の行(暗号文のまま、作った時刻を含む)の SHA-256 の先頭 8 文字で、DB を戻すなどで同じ版の番号に違う中身が入ったときに、古い ConfigMap と Secret を「作ってある」と取り違えないため。作り直しは、入れ替えが終わるまで試す(古い Pod が足りていても、新しい版の設定が消えていれば作る)。
+- `minReadySeconds: 10`(準備ができてから 10 秒たつまで、準備できたとみなさない)。起動してすぐ落ちる版を、成功と誤判定しない。
+- Deployment を置き換える直前に、DB の `generation` が判断に使った行のままかを確かめる(巻き戻しなどで変わっていたら、何もせず、失敗にもせず、次の回に読み直す)。
+- watcher の `stopped` は、Deployment があれば、Pod のひな形が今の版であることも条件にする(0 台にすると同時に版を変えたとき、古い版のまま反映済みにしないため)。
+- Spec の一覧は、env の値と files の中身の合計が 8MiB を超える手前で切り、`next_cursor` で続ける(最低 1 件は返す)。DB は、まず大きさだけを読み、返す版の本文だけを読む。応答の JSON は HTML の文字を変えない。
+- 今の版の Spec の行が無いのは DB の不整合なので、404 ではなく 500 にして、ログに残す。
+
 ## Workload の反映(段階 2b)
 
 - reconciler の Step `workload` は Tenant の Step の後に動く。Tenant の `status` が `ready` で削除中でないものだけを反映する(通信の制限と上限が無いまま Pod を動かさないため)。削除は `ready` を待たない。Tenant が削除中なら何もしない(namespace ごと消える)。1つの失敗で他を止めない。
 - 同じ回に Tenant の反映が失敗した Tenant の Workload は、反映しない(削除は行う)。Step どうしは `TenantResults`(`reconciler/src/service`)で失敗を伝える(`shared/service` の Loop は変えない)。
 - 作る順番(`dev-docs/rbac.md`): Deployment を `replicas: 0`、ハッシュの注釈なし、env と files なしで作る → その UID(作成の応答のもの)を持ち主にして ConfigMap と Secret(`<name>-v<版>-<UID の先頭 8 文字>`、`immutable`。秘密の値はここで初めて復号する)→ Service(ポートがあれば)→ Deployment を読み直し、UID と世代(`metadata.generation`)が判断のときと同じなら、あるべき姿(replicas は count、ハッシュ付き)に置き換える。途中で落ちてもハッシュが無いので、次の回に続きから行く。Deployment を新しく作る直前に、DB の行を読み直し、消えているか削除中なら作らない。
+- 0 台から台数を増やすときは、増やす前に ConfigMap と Secret を作り(0 台の間は作っていないため)、作れなければ台数を増やさない。すでに動いている台数の変更は、作り直しに失敗しても続ける。ConfigMap と Secret の名前の指紋は、版、作った時刻、env、files(暗号文のまま)だけから作る(ほかの項目を足しても名前が変わらないように)。
 - 反映の差は、注釈のハッシュ(台数を除く中身)、`equality.Semantic.DeepDerivative`(あるべき姿で空の項目は無視される)、空や false や 0 が正しい項目(`replicas`、`automountServiceAccountToken`、`enableServiceLinks`、`revisionHistoryLimit`、`terminationGracePeriodSeconds`、`paused`、ホストの共有、特権、足された env やボリューム)の別の比較で見つける。違えば、selector 以外の spec 全体を置き換える。Service は type、selector、ポート(nodePort は無いこと)、externalIPs、持ち主を比べる。Conflict は上書きせず失敗を返す。ConfigMap と Secret は読まない(作って `AlreadyExists` なら作ってあるとみなす)。台数が `count` にそろうまでは、毎回作ろうとして、消されても戻す。`patch` は使わない。
 - 復号は ConfigMap と Secret を作る直前だけ。復号に失敗しても、中身を作らない回(違いが無い、台数を減らす、0 台にする)は通る。
 - 持ち主の判定は `shared/model` の `WorkloadID.OwnedBy`(managed-by と workload-id の両方)の1つで、reconciler、watcher、runner(Instance の一覧)が使う。持ち主の違う同じ名前のものは、reconciler は触らず、watcher は行を消さずに失敗にする。

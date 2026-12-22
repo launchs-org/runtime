@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"fmt"
 
 	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -59,7 +60,7 @@ func testWorkload() model.Workload {
 	return model.Workload{
 		ID: sharedmodel.WorkloadID(testWorkloadID()), TenantID: testTenant().ID, Name: "web", Count: 2,
 		Spec: model.Spec{
-			Version: 1, ImageDigest: "docker.io/library/nginx@sha256:0000000000000000000000000000000000000000000000000000000000000001",
+			Version: 1, Fingerprint: "0f1e2d3c", ImageDigest: "docker.io/library/nginx@sha256:0000000000000000000000000000000000000000000000000000000000000001",
 			Command: []string{"sh", "-c"}, Args: []string{"echo $(HOME) $$ $FOO"},
 			Env: []model.EnvItem{
 				{Name: "PLAIN", Value: secret.NewValue("plain-value")},
@@ -101,6 +102,7 @@ func failingOpen(secret.Sealed, secret.Slot) (secret.Value, error) {
 func testWorkloadVersion(version int) model.Workload {
 	workload := testWorkload()
 	workload.Spec.Version = version
+	workload.Spec.Fingerprint = fmt.Sprintf("0f1e2d3%d", version)
 	workload.Spec.Env[1].Sealed = testSealedVersion(version, secret.SlotEnv, "TOKEN", "secret-value")
 	workload.Spec.Files[1].Sealed = testSealedVersion(version, secret.SlotFile, "/etc/app/key.pem", "key-body")
 	return workload

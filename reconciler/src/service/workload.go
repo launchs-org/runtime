@@ -14,15 +14,16 @@ import (
 type WorkloadSource interface {
 	// List は、DB にあるすべての long_running の Workload を、今の版の Spec と Tenant の状態つきで返す。
 	List(ctx context.Context) ([]model.WorkloadRecord, error)
-	// Wanted は、Workload の行がまだあり、Workload も Tenant も削除を受け付けていないかを返す。
-	// Deployment を新しく作る直前に、もう一度確かめるために使う。
-	Wanted(ctx context.Context, id sharedmodel.WorkloadID) (bool, error)
+	// Wanted は、Workload の行がまだあり、Workload も Tenant も削除を受け付けておらず、
+	// あるべき状態(generation)が、判断に使った行のままかを返す。
+	// Deployment を新しく作る直前と、置き換える直前に、もう一度確かめるために使う。
+	Wanted(ctx context.Context, id sharedmodel.WorkloadID, generation int64) (bool, error)
 }
 
 // WorkloadCluster は、Workload を Kubernetes に反映する操作(cluster が満たす)。
 type WorkloadCluster interface {
 	// ApplyWorkload は、Deployment、ConfigMap、Secret、Service を、workload の姿になるよう作る(違えば置き換える)。
-	// 新しく作る直前に stillWanted を呼び、false なら作らない。秘密の値は、ConfigMap と Secret を作る直前に open で復号する。
+	// 新しく作る直前と置き換える直前に stillWanted を呼び、false なら続けない(失敗にはしない)。秘密の値は、ConfigMap と Secret を作る直前に open で復号する。
 	ApplyWorkload(ctx context.Context, workload model.Workload, open model.Opener, stillWanted model.CreateGuard) error
 	// DeleteWorkload は Workload の Deployment を消す。すでに無ければ何もしない。
 	DeleteWorkload(ctx context.Context, ref model.WorkloadRef) error
@@ -82,7 +83,7 @@ func (step *WorkloadStep) reconcile(ctx context.Context, record model.WorkloadRe
 			return fmt.Errorf("Spec の復元: %w", err)
 		}
 		return step.cluster.ApplyWorkload(ctx, workload, step.open, func(ctx context.Context) (bool, error) {
-			return step.source.Wanted(ctx, record.ID)
+			return step.source.Wanted(ctx, record.ID, record.Generation)
 		})
 	default:
 		return nil

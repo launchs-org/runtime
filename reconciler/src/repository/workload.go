@@ -21,27 +21,29 @@ type workloadView struct {
 	Name              string     `gorm:"column:name"`
 	Count             *int       `gorm:"column:count"`
 	SpecVersion       int        `gorm:"column:spec_version"`
+	Generation        int64      `gorm:"column:generation"`
 	DeleteRequestedAt *time.Time `gorm:"column:delete_requested_at"`
 	TenantStatus      *string    `gorm:"column:tenant_status"`
 	TenantDeleting    bool       `gorm:"column:tenant_deleting"`
 
-	ImageDigest          *string `gorm:"column:image_digest"`
-	Command              []byte  `gorm:"column:command"`
-	Args                 []byte  `gorm:"column:args"`
-	Env                  []byte  `gorm:"column:env"`
-	Files                []byte  `gorm:"column:files"`
-	Ports                []byte  `gorm:"column:ports"`
-	CPUMillis            *int    `gorm:"column:cpu_millis"`
-	MemoryMiB            *int    `gorm:"column:memory_mib"`
-	EphemeralStorageMiB  *int    `gorm:"column:ephemeral_storage_mib"`
-	StopGraceSeconds     *int    `gorm:"column:stop_grace_seconds"`
-	DeployTimeoutSeconds *int    `gorm:"column:deploy_timeout_seconds"`
+	ImageDigest          *string    `gorm:"column:image_digest"`
+	Command              []byte     `gorm:"column:command"`
+	Args                 []byte     `gorm:"column:args"`
+	Env                  []byte     `gorm:"column:env"`
+	Files                []byte     `gorm:"column:files"`
+	Ports                []byte     `gorm:"column:ports"`
+	CPUMillis            *int       `gorm:"column:cpu_millis"`
+	MemoryMiB            *int       `gorm:"column:memory_mib"`
+	EphemeralStorageMiB  *int       `gorm:"column:ephemeral_storage_mib"`
+	StopGraceSeconds     *int       `gorm:"column:stop_grace_seconds"`
+	DeployTimeoutSeconds *int       `gorm:"column:deploy_timeout_seconds"`
+	SpecCreatedAt        *time.Time `gorm:"column:spec_created_at"`
 }
 
 // workloadColumns は、workloadView に読む列。
-const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.delete_requested_at, t.status AS tenant_status, " +
+const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.generation, w.delete_requested_at, t.status AS tenant_status, " +
 	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, s.image_digest, s.command, s.args, s.env, s.files, s.ports, " +
-	"s.cpu_millis, s.memory_mib, s.ephemeral_storage_mib, s.stop_grace_seconds, s.deploy_timeout_seconds"
+	"s.cpu_millis, s.memory_mib, s.ephemeral_storage_mib, s.stop_grace_seconds, s.deploy_timeout_seconds, s.created_at AS spec_created_at"
 
 // WorkloadRepository は、反映するべき Workload を DB から読む。reconciler は workloads の列を書かない。
 type WorkloadRepository struct {
@@ -75,10 +77,11 @@ func (repo *WorkloadRepository) List(ctx context.Context) ([]model.WorkloadRecor
 	return records, nil
 }
 
-// Wanted は、Workload の行がまだあり、Workload も Tenant も削除を受け付けていないかを返す。
-func (repo *WorkloadRepository) Wanted(ctx context.Context, id sharedmodel.WorkloadID) (bool, error) {
+// Wanted は、Workload の行がまだあり、Workload も Tenant も削除を受け付けておらず、
+// あるべき状態(generation)が、判断に使った行のままかを返す。
+func (repo *WorkloadRepository) Wanted(ctx context.Context, id sharedmodel.WorkloadID, generation int64) (bool, error) {
 	var count int64
-	err := repo.query(ctx).Where("w.id = ? AND w.delete_requested_at IS NULL AND t.delete_requested_at IS NULL", id.String()).Count(&count).Error
+	err := repo.query(ctx).Where("w.id = ? AND w.generation = ? AND w.delete_requested_at IS NULL AND t.delete_requested_at IS NULL", id.String(), generation).Count(&count).Error
 	if err != nil {
 		return false, fmt.Errorf("workloads の確認: %w", err)
 	}
@@ -89,7 +92,7 @@ func (repo *WorkloadRepository) Wanted(ctx context.Context, id sharedmodel.Workl
 func (view workloadView) record() model.WorkloadRecord {
 	record := model.WorkloadRecord{
 		ID: sharedmodel.WorkloadID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name,
-		SpecVersion: view.SpecVersion, DeleteRequested: view.DeleteRequestedAt != nil,
+		SpecVersion: view.SpecVersion, Generation: view.Generation, DeleteRequested: view.DeleteRequestedAt != nil,
 		TenantReady:    view.TenantStatus != nil && *view.TenantStatus == sharedmodel.TenantStatusReady,
 		TenantDeleting: view.TenantDeleting,
 	}
@@ -97,12 +100,13 @@ func (view workloadView) record() model.WorkloadRecord {
 		record.Count = *view.Count
 	}
 	if view.ImageDigest == nil || view.CPUMillis == nil || view.MemoryMiB == nil || view.EphemeralStorageMiB == nil ||
-		view.StopGraceSeconds == nil || view.DeployTimeoutSeconds == nil {
+		view.StopGraceSeconds == nil || view.DeployTimeoutSeconds == nil || view.SpecCreatedAt == nil {
 		return record
 	}
 	spec := &model.SpecRecord{
 		ImageDigest: *view.ImageDigest, CPUMillis: *view.CPUMillis, MemoryMiB: *view.MemoryMiB, EphemeralStorageMiB: *view.EphemeralStorageMiB,
 		StopGraceSeconds: *view.StopGraceSeconds, DeployTimeoutSeconds: *view.DeployTimeoutSeconds,
+		CreatedAt: *view.SpecCreatedAt,
 	}
 	targets := []struct {
 		name   string

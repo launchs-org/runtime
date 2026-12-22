@@ -1,0 +1,36 @@
+package controller
+
+import (
+	"net/http"
+
+	"github.com/launchs-org/runner/model"
+)
+
+// rollbackRequest は POST /api/v1/workloads/{workload_id}/rollback の本文。
+type rollbackRequest struct {
+	Version *int `json:"version"`
+}
+
+// rollback は POST /api/v1/workloads/{workload_id}/rollback。動かす版を、指定した版に向け直す。新しい版は作らない。
+func (ctrl *WorkloadController) rollback(writer http.ResponseWriter, request *http.Request) {
+	id, ok := workloadIDFrom(writer, request)
+	if !ok {
+		return
+	}
+	var body rollbackRequest
+	if failure := decodeJSON(writer, request, &body); failure != nil {
+		failure.write(writer)
+		return
+	}
+	version, err := model.NewSpecVersion(body.Version)
+	if err != nil {
+		writeWorkloadError(request.Context(), writer, err)
+		return
+	}
+	workload, err := ctrl.workloads.Rollback(request.Context(), id, version)
+	if err != nil {
+		writeWorkloadError(request.Context(), writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+}

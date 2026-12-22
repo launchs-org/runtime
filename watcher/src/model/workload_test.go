@@ -38,6 +38,17 @@ func TestWorkloadObservation_Judge(test *testing.T) {
 				observation.SpecReplicas, observation.Replicas, observation.UpdatedReplicas, observation.AvailableReplicas = 0, 0, 0, 0
 				observation.InstanceCount, observation.ReadyInstanceCount = 0, 0
 			}, WorkloadProgressing, nil, 0},
+		{"デプロイの直後(版は 2 だが、ひな形も全台も古い版 1 のまま、全台が使える)でも running にしない",
+			Workload{Count: 2, SpecVersion: 2, Generation: 8},
+			func(observation *WorkloadObservation) { observation.UpdatedReplicas = 0 }, WorkloadProgressing, nil, 2},
+		{"巻き戻しの直後(版は 1 に戻ったが、ひな形は新しい版 2 のまま、全台が使える)でも running にしない",
+			Workload{Count: 2, SpecVersion: 1, Generation: 9},
+			func(observation *WorkloadObservation) { observation.TemplateSpecVersion = 2 }, WorkloadProgressing, nil, 2},
+		{"ローリング更新の途中(新旧の Pod が混ざり、全体の数が count を超える)は running にしない",
+			Workload{Count: 2, SpecVersion: 2, Generation: 8},
+			func(observation *WorkloadObservation) {
+				observation.TemplateSpecVersion, observation.UpdatedReplicas, observation.Replicas, observation.InstanceCount = 2, 1, 3, 3
+			}, WorkloadProgressing, nil, 2},
 		{"更新済みの数が足りなければ progressing", two,
 			func(observation *WorkloadObservation) { observation.UpdatedReplicas = 1 }, WorkloadProgressing, nil, 2},
 		{"全体の数が count より多い(古い Pod が残っている)なら progressing", two,
@@ -46,7 +57,7 @@ func TestWorkloadObservation_Judge(test *testing.T) {
 			func(observation *WorkloadObservation) { *observation = WorkloadObservation{} }, WorkloadProgressing, nil, 0},
 		{"count が 0 で Pod が1つも無ければ stopped で、反映済みの版が今の版になる", Workload{Count: 0, SpecVersion: 1, Generation: 7},
 			func(observation *WorkloadObservation) {
-				*observation = WorkloadObservation{DeploymentFound: true, Generation: 3, ObservedGeneration: 3}
+				*observation = WorkloadObservation{DeploymentFound: true, Generation: 3, ObservedGeneration: 3, TemplateSpecVersion: 1}
 			}, WorkloadStopped, intPointer(1), 0},
 		{"count が 0 でも、消えている途中の Pod が残っていれば progressing", Workload{Count: 0, SpecVersion: 1, Generation: 7},
 			func(observation *WorkloadObservation) {
@@ -64,6 +75,10 @@ func TestWorkloadObservation_Judge(test *testing.T) {
 			}, WorkloadProgressing, nil, 0},
 		{"replicas が合わないだけでは running にしない(他の数がすべて count でも)", two,
 			func(observation *WorkloadObservation) { observation.SpecReplicas = 3 }, WorkloadProgressing, nil, 2},
+		{"count が 0 でも、Pod のひな形が今の版でなければ stopped にしない(反映済みの版を進めない)", Workload{Count: 0, SpecVersion: 2, Generation: 7},
+			func(observation *WorkloadObservation) {
+				*observation = WorkloadObservation{DeploymentFound: true, Generation: 3, ObservedGeneration: 3, TemplateSpecVersion: 1}
+			}, WorkloadProgressing, nil, 0},
 		{"count が 1 以上で Pod が無ければ stopped にしない", Workload{Count: 1, SpecVersion: 1, Generation: 7},
 			func(observation *WorkloadObservation) { *observation = WorkloadObservation{DeploymentFound: true} }, WorkloadProgressing, nil, 0},
 	}

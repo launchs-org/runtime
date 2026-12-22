@@ -173,10 +173,10 @@ func TestClient_ApplyWorkloadReplaceTemplate(test *testing.T) {
 	if pod.Spec.Containers[0].Image != next.Spec.ImageDigest || pod.Labels[sharedmodel.LabelSpecVersion] != "2" {
 		test.Errorf("新しい版のひな形になるはずが %s、%v でした", pod.Spec.Containers[0].Image, pod.Labels)
 	}
-	if pod.Spec.Containers[0].Env[0].ValueFrom.ConfigMapKeyRef.Name != "web-v2-deadbeef" {
+	if pod.Spec.Containers[0].Env[0].ValueFrom.ConfigMapKeyRef.Name != "web-v2-deadbeef-0f1e2d32" {
 		test.Errorf("新しい版の ConfigMap を指すはずが %v でした", pod.Spec.Containers[0].Env[0].ValueFrom)
 	}
-	if _, err := clientset.CoreV1().ConfigMaps(testTenant().Namespace()).Get(test.Context(), "web-v2-deadbeef", metav1.GetOptions{}); err != nil {
+	if _, err := clientset.CoreV1().ConfigMaps(testTenant().Namespace()).Get(test.Context(), "web-v2-deadbeef-0f1e2d32", metav1.GetOptions{}); err != nil {
 		test.Errorf("新しい版の ConfigMap が作られるはずが %v でした", err)
 	}
 }

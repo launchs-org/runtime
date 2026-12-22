@@ -9,8 +9,9 @@ info:
     **実装の状況**: この API は設計の全体で、段階ごとに実装している。実装済みは次のとおり(docs/api.http も実装済みのものだけを書く)。
     - Tenant の API(段階 1)
     - Workload の作成、一覧、取得、台数の変更、削除、Spec の取得と一覧、Instance の一覧(段階 2)。`long_running` だけ。
-      Spec は v1 だけを持つ。まだ使えない項目は、各項目の説明に書いてある(送ると 400)。
-    - 上の他は、まだ実装していない(Spec の送信、巻き戻し、再起動は段階 3、`job` は段階 4、Volume は段階 5、Route は段階 6、
+      まだ使えない項目は、各項目の説明に書いてある(送ると 400)。
+    - Spec の送信(デプロイ)と巻き戻し(段階 3a)。
+    - 上の他は、まだ実装していない(再起動は段階 3b、`job` は段階 4、Volume は段階 5、Route は段階 6、
       ログは段階 7、Workload の鍵と呼び出し回数の制限は段階 8)。実装前の操作を呼ぶと 404 になる。
     - 今は PaaS の鍵だけが使える(Workload の鍵は段階 8)。
 
@@ -402,7 +403,7 @@ paths:
       tags: [workloads]
       summary: 中身を変えずに入れ替える(再起動)
       description: |
-        **まだ実装していない(段階 3)。**
+        **まだ実装していない(段階 3b)。**
 
         `long_running` だけ(`job` は 409)。`restart_generation` を 1 増やし、ローリング更新で順に入れ替える。
         版は作らない。`count` が 0 のときは何も起きない(`restart_generation` だけ増える)。
@@ -432,14 +433,14 @@ paths:
       tags: [workloads]
       summary: 古い版に戻す
       description: |
-        **まだ実装していない(段階 3)。**
+        `long_running` だけ(`job` は 409。`job` は段階 4 まで作れない)。`spec_version` を指定した版に向け直す。新しい版は作らない。
+        今の版を指したときは何もせず、今の Workload を 202 で返す(`generation` も `updated_at` も変わらない)。
+        戻した先の中身は確かめ直さない。次の確認は、その確認が要るリソースを作る段階で足す。
 
-        `long_running` だけ(`job` は 409)。`spec_version` を指定した版に向け直す。新しい版は作らない。
-        新しい版を送るときと同じ確認をする。
-
-        - 409: Route が使っているポートが無い版、マウントする Volume が無いか削除中(PaaS が同じ name の Volume を先に作れば巻き戻せる。データは戻らない)、専有の Volume を他の Workload が使っている
-        - 403: 権限(`api_permissions`)が今の版と変わる巻き戻しを Workload の鍵で行った
-        - 404: その版が無い
+        - 404: その版が無い(`version` が int32 を超えるときも 404)
+        - 409(`deleting`): Workload か Tenant が削除中
+        - 400: `version` が無いか、1 未満
+        - 今は未実装(段階 5 以降): Route が使っているポートが無い版(409)、マウントする Volume が無いか削除中(PaaS が同じ name の Volume を先に作れば巻き戻せる。データは戻らない。409)、専有の Volume を他の Workload が使っている(409)、権限(`api_permissions`)が今の版と変わる巻き戻しを Workload の鍵で行った(403)
       operationId: rollbackWorkload
       requestBody:
         required: true
@@ -475,14 +476,19 @@ paths:
       tags: [specs]
       summary: 新しい Spec を送る(デプロイ)
       description: |
-        **まだ実装していない(段階 3)。**
-
-        `long_running` だけ(`job` は 409)。
+        `long_running` だけ(`job` は 409。`job` は段階 4 まで作れない)。本文は Spec そのもの(`spec` の下に包まない)。
         中身が今の版と違うときだけ新しい版を作り、`spec_version` を切り替える(ローリング更新になる)。
-        同じ中身なら版を作らず、今の版のまま 202 を返す。比べるのは、イメージを digest に固定し、秘密の値を復号した後の中身。
+        新しい版の番号は、その Workload の一番大きい版 + 1(巻き戻した後でも、番号を使い回さない)。
+        同じ中身なら版を作らず、何も書かずに、今の Workload を 202 で返す(`generation` も `updated_at` も変わらず、再起動も起きない)。
+        比べるのは、今の版(1つ前の版ではない)と、イメージを digest に固定し、秘密の値を復号した後の中身。
+        env、files、ports の並び順は比べない(command と args は順番も比べる)。省いた項目と既定値を明示した項目は同じ。
+        `secret` の印だけが違う中身は、違う中身。タグの書き方だけが違い、digest が同じなら、同じ中身。
+        今の版の秘密の値を復号できないとき(暗号化の鍵を失ったときなど)は、違う中身とみなして新しい版を作る(デプロイし直して復旧できるように)。
         タグの最新を取り込みたいときは、同じ Spec を送り直す(digest が変わっていれば新しい版になる)。
 
-        断る場合は Workload の作成と同じ。加えて、Route が使っているポートを無くす Spec は 409。
+        断る場合は Workload の作成と同じ。ただし、入力の誤りの場所に `spec.` は付かない(`image`、`ports[0].port` など)。
+        削除中の Workload と Tenant は 409(`deleting`)で、レジストリに問い合わせる前に断る。
+        今は未実装(段階 6 以降): Route が使っているポートを無くす Spec(409)。
       operationId: createSpec
       requestBody:
         required: true
@@ -515,7 +521,9 @@ paths:
       tags: [specs]
       summary: Spec の版の一覧
       description: |
-        新しい版から並ぶ。cursor は版。段階 2 では v1 だけが返る。`limit` は 1 から 20(既定 10)。
+        新しい版から並ぶ。cursor は版。`limit` は 1 から 20(既定 10)。
+        env の値と files の中身の合計が 8MiB を超える手前で切り、`next_cursor` に続きを返す(件数が `limit` に満たなくても切る。最低 1 件は返す)。
+        `next_cursor` が null になるまで読めば、すべての版が届く。
         秘密の値は返さない(`secret: true` だけを返す)。Workload の鍵: `workload.read`
       operationId: listSpecs
       parameters:
@@ -1322,7 +1330,7 @@ components:
         何を動かすか。他のものを参照せず、中身をすべて持つ。env と files は合わせて 1MiB まで。
         `long_running` だけの項目と `job` だけの項目を、違う種類で送ると 400。
 
-        **まだ使えない項目**(送ると 400、`details` に項目名。空の配列は通す): `health_check`(段階 3)、`mounts`(段階 5)、
+        **まだ使えない項目**(送ると 400、`details` に項目名。空の配列は通す): `health_check`(段階 3b)、`mounts`(段階 5)、
         `api_permissions`(段階 8)、`image_pull_auth`(後)。`retries` と `timeout_seconds` は `job`(段階 4)だけの項目で、`long_running` では常に 400。
 
         NUL 文字は、command、args、env、files、image のどこでも 400。command と args は合わせて 64KiB まで。

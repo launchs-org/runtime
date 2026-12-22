@@ -42,7 +42,7 @@ func TestWorkloadManifest_Golden(test *testing.T) {
 			test.Errorf("Secret に秘密の env と file だけが入るはずが %d 項目でした", len(manifest.Data))
 		}
 	})
-	test.Run("Service: ポートに名前、targetPort は番号、http は TCP", func(test *testing.T) {
+	test.Run("Service: ポートと targetPort は通信の種類と番号の名前、http は TCP", func(test *testing.T) {
 		assertGolden(test, "service", serviceManifest(workload, testOwner()))
 	})
 }
@@ -99,11 +99,28 @@ func TestWorkloadManifest_Container(test *testing.T) {
 	workload := testWorkload()
 	container := deploymentManifest(workload, "gvisor", workload.Count, "web-v1-deadbeef").Spec.Template.Spec.Containers[0]
 
-	test.Run("コンテナのポートに名前を付けない", func(test *testing.T) {
-		for _, port := range container.Ports {
-			if port.Name != "" {
-				test.Errorf("名前を付けないはずが %q でした", port.Name)
+	test.Run("コンテナのポートの名前は、通信の種類(t か u)と番号で、Service のポートの名前と targetPort も同じ", func(test *testing.T) {
+		wantNames := map[string]string{"http": "t80", "dns": "u53"}
+		service := serviceManifest(workload, testOwner())
+		for index, port := range workload.Spec.Ports {
+			want := wantNames[port.Name]
+			if got := container.Ports[index].Name; got != want || len(got) > 15 {
+				test.Errorf("ポート %s の名前は %s のはずが %q でした", port.Name, want, got)
 			}
+			if service.Spec.Ports[index].Name != want {
+				test.Errorf("ポート %s の Service のポートの名前は %s のはずが %q でした", port.Name, want, service.Spec.Ports[index].Name)
+			}
+			if got := service.Spec.Ports[index].TargetPort.StrVal; got != want {
+				test.Errorf("ポート %s の targetPort は %s のはずが %q でした", port.Name, want, got)
+			}
+		}
+	})
+	test.Run("同じ番号の TCP と UDP のポートは、名前が違うので別々に引ける", func(test *testing.T) {
+		same := testWorkload()
+		same.Spec.Ports = []model.Port{{Name: "web", Number: 53, Protocol: "tcp"}, {Name: "dns", Number: 53, Protocol: "udp"}}
+		ports := deploymentManifest(same, "", 1, "web-v1-x").Spec.Template.Spec.Containers[0].Ports
+		if len(ports) != 2 || ports[0].Name != "t53" || ports[1].Name != "u53" {
+			test.Errorf("t53 と u53 のはずが %+v でした", ports)
 		}
 	})
 	test.Run("CPU は requests だけ、メモリと一時的なディスクは requests と limits が同じ", func(test *testing.T) {

@@ -16,6 +16,7 @@ type fakeWorkloadSource struct {
 	records []model.WorkloadRecord
 	err     error
 	wanted  bool
+	asked   []int64 // Wanted に渡された generation
 }
 
 // List は、決めた Workload かエラーを返す。
@@ -24,7 +25,8 @@ func (fake *fakeWorkloadSource) List(context.Context) ([]model.WorkloadRecord, e
 }
 
 // Wanted は、決めた答えを返す。
-func (fake *fakeWorkloadSource) Wanted(context.Context, sharedmodel.WorkloadID) (bool, error) {
+func (fake *fakeWorkloadSource) Wanted(_ context.Context, _ sharedmodel.WorkloadID, generation int64) (bool, error) {
+	fake.asked = append(fake.asked, generation)
 	return fake.wanted, nil
 }
 
@@ -125,6 +127,15 @@ func TestWorkloadStep_Run(test *testing.T) {
 		err := NewWorkloadStep(&fakeWorkloadSource{err: errors.New("DB が落ちました")}, cluster, stepOpener(test), NewTenantResults()).Run(test.Context())
 		if err == nil || len(cluster.calls) != 0 {
 			test.Errorf("失敗して何も呼ばないはずが %v、%v でした", cluster.calls, err)
+		}
+	})
+	test.Run("作る前と置き換える前の確認には、判断に使った行の generation を渡す", func(test *testing.T) {
+		source := &fakeWorkloadSource{wanted: true, records: []model.WorkloadRecord{workloadRecord(test, "a", func(record *model.WorkloadRecord) { record.Generation = 7 })}}
+		if err := NewWorkloadStep(source, &fakeWorkloadCluster{}, stepOpener(test), NewTenantResults()).Run(test.Context()); err != nil {
+			test.Fatal(err)
+		}
+		if len(source.asked) != 1 || source.asked[0] != 7 {
+			test.Errorf("generation 7 で確かめるはずが %v でした", source.asked)
 		}
 	})
 	test.Run("名前は workload", func(test *testing.T) {

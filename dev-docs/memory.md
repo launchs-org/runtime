@@ -115,10 +115,17 @@
 - 2026-12-22: 段階 7a(ログの収集と保存)を logger/ingest で実装した。Fluent Bit 4.0.14(タグと digest で固定)が `/var/log/containers` を CRI で読み、組み込みのフィルタ(nest、modify、grep、record_modifier)で実行基盤のラベルの無い Pod を捨てて logger の形にし(Lua のフィルタは、起動直後の数千件で stack overflow になり、全件が失敗して素通りしたので使わない。原因は未確認)、HTTP で送る。HTTP 出力は 5xx と 408 と 429 と通信の失敗を送り直し、それ以外の 4xx(401、413 を含む)は捨てる(ソースで確認)ので、logger の 400 と 401 は送り直されない。再送の間隔は最大 10 秒、送れない間はノードのディスクに 256MB まで溜める。
 - 2026-12-22: logger は Kubernetes を使わず、受け取りは全台、片付け(パーティションの作成と削除、消した Tenant のログの削除)はリーダーだけ。パーティションの名前と範囲は `model.Day` が日付から作る(外の文字列は SQL に入れない)。鍵の確認は `shared/model.SharedKey`、Bearer の読み方は `shared/httpauth`、DB のヘルスとヘルスチェックの呼び出しは shared に移した(runner と共有)。検証用の環境の鍵は `task k3s:up` が毎回作り(`.k3s/logger-ingest-key`)、logger には環境変数、Fluent Bit には Secret で渡す。
 
+- 2026-12-22: 段階 3a のレビューの指摘を直した。ポートの名前は通信の種類と番号(`t80`、`u53`)にし、入れ替えが終わるまで Service に今のポートを残す(合計 100 個まで、`targetPort` は今のまま)。ConfigMap と Secret の名前に Spec の行の指紋を足す。`minReadySeconds: 10`。置き換える直前に `generation` を確かめる。watcher の `stopped` に Pod のひな形の版の条件を足す。`restart_generation` を書く列に足した。今の版の行が無いのは 500。Spec の一覧は 8MiB で切る。秘密でない項目が違えば復号しない。
+- 2026-12-22: 段階 3a(デプロイと巻き戻し)を runner/deploy で実装した。比較は model の純粋なメソッド(`Spec.SameContent`)で、復号は service が渡す関数。デプロイの保存は、Tenant を FOR SHARE、Workload を FOR UPDATE でロックした後に、別の文で今の版と一番大きい版を読む。同じ中身のデプロイ、今の版への巻き戻し、同じ台数への変更は何も書かない。コンテナのポートに name から作る短い名前を付け、Service の targetPort をその名前にし、ポートの無い版では Service を消す。
+- 2026-12-22(決めたこと): 巻き戻しの版が int32 を超えるときは 404(DB を呼ばない)。`version` が 1 未満は 400。削除中の Workload には、同じ中身のデプロイでも 409(何も変わらないと言わない)。
+- 2026-12-22(決めたこと): 3a の /code-review の指摘を直した。0 台から増やすときは、増やす前に ConfigMap と Secret を作り、作れなければ増やさない。古い版のポートは今の Service から読まず、Deployment の注釈 `launchs.org/serving-ports` に、最後に入れ替えが終わった版のものを持つ(終わっていない版のポートは次のデプロイで届かなくなる)。ConfigMap と Secret の名前の指紋は、版、作った時刻、env、files だけから作り、符号化に失敗したらエラーにする。
+- 2026-12-22(決めたこと): 終わった版のポートの注釈は、置き換えの時だけでなく、入れ替えが終わったのを見た回に注釈だけ更新して記録する(Pod が一時的に足りない間に次の版が来ても、動いている版のポートを忘れないため)。空の値の注釈は「ポートの無い版が終わった」を表す。
+
 ## まだ無いもの
 
-- 段階 3 以降のすべて(Spec の送信、失敗の判断、job、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
+- 段階 3b 以降のすべて(ヘルスチェック、再起動、失敗の判断、job、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
 - Workload の鍵による認証(今は PaaS の鍵だけ)。
+- 公開前に必須: 古い版の片付け。古い版の ConfigMap と Secret(版ごと、`immutable`)と、`specs` の古い行が溜まる。デプロイのたびに増え、秘密の値の Secret も残る。一番大きい版と今の版は消さない決まりで、直近の何個かだけを残して消す仕組みを、利用者に公開する前に作る(`dev-docs/concepts.md` の「削除」)。
 - クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
 - architecture.drawio は段階 0 より前の形のまま。
 - CNI の問題(利用者の判断待ち): k3s 標準の NetworkPolicy(kube-router)は、Pod の起動から約 1 秒の間は制限が効かず、IPv6 のリンクローカルで別の Tenant に届く。コードでは直せない(`dev-docs/concepts.md` の「前提」、`dev-docs/operations.md`)。検証用の k3s は IPv6 だけノードで塞ぐ。起動直後の約 1 秒の穴は塞いでいない。
