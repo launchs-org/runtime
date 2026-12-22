@@ -54,7 +54,7 @@ Docker / Go(テストやホストでの直接実行) / [Task](https://taskfile.d
 手元の Docker に使い捨ての k3s を立てます。実クラスタには触れません。
 
 ```sh
-task k3s:up                        # k3s / PostgreSQL / 実行基盤を起動(http://127.0.0.1:18080)
+task k3s:up                        # k3s と PostgreSQL を起動し、k3s の中で実行基盤を動かす(http://127.0.0.1:18080)
 task k3s:kubectl -- get pods -A    # クラスタを確認
 task k3s:down                      # まるごと削除
 ```

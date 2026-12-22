@@ -42,6 +42,12 @@ func TestAPIAccess_New(test *testing.T) {
 			}
 		})
 	}
+	for namespace, valid := range map[string]bool{"launchs-system": true, "": false, "Launchs": false, "a/b": false} {
+		access, err := NewClusterAPIAccess("http://runner:8080", namespace)
+		if (err == nil) != valid || (valid && (access.Namespace() != namespace || access.Port() != 8080 || len(access.CIDRs()) != 0)) {
+			test.Errorf("namespace %q が正しいかは %v のはずが %+v、%v でした", namespace, valid, access, err)
+		}
+	}
 	if _, err := NewNetworkRules("ns", []string{"10.0.0.0/8"}, APIAccess{}); err == nil {
 		test.Error("API への範囲が無ければ、通信の決まりを作らないはずです")
 	}

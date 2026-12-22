@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -183,8 +182,7 @@ func TestLogs_SurvivesLoggerDowntime(test *testing.T) {
 	})
 
 	// どこで失敗しても、logger を戻して終わる(ほかのテストに影響させないため)
-	test.Cleanup(func() { dockerRun(test, "start", env.logger) })
-	dockerRun(test, "stop", env.logger)
+	stopUntilCleanup(test, "logger")
 	stoppedAt := highestTick(test, tenantRow.ID, created.ID)
 	if stoppedAt < 3 {
 		// 止める前に、行が出ていなかった(読めていない)ので、止めている間の行を確かめる前提が成り立たない
@@ -195,7 +193,7 @@ func TestLogs_SurvivesLoggerDowntime(test *testing.T) {
 		current := highestTick(test, tenantRow.ID, created.ID)
 		return current >= target, "TICK-" + strconv.Itoa(current), nil
 	})
-	dockerRun(test, "start", env.logger)
+	scaleService(test, "logger", 1)
 	waitLoggerHealthy(test)
 
 	// 送り直しは、塊ごとに間隔が違うので、後の行が先に届くことがある。0 から target までが全部そろうのを待つ
@@ -341,62 +339,8 @@ func TestLogs_IngestAuth(test *testing.T) {
 	}
 }
 
-// TestLogs_FluentBitPermissions は、Fluent Bit の ServiceAccount の権限が、dev-docs/rbac.md の表のとおり
-// (pods と namespaces を読むだけ)であることを、kubectl auth can-i と同じ SubjectAccessReview で確かめる。
-func TestLogs_FluentBitPermissions(test *testing.T) {
-	test.Parallel()
-	user := "system:serviceaccount:launchs-system:fluent-bit"
-	cases := []struct {
-		verb        string
-		group       string
-		resource    string
-		subresource string
-		want        bool
-	}{
-		{verb: "get", resource: "pods", want: true},
-		{verb: "list", resource: "pods", want: true},
-		{verb: "watch", resource: "pods", want: true},
-		{verb: "get", resource: "namespaces", want: true},
-		{verb: "list", resource: "namespaces", want: true},
-		{verb: "watch", resource: "namespaces", want: true},
-		{verb: "create", resource: "pods", want: false},
-		{verb: "update", resource: "pods", want: false},
-		{verb: "delete", resource: "pods", want: false},
-		{verb: "get", resource: "pods", subresource: "log", want: false},
-		{verb: "create", resource: "pods", subresource: "exec", want: false},
-		{verb: "get", resource: "secrets", want: false},
-		{verb: "list", resource: "secrets", want: false},
-		{verb: "get", resource: "configmaps", want: false},
-		{verb: "get", resource: "nodes", want: false},
-		{verb: "create", group: "apps", resource: "deployments", want: false},
-		{verb: "create", group: "rbac.authorization.k8s.io", resource: "clusterrolebindings", want: false},
-		{verb: "get", resource: "events", want: false},
-	}
-	for _, testCase := range cases {
-		name := testCase.verb + " " + testCase.resource
-		if testCase.subresource != "" {
-			name += "/" + testCase.subresource
-		}
-		test.Run(name, func(test *testing.T) {
-			review := &authorizationv1.SubjectAccessReview{Spec: authorizationv1.SubjectAccessReviewSpec{
-				User: user,
-				ResourceAttributes: &authorizationv1.ResourceAttributes{
-					Verb: testCase.verb, Group: testCase.group, Resource: testCase.resource, Subresource: testCase.subresource,
-				},
-			}}
-			result, err := env.kube.AuthorizationV1().SubjectAccessReviews().Create(test.Context(), review, metav1.CreateOptions{})
-			if err != nil {
-				test.Fatal(err)
-			}
-			if result.Status.Allowed != testCase.want {
-				test.Errorf("許可は %v のはずが %v でした(%s)", testCase.want, result.Status.Allowed, result.Status.Reason)
-			}
-		})
-	}
-}
-
 // TestLogs_DeletedTenantLogsAreRemoved は、Tenant を消すと、その Tenant のログが消え、残っている Tenant のログは残ることを確かめる。
-// 片付けの間隔は、検証用の環境では 5 秒(compose.k3s.yaml)。
+// 片付けの間隔は、検証用の環境では 5 秒(deploy/k3s/config)。
 func TestLogs_DeletedTenantLogsAreRemoved(test *testing.T) {
 	test.Parallel()
 	marker := randomHex(test, 6)

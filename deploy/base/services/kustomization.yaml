@@ -1,0 +1,13 @@
+# 動かし続けるサービスと、各ノードの Fluent Bit。2つの Job が終わってから適用する。
+# 設定は、環境ごとの上書きが ConfigMap(launchs-common と launchs-<サービス>)で渡す。秘密の値は Secret launchs-secrets(運用する人が作る)
+# イメージの名前は、取得できない launchs.invalid にしてある。上書きの images で、必ず自分のレジストリの digest に替える
+# (書き忘れたときに、公開のレジストリの同じ名前のイメージを、強い権限で動かさないため)。
+# DB の接続の数は、この台数(2 台ずつ)で最大 144、入れ替えの途中で最大 216(dev-docs/operations.md の「DB の接続の数」)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - runner.yaml
+  - reconciler.yaml
+  - watcher.yaml
+  - logger.yaml
+  - ../../../fluent-bit

@@ -152,11 +152,12 @@
 - 2026-12-23: 段階 9a(片付け)を reconciler/orphans で実装した。`specs` と `workload_api_keys` の行を消すのは reconciler(Kubernetes のものを先に消す必要があるため)。
 - 2026-12-23: 段階 9b(作り方の移行)を reconciler/manifest-migration で実装した。reconciler のリーダーのロックを取って動き、古い reconciler が残っていれば失敗する(互いに置き換え続けるのを防ぐため)。
 - 2026-12-23: 段階 9c(watch)を dev/kube-cache で実装した。手元の写しは「何もしなくてよい」の判断だけに使い、書くときは必ず API を読み直す。写しができなくても仕事は止めない。
+- 2026-12-23: 段階 10(クラスタの中で動かす)の仕様書を、見直した上で承認し、dev/in-cluster で実装した。manifest は `deploy/`(kustomize)。PostgreSQL はクラスタの外に置く。Workload から API への通信は、クラスタの中では namespace で許す(`LAUNCHS_API_NAMESPACE`)。`launchs-system` から出る通信は絞らない。
 
 ## まだ無いもの
 
-- 段階 3b 以降のすべて(ヘルスチェック、再起動、失敗の判断、job、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
-- クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
+- イメージをレジストリに送る仕組みと、自動のデプロイ。
+- 本番の上書き(`deploy/base` に重ねるもの)。クラスタが決まってから書く。
 - architecture.drawio は段階 0 より前の形のまま。
 - CNI の問題(利用者の判断待ち): k3s 標準の NetworkPolicy(kube-router)は、Pod の起動から約 1 秒の間は制限が効かず、IPv6 のリンクローカルで別の Tenant に届く。コードでは直せない(`dev-docs/concepts.md` の「前提」、`dev-docs/operations.md`)。検証用の k3s は IPv6 だけノードで塞ぐ。起動直後の約 1 秒の穴は塞いでいない。
 

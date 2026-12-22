@@ -109,23 +109,39 @@ func loadNetworkRules() (model.NetworkRules, error) {
 	if len(cidrs) == 0 {
 		return model.NetworkRules{}, errors.New("EGRESS_BLOCKED_CIDRS が設定されていません(塞ぐアドレスの範囲をカンマ区切りで)")
 	}
-	apiURL := os.Getenv("LAUNCHS_API_URL")
-	if apiURL == "" {
-		return model.NetworkRules{}, errors.New("LAUNCHS_API_URL が設定されていません(Workload から見た、実行基盤の API の URL)")
-	}
-	apiCIDRs := splitList(os.Getenv("LAUNCHS_API_CIDRS"))
-	if len(apiCIDRs) == 0 {
-		return model.NetworkRules{}, errors.New("LAUNCHS_API_CIDRS が設定されていません(実行基盤の API のアドレスの範囲をカンマ区切りで)")
-	}
-	access, err := model.NewAPIAccess(apiURL, apiCIDRs)
+	access, err := loadAPIAccess()
 	if err != nil {
-		return model.NetworkRules{}, fmt.Errorf("LAUNCHS_API_URL または LAUNCHS_API_CIDRS が正しくありません: %w", err)
+		return model.NetworkRules{}, err
 	}
 	rules, err := model.NewNetworkRules(ingressNamespace, cidrs, access)
 	if err != nil {
 		return model.NetworkRules{}, fmt.Errorf("EGRESS_BLOCKED_CIDRS または INGRESS_NAMESPACE が正しくありません: %w", err)
 	}
 	return rules, nil
+}
+
+// loadAPIAccess は、Workload から実行基盤の API への行き方を環境変数から読む。
+// 宛先は、クラスタの中なら namespace、外ならアドレスの範囲。両方あると、どちらかの書き忘れや消し忘れで余計に開くので、ちょうど1つにする。
+func loadAPIAccess() (model.APIAccess, error) {
+	apiURL, namespace, cidrs := os.Getenv("LAUNCHS_API_URL"), os.Getenv("LAUNCHS_API_NAMESPACE"), splitList(os.Getenv("LAUNCHS_API_CIDRS"))
+	if apiURL == "" {
+		return model.APIAccess{}, errors.New("LAUNCHS_API_URL が設定されていません(Workload から見た、実行基盤の API の URL)")
+	}
+	if (namespace == "") == (len(cidrs) == 0) {
+		return model.APIAccess{}, errors.New("LAUNCHS_API_NAMESPACE(実行基盤がクラスタの中にあるとき)か LAUNCHS_API_CIDRS(外にあるとき)の、どちらか1つだけを設定してください")
+	}
+	if namespace != "" {
+		access, err := model.NewClusterAPIAccess(apiURL, namespace)
+		if err != nil {
+			return model.APIAccess{}, fmt.Errorf("LAUNCHS_API_URL または LAUNCHS_API_NAMESPACE が正しくありません: %w", err)
+		}
+		return access, nil
+	}
+	access, err := model.NewAPIAccess(apiURL, cidrs)
+	if err != nil {
+		return model.APIAccess{}, fmt.Errorf("LAUNCHS_API_URL または LAUNCHS_API_CIDRS が正しくありません: %w", err)
+	}
+	return access, nil
 }
 
 // splitList は、カンマ区切りの一覧を読む。空白と空の項目は除く。

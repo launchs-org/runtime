@@ -52,7 +52,8 @@ logger/
   Dockerfile / docs/
   src/                main.go / wire.go / healthcheck.go / config / model(受け取った1件の検証、切り詰め、日ごとのパーティション) / controller(POST /ingest、/healthz) / service(書き込み、片付けの Step) / repository(まとめて挿入、パーティション、片付け)
 otel/collector.yaml    検証用の OTel Collector の設定(受け取ったものを標準出力に出す)
-fluent-bit/           各ノードでログを集める Fluent Bit の設定(fluent-bit.yaml)と、検証用の k3s に置く manifest。task k3s:up が置く
+deploy/                クラスタの中で動かす manifest(kustomize)。base/ が共通、k3s/ が検証用の上書きと、順に適用するスクリプト(apply.sh)
+fluent-bit/           各ノードでログを集める Fluent Bit の設定(fluent-bit.yaml)と manifest。deploy/base/services から読み込む
 e2e/                  E2E テスト(task e2e)
 tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)
 tools/service_new.py  task service:new の本体(新しいサービスの骨組みと登録)
@@ -155,7 +156,7 @@ dev-docs/             開発者向けドキュメント
 - リーダーの logger は、保存期間(`LOG_RETENTION_DAYS`)を過ぎた日のパーティションを丸ごと捨てる(`lock_timeout` で、ロックを取れなければ次の回に回す。捨てる前に DB の時計と比べ、5 分より違えば捨てずに警告する)。`tenants` に無い Tenant のログは、索引の飛ばし読み(再帰 CTE)で Tenant の ID を集め、Tenant ごとに小さく分けて、消し終わるまで(1 回の仕事の時間の上限まで)続けて消す。リーダーの選出は reconciler、watcher と同じ(`shared/database` の `Leader`)。
 - 受け取った中身(利用者のログ)は、logger 自身のログ、エラー、トレースに出さない。
 - メトリクス: `launchs.logger.lines.received`、`.dropped`(理由ごと)、`.truncated`、`launchs.logger.write.failures`、`.write.duration`、`.write.lag`。
-- 検証用の環境では、logger は Docker のネットワークの固定のアドレス(スロット 0 は 172.28.0.50。`K3S_SLOT` で変わる)で、ホストの `127.0.0.1:18081`(スロット 1 は 18083)にも出す。Fluent Bit は `task k3s:up` が置く。
+- 検証用の環境では、logger をホストの `127.0.0.1:18081`(スロット 1 は 18083)にも出す。
 
 ## ログの一覧の API(段階 7b)
 
@@ -213,6 +214,14 @@ dev-docs/             開発者向けドキュメント
 - 写しを読んだ判断のまま Kubernetes に書くことは、HTTP の通信の直前(`readOnlyTransport`)で断る。DB に書く所は、直前で `RequireLive` を呼ぶ(watcher の状態の書き込みと行の削除、鍵の失効、job を始めた記録)。**watcher に書く所を足すときは、必ず呼ぶ。**
 - 写しに無いもの、写しができる前、写しで答えられない条件の一覧は、API を読む。
 - 片付け(9a)と作り方の移行(9b)は、いつも API を読む。
+
+## クラスタの中で動かす(段階 10)
+
+- `deploy/base` は、`system`(Namespace、ServiceAccount、権限、NetworkPolicy)、`migrate`、`migrate-manifests`、`services` の4つに分かれ、この順に適用する。設定は ConfigMap(`launchs-common` と `launchs-<サービス>`)、秘密の値は Secret `launchs-secrets` で、どちらも環境ごとに用意する。
+- `launchs-system` に入る通信は全部塞ぎ、runner は `launchs.org/api-access=true` の Pod から、logger は Fluent Bit からだけ許す。
+- Workload から API への通信は、クラスタの中なら `LAUNCHS_API_NAMESPACE`(namespace と runner のラベルで許す)、外なら `LAUNCHS_API_CIDRS`(範囲で許す)。どちらか1つだけを設定する。NetworkPolicy は Service の IP を Pod の IP に変換した後で判断されるので、中にあるときは範囲で書けない。
+- 権限が `rbac.md` の表とちょうど同じことは、E2E の `TestRBAC_ExactlyTheTable` が確かめる。表を変えたら、`deploy/base/system/rbac.yaml` とこのテストも変える。
+- 検証用の環境(`task k3s:up`)では、PostgreSQL と OTel Collector だけが Docker のコンテナで、実行基盤は k3s の中で動く。`task up` は、手元で直すために、今までどおり Docker で動かす。
 
 ## API の認証
 

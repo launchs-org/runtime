@@ -81,7 +81,10 @@ jobs:
         run: task e2e
       - name: 失敗したときのログ
         if: failure()
-        run: HOST_UID=$(id -u) docker compose -f compose.yaml -f compose.k3s.yaml logs --no-color
+        run: |
+          docker compose -f compose.yaml -f compose.k3s.yaml logs --no-color
+          docker compose -f compose.yaml -f compose.k3s.yaml exec -T k3s kubectl get pods -A -o wide
+          docker compose -f compose.yaml -f compose.k3s.yaml exec -T k3s kubectl logs -n launchs-system -l app.kubernetes.io/name --prefix --tail=2000
       - name: task image:scan
         run: task image:scan
       - name: 片付け

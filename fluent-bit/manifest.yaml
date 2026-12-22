@@ -1,13 +1,6 @@
-# 各ノードの Fluent Bit(検証用の環境。task k3s:up が適用する)。
-# 設定は ConfigMap fluent-bit-config(fluent-bit.yaml)、受け取りの鍵は Secret fluent-bit-ingest
-# として、task k3s:up が別に作る。鍵はこのファイルに書かない。
+# 各ノードの Fluent Bit。deploy/base/services から読み込む。
+# 設定は ConfigMap fluent-bit-config(kustomization.yaml が fluent-bit.yaml から作る)、受け取りの鍵は Secret launchs-secrets で渡す。
 # 権限は dev-docs/rbac.md の Fluent Bit のとおり(pods と namespaces を読むだけ)。
-# クラスタの中で動かす本番の manifest(logger の NetworkPolicy を含む)は段階 10 で仕上げる。
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: launchs-system
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -60,17 +53,16 @@ spec:
           image: fluent/fluent-bit:5.2.2@sha256:eea52a2acac36efb36a1c19b14adce3b739ac2fe75aaa1a2cb6947a314db4caa
           args: ["-c", "/fluent-bit/etc/fluent-bit.yaml"]
           env:
-            # logger のアドレス。検証用の環境では、Docker のネットワークの固定のアドレス(compose.k3s.yaml)
+            # 同じ namespace の logger の Service
             - name: LOGGER_HOST
-              # 検証用の環境では、task k3s:fluent-bit がスロットの logger のアドレスに置き換える
-              value: "172.28.0.50"
+              value: logger.launchs-system.svc.cluster.local
             - name: LOGGER_PORT
               value: "8080"
             - name: LOGGER_INGEST_KEY
               valueFrom:
                 secretKeyRef:
-                  name: fluent-bit-ingest
-                  key: key
+                  name: launchs-secrets
+                  key: LOGGER_INGEST_KEY
           ports:
             - name: http
               containerPort: 2020

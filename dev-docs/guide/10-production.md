@@ -4,7 +4,7 @@
 
 [← 環境と設定](09-environments.md) | [目次](README.md) | [次: 困ったとき →](11-troubleshooting.md)
 
-> **今は、本番に出せる状態ではない。** クラスタの中で動かすための manifest も、イメージをレジストリに送る仕組みも、自動のデプロイもまだ無い。この文書は、決まっている手順と、足りないものを分けて書く。`compose.yaml` は手元の開発用で、本番に使わない。
+> **今は、本番に出せる状態ではない。** イメージをレジストリに送る仕組みも、自動のデプロイも、本番のクラスタに合わせた設定もまだ無い。この文書は、決まっている手順と、足りないものを分けて書く。`compose.yaml` は手元の開発用で、本番に使わない。
 
 - [足りないもの](#足りないもの)
 - [クラスタに要るもの](#クラスタに要るもの)
@@ -18,10 +18,9 @@
 
 | もの | 状態 |
 |---|---|
-| Deployment、ServiceAccount、RBAC、NetworkPolicy の manifest | 無い。段階 10([plan.md](../plan.md))。権限の設計は [rbac.md](../rbac.md) |
+| 本番の上書き(`deploy/base` に重ねるもの) | 無い。検証用の `deploy/k3s` を手本に作る。PaaS から runner への通信の許可も、ここに書く |
 | イメージの置き場所、タグの付け方、送る仕組み | 決まっていない |
 | 自動のデプロイ(CD)と、出す承認の流れ | 決まっていない |
-| 古い版の ConfigMap、Secret、`specs` の行の片付け | 無い。**公開の前に必須**(溜まり続ける) |
 | 起動直後の約 1 秒、通信の制限が効かない CNI の問題 | どの CNI を使うかが決まっていない([operations.md](../operations.md)) |
 | 暗号化の鍵の入れ替え | 無い。鍵を失うと、保存した秘密の値は読めない |
 
@@ -35,7 +34,7 @@
 - 通信の制限(NetworkPolicy)が、Pod の起動の前に効く CNI
 - gVisor などの RuntimeClass
 - Ingress コントローラー(TLS はその手前で終わらせる)
-- バックアップを取っている PostgreSQL(開発では 17 を使っている)
+- バックアップを取っている PostgreSQL(開発では 17 を使っている)。`max_connections` は 250 以上([operations.md](../operations.md) の「DB の接続の数」)
 
 ## 本番の設定
 
@@ -46,7 +45,7 @@
 | `PAAS_API_KEY` | 開発用の値を使わない。`openssl rand -hex 32` などで作る |
 | `SECRET_ENCRYPTION_KEY` | runner と reconciler で同じ値。**別の安全な場所にも控える** |
 | `DATABASE_URL` | `sslmode=disable` を使わない |
-| `LAUNCHS_API_URL` / `LAUNCHS_API_CIDRS` | Workload から届く runner の URL と、そのアドレスだけの範囲。広く書くと、鍵を持つ Workload から、ほかの内部のものにも(同じポートなら)届く |
+| `LAUNCHS_API_URL` / `LAUNCHS_API_NAMESPACE` | `http://runner.launchs-system.svc.cluster.local:8080` と `launchs-system`。`LAUNCHS_API_CIDRS` は、runner をクラスタの外に置くときだけ使う |
 | `EGRESS_BLOCKED_CIDRS` | そのクラスタの Pod、Service、ノードの範囲を全部入れる。抜けると、利用者のコンテナから内部に届く |
 | `LOGGER_INGEST_KEY` | logger と Fluent Bit で同じ値。違うと、**ログが捨てられ続ける**。入れ替えの順番は [operations.md](../operations.md) |
 | `RUNTIME_CLASS_NAME` | 必ず設定する。空だと警告だけで、隔離されずに動く |
@@ -56,7 +55,7 @@
 
 ## 出す順番
 
-manifest ができた後も、この順番は変わらない。
+manifest は `deploy/base` にある。`deploy/k3s` と同じ形で、イメージ(digest)、設定の ConfigMap、PaaS からの通信の許可を重ねる。秘密の値は、Secret `launchs-secrets`(キーは `DATABASE_URL`、`PAAS_API_KEY`、`SECRET_ENCRYPTION_KEY`、`LOGGER_INGEST_KEY`)を先に作っておく。適用の順番は `deploy/k3s/apply.sh` が見本になる。
 
 1. main の CI が通ったコミットから、サービスごとのイメージを作る。Dockerfile の中でもテストが動く
 
@@ -66,10 +65,10 @@ manifest ができた後も、この順番は変わらない。
 
    ビルドの基準はリポジトリの根。ほかのサービスも同じ。
 2. イメージの脆弱性を確かめ(CI の `task image:scan` と同じ trivy)、レジストリに送る。使うときは digest で指定する
-3. PostgreSQL のバックアップを取る
+3. PostgreSQL のバックアップを取り、`system`(Namespace、権限、通信の制限)を適用する
 4. **`migrate` を 1 回動かし、成功を待つ。** 失敗したら、ここで止める
 5. `reconciler` のイメージの `migrate-manifests` を 1 回動かし、成功を待つ(最初の導入では、することが無いのですぐ終わる)
-6. `logger`、`runner`、`reconciler`、`watcher` を出す。複数台でもよい。その後で Fluent Bit を各ノードに置く
+6. `logger`、`runner`、`reconciler`、`watcher` を出す。複数台でもよい(`services` の適用。Fluent Bit も一緒に入る)
 7. [出した後に見るもの](#出した後に見るもの)を確かめる
 
 ## 新しい版に上げる

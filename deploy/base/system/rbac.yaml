@@ -1,0 +1,122 @@
+# 各サービスの権限。dev-docs/rbac.md の表と同じにする(E2E の TestRBAC が、多くも少なくもないことを確かめる)。
+# logger は Kubernetes を使わないので、権限を持たない。Fluent Bit の権限は fluent-bit/manifest.yaml にある
+# migrate: クラスタの ID を記録するだけ
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: launchs-migrate
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    # クラスタの ID(kube-system の UID)の確認だけ
+    resourceNames: ["kube-system"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: launchs-migrate
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: launchs-migrate
+subjects:
+  - kind: ServiceAccount
+    name: migrate
+    namespace: launchs-system
+---
+# runner: Instance の一覧のために Pod を読むだけ
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: launchs-runner
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    # クラスタの ID(kube-system の UID)の確認だけ
+    resourceNames: ["kube-system"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: launchs-runner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: launchs-runner
+subjects:
+  - kind: ServiceAccount
+    name: runner
+    namespace: launchs-system
+---
+# reconciler: Tenant の中のものを作る、変える、消す(作り方の移行も、この権限で動く)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: launchs-reconciler
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "resourcequotas", "services", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies", "ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets"]
+    # 読む権限は与えない(全部の namespace の Secret を読めてしまうため)
+    verbs: ["create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: launchs-reconciler
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: launchs-reconciler
+subjects:
+  - kind: ServiceAccount
+    name: reconciler
+    namespace: launchs-system
+---
+# watcher: 状態を読むだけ
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: launchs-watcher
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "resourcequotas", "pods", "persistentvolumeclaims", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies", "ingresses"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: launchs-watcher
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: launchs-watcher
+subjects:
+  - kind: ServiceAccount
+    name: watcher
+    namespace: launchs-system

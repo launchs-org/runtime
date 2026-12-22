@@ -11,7 +11,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import service_new  # noqa: E402
 
-COPIED = ["services.txt", "compose.yaml", "compose.k3s.yaml", "Taskfile.yml", "dev-docs", "CLAUDE.md", "watcher", "shared/go.mod", "runner", "migrate", "reconciler"]
+COPIED = ["services.txt", "compose.yaml", "deploy", "Taskfile.yml", "dev-docs", "CLAUDE.md", "watcher", "shared/go.mod", "runner", "migrate", "reconciler"]
 
 
 class ServiceNewTest(unittest.TestCase):

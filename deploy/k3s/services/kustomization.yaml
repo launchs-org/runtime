@@ -1,0 +1,46 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: launchs-system
+resources:
+  - ../config
+  - ../../base/services
+images:
+  - name: launchs.invalid/migrate
+    newName: launchs.local/migrate
+    newTag: dev
+  - name: launchs.invalid/runner
+    newName: launchs.local/runner
+    newTag: dev
+  - name: launchs.invalid/reconciler
+    newName: launchs.local/reconciler
+    newTag: dev
+  - name: launchs.invalid/watcher
+    newName: launchs.local/watcher
+    newTag: dev
+  - name: launchs.invalid/logger
+    newName: launchs.local/logger
+    newTag: dev
+# runner を 2 台にすると、回数の制限が 2 倍緩くなって E2E が不安定になる。ほかも、手元の資源を抑えるため 1 台にする
+replicas:
+  - name: runner
+    count: 1
+  - name: reconciler
+    count: 1
+  - name: watcher
+    count: 1
+  - name: logger
+    count: 1
+patches:
+  # ホストの 127.0.0.1 に出すポート(compose.k3s.yaml の k3s の ports)とつなぐ
+  - target:
+      kind: Service
+      name: runner
+    patch: |-
+      - {op: add, path: /spec/type, value: NodePort}
+      - {op: add, path: /spec/ports/0/nodePort, value: 30080}
+  - target:
+      kind: Service
+      name: logger
+    patch: |-
+      - {op: add, path: /spec/type, value: NodePort}
+      - {op: add, path: /spec/ports/0/nodePort, value: 30081}

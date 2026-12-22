@@ -47,8 +47,8 @@ func NewNetworkRules(ingressNamespace string, blockedCIDRs []string, api APIAcce
 		return NetworkRules{}, errors.New("Ingress コントローラーの namespace が空です")
 	}
 	// 宛先が空の許可は、Kubernetes では「どこへでも」になるので、必ず断る
-	if len(api.cidrs) == 0 {
-		return NetworkRules{}, errors.New("API への通信を許す範囲が1つもありません")
+	if len(api.cidrs) == 0 && api.namespace == "" {
+		return NetworkRules{}, errors.New("API への通信を許す宛先が1つもありません")
 	}
 	if len(blockedCIDRs) == 0 {
 		return NetworkRules{}, errors.New("塞ぐアドレスの範囲が1つもありません")

@@ -21,6 +21,11 @@ func withKey(workload model.Workload, keyErr error) model.Workload {
 // TestAPIKeyManifest_Golden は、API への通信の許可の形を確かめる。
 func TestAPIKeyManifest_Golden(test *testing.T) {
 	assertGolden(test, "networkpolicy-api", apiPolicyManifest(testTenant(), testRules(test).API()))
+	inCluster, err := model.NewClusterAPIAccess("http://runner.launchs-system.svc.cluster.local:8080", "launchs-system")
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertGolden(test, "networkpolicy-api-cluster", apiPolicyManifest(testTenant(), inCluster))
 }
 
 // TestAPIKeyManifest_Pod は、鍵のある版の Pod にだけ、環境変数とラベルが付き、値は Secret の参照になることを確かめる。

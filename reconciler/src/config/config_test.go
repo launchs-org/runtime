@@ -134,6 +134,7 @@ func setRequiredEnv(test *testing.T) {
 	test.Setenv("MAX_PODS_PER_TENANT", "")
 	test.Setenv("LAUNCHS_API_URL", "http://runner:8080")
 	test.Setenv("LAUNCHS_API_CIDRS", "10.0.0.1/32")
+	test.Setenv("LAUNCHS_API_NAMESPACE", "")
 }
 
 // TestConfig_MaxPodsPerTenant は、Tenant の Pod の数の上限が、既定 50 で、環境変数で変えられ、不正な値は断ることを確かめる。
@@ -167,6 +168,24 @@ func TestConfig_LoadAPIAccess(test *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestConfig_LoadAPINamespace は、API の宛先を、namespace か範囲の、ちょうど1つで指定することを確かめる。
+func TestConfig_LoadAPINamespace(test *testing.T) {
+	setRequiredEnv(test)
+	test.Setenv("LAUNCHS_API_NAMESPACE", "launchs-system")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "LAUNCHS_API_NAMESPACE") {
+		test.Errorf("両方を指定したら、失敗するはずが %v でした", err)
+	}
+	test.Setenv("LAUNCHS_API_CIDRS", "")
+	cfg, err := Load()
+	if err != nil || cfg.Network.API().Namespace() != "launchs-system" {
+		test.Errorf("namespace だけなら読めるはずが %v でした", err)
+	}
+	test.Setenv("LAUNCHS_API_NAMESPACE", "a/b")
+	if _, err := Load(); err == nil {
+		test.Error("形の違う名前は、失敗するはずです")
 	}
 }
 

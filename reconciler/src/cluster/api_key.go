@@ -18,6 +18,9 @@ const (
 	apiAuthorizationEnv = "LAUNCHS_API_TOKEN"
 	// apiURLEnv は、実行基盤の API の URL を渡す環境変数の名前。
 	apiURLEnv = "LAUNCHS_API_URL"
+	// apiPodLabel と apiPodName は、クラスタの中で動く runner の Pod のラベル(deploy/base の runner と同じにする)
+	apiPodLabel = "app.kubernetes.io/name"
+	apiPodName  = "runner"
 	// apiKeyField は、鍵の Secret の中のキー。
 	apiKeyField = "token"
 	// apiPolicyName は、API への通信を許す NetworkPolicy の名前。namespace ごとに1つ。
@@ -70,10 +73,21 @@ func apiPolicyManifest(tenant model.Tenant, access model.APIAccess) *networkingv
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{sharedmodel.LabelAPIAccess: sharedmodel.APIAccessValue}},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
 			Egress: []networkingv1.NetworkPolicyEgressRule{{
-				To: cidrPeers(access.CIDRs()), Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &port}},
+				To: apiPeers(access), Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &port}},
 			}},
 		},
 	}
+}
+
+// apiPeers は、API の宛先を返す。クラスタの中なら、その namespace の runner の Pod だけにする(同じ namespace の logger などには届かせない)。
+func apiPeers(access model.APIAccess) []networkingv1.NetworkPolicyPeer {
+	if access.Namespace() == "" {
+		return cidrPeers(access.CIDRs())
+	}
+	return []networkingv1.NetworkPolicyPeer{{
+		NamespaceSelector: namespaceByName(access.Namespace()),
+		PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{apiPodLabel: apiPodName}},
+	}}
 }
 
 // cidrPeers は、アドレスの範囲を、NetworkPolicy の宛先にする。

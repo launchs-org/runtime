@@ -1,0 +1,22 @@
+# E2E は、ホストから NodePort で runner と logger を呼ぶ。送り元は Docker のネットワークのアドレスになる。
+# Tenant からこの範囲への通信は、Tenant 側の決まりで塞いである
+# スロット 1(K3S_SLOT=1)では、task k3s:apply が 172.28. を 172.30. に置き換える
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: from-host
+  namespace: launchs-system
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["runner", "logger"]
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 172.28.0.0/16
+      ports:
+        - port: 8080
+          protocol: TCP

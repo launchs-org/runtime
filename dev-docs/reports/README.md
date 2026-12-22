@@ -9,6 +9,8 @@
 | `dev-docs/reports/04-job.md` | 段階 4(job) | 完了 |
 | `dev-docs/reports/05-volume.md` | 段階 5(Volume) | 完了 |
 | `dev-docs/reports/07-logs.md` | 段階 7(ログ) | 完了(PR #15、#16、#17) |
+| `dev-docs/reports/09-reconcile-rest.md` | 段階 9(片付け、作り方の移行、watch) | 完了 |
+| `dev-docs/reports/10-in-cluster.md` | 段階 10(クラスタの中で動かす) | 完了 |
 | `dev-docs/reports/tests.md` | テストの一覧(`task test:list` で作り直す) | 自動で作る |
 
 段階 0 の記録は、この形では残していない。PR #1 から #6 の本文にある。

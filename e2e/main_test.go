@@ -25,15 +25,10 @@ var env struct { //nolint:gochecknoglobals // 上のとおり
 	paasAPIKey  string               // PaaS の鍵
 	databaseURL string               // 検証用の DB(DB を直接確かめるテストで使う)
 	collector   string               // OTel Collector のコンテナの名前(送られてきた監視のデータを、ログから確かめる)
-	runner      string               // runner のコンテナの名前(ログを確かめる)
 	loggerURL   string               // logger の URL(ホストの 127.0.0.1 に出したもの)
 	loggerKey   string               // logger の受け取りの鍵(task k3s:up が作ったもの)
 	ingress     string               // Ingress コントローラーの HTTP の入口(host:port)
 	dockerCIDR  string               // Docker のネットワークの範囲(スロットで変わる)
-	logger      string               // logger のコンテナの名前(止めて、また起動する。ログを確かめる)
-	reconciler  string               // reconciler のコンテナの名前(止めて、また起動する)
-	watcher     string               // watcher のコンテナの名前(止めて、また起動する)
-	migration   string               // 作り方の移行のコンテナの名前(もう一度動かす)
 	kube        kubernetes.Interface // 検証用の k3s
 }
 
@@ -49,19 +44,14 @@ func TestMain(main *testing.M) {
 // 設定が無いときに飛ばさず失敗にするのは、確かめていないことに気づかないまま終わらないため。
 func setup() error {
 	required := map[string]*string{
-		"E2E_RUNNER_URL":           &env.runnerURL,
-		"E2E_PAAS_API_KEY":         &env.paasAPIKey,
-		"E2E_DATABASE_URL":         &env.databaseURL,
-		"E2E_COLLECTOR_CONTAINER":  &env.collector,
-		"E2E_RUNNER_CONTAINER":     &env.runner,
-		"E2E_LOGGER_URL":           &env.loggerURL,
-		"E2E_LOGGER_INGEST_KEY":    &env.loggerKey,
-		"E2E_LOGGER_CONTAINER":     &env.logger,
-		"E2E_RECONCILER_CONTAINER": &env.reconciler,
-		"E2E_WATCHER_CONTAINER":    &env.watcher,
-		"E2E_MIGRATION_CONTAINER":  &env.migration,
-		"E2E_INGRESS_ADDRESS":      &env.ingress,
-		"E2E_DOCKER_CIDR":          &env.dockerCIDR,
+		"E2E_RUNNER_URL":          &env.runnerURL,
+		"E2E_PAAS_API_KEY":        &env.paasAPIKey,
+		"E2E_DATABASE_URL":        &env.databaseURL,
+		"E2E_COLLECTOR_CONTAINER": &env.collector,
+		"E2E_LOGGER_URL":          &env.loggerURL,
+		"E2E_LOGGER_INGEST_KEY":   &env.loggerKey,
+		"E2E_INGRESS_ADDRESS":     &env.ingress,
+		"E2E_DOCKER_CIDR":         &env.dockerCIDR,
 	}
 	for key, target := range required {
 		*target = os.Getenv(key)
@@ -79,6 +69,8 @@ func setup() error {
 	if err != nil {
 		return fmt.Errorf("kubeconfig の読み込み: %w", err)
 	}
+	// 既定(1 秒に 5 回)だと、並んで動くテストと、権限の表の確認(数千回)が、順番待ちで時間切れになる
+	restConfig.QPS, restConfig.Burst = 200, 400
 	clientset, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
 		return err
@@ -116,7 +108,7 @@ func ensureK3s(clientset kubernetes.Interface) error {
 		return fmt.Errorf("ノードの一覧の取得: %w", err)
 	}
 	if len(nodes.Items) != 1 {
-		return fmt.Errorf("検証用の k3s はノードが1つのはずが %d あります。つなぐ先を確かめてください", len(nodes.Items))
+		return fmt.Errorf("検証用の k3s はノードが1つのはずが %d あります。つなぐ先を確かめてください(別の作業ディレクトリで立てた後なら、task k3s:down で消してから立て直す)", len(nodes.Items))
 	}
 	if instanceType := nodes.Items[0].Labels["node.kubernetes.io/instance-type"]; instanceType != "k3s" {
 		return fmt.Errorf("つなぐ先が k3s ではありません(instance-type=%q)。つなぐ先を確かめてください", instanceType)

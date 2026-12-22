@@ -17,7 +17,8 @@
 ├── README.md / CLAUDE.md     最初に読む説明 / Claude Code への指示
 ├── Taskfile.yml              すべてのコマンド(task だけで一覧が出る)
 ├── compose.yaml              普段の環境
-├── compose.k3s.yaml          検証環境(compose.yaml に重ねる)
+├── compose.k3s.yaml          検証環境の k3s と PostgreSQL(compose.yaml に重ねる)
+├── deploy/                   クラスタの中で動かす manifest(base/ が共通、k3s/ が検証環境)
 ├── services.txt              サービスの一覧。足し忘れの確認の元
 ├── .golangci.yml             lint の設定
 │

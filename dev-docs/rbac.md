@@ -2,7 +2,7 @@
 
 最終更新: 2026-12-22 18:48 JST
 
-実行基盤の各サービスに許す、Kubernetes の種類と操作。設計は `dev-docs/concepts.md` にある。2026-12-19 時点の設計で、クラスタ内で動かすための manifest はまだ無い。
+実行基盤の各サービスに許す、Kubernetes の種類と操作。設計は `dev-docs/concepts.md` にある。manifest は `deploy/base/system/rbac.yaml`(Fluent Bit は `fluent-bit/manifest.yaml`)で、ここの表とちょうど同じことを、E2E の `TestRBAC_ExactlyTheTable` が確かめる。
 
 ## 決まり
 

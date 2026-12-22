@@ -1,10 +1,8 @@
 package e2e
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -88,17 +86,6 @@ func findRow(rows []logRow, message string) (logRow, bool) {
 		}
 	}
 	return logRow{}, false
-}
-
-// dockerRun は、検証用のコンテナを操作する docker のコマンドを実行する。コンテナの名前は、task e2e:run が決めた環境変数から来る。
-func dockerRun(test *testing.T, arguments ...string) {
-	test.Helper()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(test.Context()), 60*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(ctx, "docker", arguments...).CombinedOutput() //nolint:gosec // 引数は、E2E の決めたコマンドと、task e2e:run が決めたコンテナの名前
-	if err != nil {
-		test.Fatalf("docker %s に失敗しました: %v(%s)", strings.Join(arguments, " "), err, output)
-	}
 }
 
 // joinParts は、rows(時刻と id の順)の中で、本文が prefix で始まる行から、続きがある行(partial)が終わるまでをつなぐ。

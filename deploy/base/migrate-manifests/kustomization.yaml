@@ -1,0 +1,5 @@
+# 作り方の移行。migrate の後、runner、reconciler、watcher を止めた状態で動かす
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - job.yaml

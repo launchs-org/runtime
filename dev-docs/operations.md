@@ -37,6 +37,8 @@ NetworkPolicy だけでは、利用者のコンテナを閉じ込めきれない
    - 終わらなかった Workload は `degraded`(`migration_failed`)になり、ログに `workload_id` が出る。その後、watcher が実際の様子から状態を判断し直すので、ログを見て対応する。
 4. runner、reconciler、watcher、logger を起動する。
 
+クラスタの中では、台数を 0 にする → Job `migrate` と `migrate-manifests` を、前のものを消してから順に適用し、それぞれ成功を待つ → `services` を適用する。見本は `deploy/k3s/apply.sh`。
+
 ## 秘密の値を `secret: false` で送ってしまったとき
 
 PaaS が秘密の値を `secret: false`(か省略)で送ると、その版は、値を ConfigMap と DB に平文で持ち、`GET /workloads/{id}/specs/{version}` でも読めてしまう。直し方:
@@ -45,6 +47,10 @@ PaaS が秘密の値を `secret: false`(か省略)で送ると、その版は、
 2. 間違えた版を、巻き戻しの先にしない。古い版を消す API は無い。新しい方から `SPEC_HISTORY_LIMIT` 個に入らなくなれば自動で消えるが、急ぐなら、DB から手で消す(`specs` の行。今の版は消さない)。
 3. 漏れたとみなして、その値(パスワードや鍵)を作り直す。
 4. DB から手で消した版の ConfigMap は、自動では消えない(名前が分からなくなるため)。`kubectl delete configmap` で、その版のものを消す。
+
+## DB の接続の数
+
+1 台が使う接続の上限は、runner 40、logger 12、reconciler と watcher が 10 ずつ。`deploy/base` の台数(2 台ずつ)では合わせて 144 で、入れ替えの途中は 1 台ずつ増えて 216 になる。PostgreSQL の `max_connections` の既定(100)では足りないので、250 以上にする。台数を増やすときは、計算し直す。
 
 ## DB のバックアップ
 
