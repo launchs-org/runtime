@@ -1,0 +1,87 @@
+package cluster
+
+import (
+	"strconv"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+
+	sharedmodel "github.com/launchs-org/shared/model"
+	"github.com/launchs-org/watcher/model"
+)
+
+// podObservation は、Pod から、版、再起動の回数、準備の時刻、問題を取り出す。Kubernetes の言葉は、ここで実行基盤の理由の code にする。
+func podObservation(pod *corev1.Pod) model.PodObservation {
+	observed := model.PodObservation{
+		RestartGeneration: restartGeneration(pod.Annotations), Deleting: pod.DeletionTimestamp != nil, CreatedAt: pod.CreationTimestamp.Time,
+	}
+	observed.SpecVersion, _ = strconv.Atoi(pod.Labels[sharedmodel.LabelSpecVersion])
+	for _, condition := range pod.Status.Conditions {
+		switch {
+		case condition.Type == corev1.PodReady && condition.Status == corev1.ConditionTrue:
+			observed.Ready, observed.ReadySince = true, condition.LastTransitionTime.Time
+		case condition.Type == corev1.PodScheduled && condition.Status == corev1.ConditionFalse && condition.Reason == corev1.PodReasonUnschedulable:
+			observed.Problems = append(observed.Problems, model.PodProblem{Code: sharedmodel.ReasonUnschedulable})
+		}
+	}
+	if pod.Status.Reason == "Evicted" {
+		observed.Problems = append(observed.Problems, model.PodProblem{Code: sharedmodel.ReasonEvicted, At: lastTransition(pod)})
+	}
+	for index := range pod.Status.ContainerStatuses {
+		status := &pod.Status.ContainerStatuses[index]
+		if running := status.State.Running; running != nil && running.StartedAt.After(observed.StartedAt) {
+			observed.StartedAt = running.StartedAt.Time
+		}
+		observed.Problems = append(observed.Problems, containerProblems(status)...)
+	}
+	return observed
+}
+
+// lastTransition は、Pod の条件が最後に変わった時刻を返す。追い出された時刻の代わりに使う。無ければ作られた時刻。
+func lastTransition(pod *corev1.Pod) time.Time {
+	latest := pod.CreationTimestamp.Time
+	for _, condition := range pod.Status.Conditions {
+		if condition.LastTransitionTime.After(latest) {
+			latest = condition.LastTransitionTime.Time
+		}
+	}
+	return latest
+}
+
+// containerProblems は、コンテナの今の待ち(waiting)と、今と前回の終了(terminated)から、問題を取り出す。
+// 前回の終了も見るのは、再起動を待っている間は、今の状態が待ちになり、終了の理由(OOMKilled など)が前回の方にしか残らないため。
+func containerProblems(status *corev1.ContainerStatus) []model.PodProblem {
+	var problems []model.PodProblem
+	if waiting := status.State.Waiting; waiting != nil {
+		if code := waitingCode(waiting.Reason); code != "" {
+			problems = append(problems, model.PodProblem{Code: code})
+		}
+	}
+	for _, terminated := range []*corev1.ContainerStateTerminated{status.State.Terminated, status.LastTerminationState.Terminated} {
+		if terminated == nil {
+			continue
+		}
+		code := sharedmodel.ReasonCrashLoop
+		if terminated.Reason == "OOMKilled" {
+			code = sharedmodel.ReasonOOMKilled
+		}
+		problems = append(problems, model.PodProblem{Code: code, At: terminated.FinishedAt.Time})
+	}
+	return problems
+}
+
+// waitingCode は、コンテナが待っている理由(Kubernetes の言葉)を、実行基盤の理由の code にする。どれでもなければ空(入れない)。
+func waitingCode(reason string) string {
+	switch reason {
+	case "InvalidImageName":
+		return sharedmodel.ReasonInvalidImageName
+	case "CreateContainerConfigError":
+		return sharedmodel.ReasonCreateContainerConfigError
+	case "ErrImagePull", "ImagePullBackOff":
+		return sharedmodel.ReasonImagePullFailed
+	case "CrashLoopBackOff", "CreateContainerError", "RunContainerError", "StartError", "ContainerCannotRun":
+		return sharedmodel.ReasonCrashLoop
+	default:
+		return ""
+	}
+}

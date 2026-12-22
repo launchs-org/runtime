@@ -1,6 +1,12 @@
 package model
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
+
+// testNow は、判断のテストで使う、決めた時刻。
+func testNow() time.Time { return time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC) }
 
 // intPointer は、値へのポインターを返す(テストの表を短く書くため)。
 func intPointer(value int) *int { return &value }
@@ -88,7 +94,7 @@ func TestWorkloadObservation_Judge(test *testing.T) {
 			if testCase.mutate != nil {
 				testCase.mutate(&observation)
 			}
-			state := observation.Judge(testCase.workload)
+			state := observation.Judge(testCase.workload, testNow())
 			if state.Status != testCase.wantStatus || state.ReadyCount != testCase.wantReady {
 				test.Errorf("%s、ready %d のはずが %s、%d でした", testCase.wantStatus, testCase.wantReady, state.Status, state.ReadyCount)
 			}
@@ -106,7 +112,7 @@ func TestWorkloadObservation_Judge(test *testing.T) {
 // TestWorkloadObservation_JudgeKeepsObservedVersion は、反映が終わっていないとき、すでに DB にある反映済みの版を変えないことを確かめる。
 func TestWorkloadObservation_JudgeKeepsObservedVersion(test *testing.T) {
 	workload := Workload{Count: 2, SpecVersion: 2, Generation: 1, ObservedSpecVersion: intPointer(1)}
-	state := readyObservation().Judge(workload) // 版が 2 で、Pod のひな形は 1 なので反映中
+	state := readyObservation().Judge(workload, testNow()) // 版が 2 で、Pod のひな形は 1 なので反映中
 	if state.Status != WorkloadProgressing || state.ObservedSpecVersion == nil || *state.ObservedSpecVersion != 1 {
 		test.Errorf("progressing で、反映済みの版は 1 のままのはずが %+v でした", state)
 	}
@@ -115,8 +121,15 @@ func TestWorkloadObservation_JudgeKeepsObservedVersion(test *testing.T) {
 // TestWorkload_Matches は、DB にある状態が判断と同じときだけ「書かない」と判断することを確かめる。
 func TestWorkload_Matches(test *testing.T) {
 	status, generation := WorkloadRunning, int64(7)
-	base := Workload{Status: &status, ReasonsEmpty: true, ReadyCount: intPointer(2), ObservedGeneration: &generation, ObservedSpecVersion: intPointer(1)}
-	state := WorkloadState{Status: WorkloadRunning, ReadyCount: 2, ObservedSpecVersion: intPointer(1), ObservedGeneration: 7}
+	settled, since := int64(7), testNow().Add(-time.Minute)
+	base := Workload{
+		Status: &status, ReadyCount: intPointer(2), ObservedGeneration: &generation, ObservedSpecVersion: intPointer(1),
+		SettledGeneration: &settled, UnreadySince: &since, Reasons: []Reason{{Code: "crash_loop", Message: "m"}},
+	}
+	state := WorkloadState{
+		Status: WorkloadRunning, ReadyCount: 2, ObservedSpecVersion: intPointer(1), ObservedGeneration: 7,
+		SettledGeneration: &settled, UnreadySince: &since, Reasons: []Reason{{Code: "crash_loop", Message: "m"}},
+	}
 	if !base.Matches(state) {
 		test.Fatal("同じなら一致するはずです")
 	}
@@ -130,11 +143,17 @@ func TestWorkload_Matches(test *testing.T) {
 		{"observed_generation が違う", func(_ *Workload, state *WorkloadState) { state.ObservedGeneration = 8 }},
 		{"observed_spec_version が違う", func(_ *Workload, state *WorkloadState) { state.ObservedSpecVersion = intPointer(2) }},
 		{"observed_spec_version が NULL と値", func(workload *Workload, _ *WorkloadState) { workload.ObservedSpecVersion = nil }},
-		{"reasons が空でない", func(workload *Workload, _ *WorkloadState) { workload.ReasonsEmpty = false }},
+		{"reasons の中身が違う", func(_ *Workload, state *WorkloadState) { state.Reasons[0].Code = "oom_killed" }},
+		{"reasons の数が違う", func(_ *Workload, state *WorkloadState) { state.Reasons = nil }},
+		{"settled_generation が違う", func(_ *Workload, state *WorkloadState) { other := int64(8); state.SettledGeneration = &other }},
+		{"settled_generation が NULL と値", func(workload *Workload, _ *WorkloadState) { workload.SettledGeneration = nil }},
+		{"unready_since が違う", func(_ *Workload, state *WorkloadState) { other := since.Add(time.Second); state.UnreadySince = &other }},
+		{"unready_since が NULL と値", func(_ *Workload, state *WorkloadState) { state.UnreadySince = nil }},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name+"なら一致しない", func(test *testing.T) {
 			workload, changed := base, state
+			changed.Reasons = append([]Reason{}, state.Reasons...)
 			testCase.mutate(&workload, &changed)
 			if workload.Matches(changed) {
 				test.Error("一致しないはずです")
