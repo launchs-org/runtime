@@ -12,8 +12,8 @@
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
 | runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 8a(`api_permissions`、Workload の鍵の確認、回数の制限)。段階 7b(ログの一覧と追尾の API)。段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
-| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 8b(Workload の鍵を作って渡す)。段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
-| watcher | Kubernetes → DB(状態の書き戻し) | 段階 8b(古い版の鍵を使えなくする)。段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 8b(Workload の鍵を作って渡す)。段階 6(Route の Ingress)。段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
+| watcher | Kubernetes → DB(状態の書き戻し) | 段階 8b(古い版の鍵を使えなくする)。段階 6(Route の状態)。段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | Fluent Bit からログを受け取って DB に書く(Kubernetes は使わない)。リーダーの1台が、パーティションの作成と古いログの片付けも行う | 段階 7a(受け取りと片付け。取得の API は 7b) |
 | backend | PaaS | 未着手 |
 
@@ -150,7 +150,7 @@ dev-docs/             開発者向けドキュメント
 ## ログの収集と保存(段階 7a)
 
 - 各ノードの Fluent Bit(`fluent-bit/`)が `/var/log/containers` を読み、Pod のラベルを付けて(組み込みのフィルタだけ。Lua は使わない)、logger の `POST /ingest` に JSON の配列で送る。読むのは Tenant の namespace(`*_t-*_*.log`)のファイルだけ。行は CRI の形(時刻、stream、P か F、本文)を1行ずつ読み、つなぎ直さない(つなぐと、改行なしで出し続けるコンテナ 1 つで Fluent Bit が落ちる)。続きがある行には `partial` の印を付けて保存し、つなぐのは使う側にする。ラベルを取れなかったものも Fluent Bit では捨てず、logger が実行基盤の印(`app.kubernetes.io/managed-by=runner`)とラベルを確かめて、捨てた数に入れる。
-- logger は全台で受け取る。鍵(`LOGGER_INGEST_KEY`、32 文字以上)を一定時間で比べ、1件ずつ検証して(ラベル、UUID、stream、時刻、行の長さ)、通ったものを、列ごとの配列を渡す1つの `INSERT ... SELECT ... FROM unnest(...)`(行の数で SQL の文が変わらない)でまとめて書いてから 200 を返す。1件の不正で、同じ本文の他の行は巻き込まない。鍵が違えば 401、JSON の書き方の誤りは 400、16MiB を超えたら 413。本文の受信が途中で切れた、時間切れ、DB に書けない、同時に処理する本文(8 つ)を超えたときは 503。配列は1件ずつ読む。断った 401、400、413、503 は、1 分に 1 回、その間の数をまとめた警告に出し、呼び出しの数と応答時間は `shared/httpobserve`(runner と共通)が記録する。Fluent Bit は 5xx と 408 と 429 を送り直し、それ以外の 4xx は送り直さずに捨てる。
+- logger は全台で受け取る。鍵(`LOGGER_INGEST_KEY`、32 文字以上)を一定時間で比べ、1件ずつ検証して(ラベル、UUID、stream、時刻、行の長さ)、通ったものを、列ごとの配列を渡す1つの `INSERT ... SELECT ... FROM unnest(...)`(行の数で SQL の文が変わらない)でまとめて書いてから 200 を返す。1件の不正で、同じ本文の他の行は巻き込まない。鍵が違えば 401、JSON の書き方の誤りは 400、16MiB を超えたら 413。本文の受信が途中で切れた、時間切れ、DB に書けない、同時に処理する本文(8 つ)を超えて 5 秒待っても空かないときは 503。配列は1件ずつ読む。断った 401、400、413、503 は、1 分に 1 回、その間の数をまとめた警告に出し、呼び出しの数と応答時間は `shared/httpobserve`(runner と共通)が記録する。Fluent Bit は 5xx と 408 と 429 を送り直し、それ以外の 4xx は送り直さずに捨てる。
 - 日ごと(UTC)のパーティション `logs_YYYYMMDD` は、logger が作る。名前と範囲は `model.Day` が日付から組み立て、外からの文字列は SQL に入れない。リーダーの logger が、起動時と 10 分ごとに、今日から 2 日先までを作る。受け取りで、行の日のパーティションが無ければ(保存期間の中の日だけ)その場で作る。同時に作っても、`pg_advisory_xact_lock` で順番にするので壊れない。
 - リーダーの logger は、保存期間(`LOG_RETENTION_DAYS`)を過ぎた日のパーティションを丸ごと捨てる(`lock_timeout` で、ロックを取れなければ次の回に回す。捨てる前に DB の時計と比べ、5 分より違えば捨てずに警告する)。`tenants` に無い Tenant のログは、索引の飛ばし読み(再帰 CTE)で Tenant の ID を集め、Tenant ごとに小さく分けて、消し終わるまで(1 回の仕事の時間の上限まで)続けて消す。リーダーの選出は reconciler、watcher と同じ(`shared/database` の `Leader`)。
 - 受け取った中身(利用者のログ)は、logger 自身のログ、エラー、トレースに出さない。
@@ -188,6 +188,9 @@ dev-docs/             開発者向けドキュメント
 - runner は `routes` を DB に書く。host と path は使える文字を並べて許す(`runner/src/model/route_address.go`)。Ingress コントローラーが path をルールの文にそのまま埋め込むので、バッククォートなどを通すと、他の Tenant の host を奪えるため。
 - 作成と付け替えは、向け先の Workload を `FOR SHARE` でロックし、今の版の http のポートかを確かめる。Workload の削除、デプロイ、巻き戻しは、Workload を `FOR UPDATE` でロックした後に、向いている Route(削除を受け付けたものは除く)を確かめて 409 にする。
 - `generation` と `observed_generation` が違う間、API は `creating` を返す(付け替えた直後に、古い向け先のまま `ready` と返さないため)。
+- reconciler の Step `route`(Volume の後、Workload の前): Ingress(名前は `r-` + ID)を作る、置き換える、消す。path は `Exact` の `/api` と `Prefix` の `/api/` の2つに分ける(Traefik の `Prefix` は文字列の前方一致のため)。優先順位は注釈 `traefik.ingress.kubernetes.io/router.priority` で、path の長い方を勝たせる。種類は `INGRESS_CLASS_NAME`(空ならクラスタの既定)。向け先のポートの番号は、反映し終わった版(`observed_spec_version`)のものを先に使う。
+- watcher の Step `route`(Workload の前): Ingress の注釈 `launchs.org/route-generation` が `routes.generation` と同じなら `ready`。削除を受け付けた行は、Ingress が無くなってから消す。Route の行が残っている間は、向け先の Workload の行を消さない(外部キーがあるため)。
+- 検証用の k3s は、付属の Traefik を使い、その HTTP の入口を `127.0.0.1:18084`(スロット 1 は 18085)に出す。
 
 ## API の認証
 

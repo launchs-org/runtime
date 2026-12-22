@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-23 04:29 JST
+最終更新: 2026-12-23 04:36 JST
 
 [← コードの索引](README.md)
 
@@ -76,6 +76,22 @@ reconciler が使う Kubernetes の操作を持つ
 | `Client.resumeJob` | メソッド | 止めてある Job を動かす |
 | `checkJobOwner` | 関数 | Job がこの Workload のもので、消している途中でないことを確かめる |
 | `Client.DeleteJob` | メソッド | Job を Foreground で消す |
+
+### [route.go](../../../reconciler/src/cluster/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RouteClient` | 構造体 | Route を Ingress にする操作 |
+| `NewRouteClient` | 関数 | RouteClient を作る |
+| `RouteClient.ingressManifest` | メソッド | Route の Ingress を組み立てる |
+| `ingressPaths` | 関数 | path の前方一致を、`/` で区切った部分ごとに比べる形で返す |
+| `RouteClient.ApplyRoute` | メソッド | Ingress を作るか、違いがあれば置き換える |
+| `RouteClient.createIngress` | メソッド | 行がまだあることを確かめて Ingress を作り、作った後でもう一度確かめる |
+| `RouteClient.exposedPorts` | メソッド | 向け先の Service が今受けている TCP の番号を返す |
+| `Client.routedTo` | メソッド | name の Workload の Service を指している、実行基盤の Ingress が残っているかを返す |
+| `mergeIngress` | 関数 | 今の Ingress の spec と、こちらが付けるラベルと注釈を、あるべき姿にしたものと、違いがあったかを返す |
+| `withEntries` | 関数 | current の写しに entries を上書きしたものを返す |
+| `RouteClient.DeleteRoute` | メソッド | Ingress を消す |
 
 ### [tenant.go](../../../reconciler/src/cluster/tenant.go)
 
@@ -287,6 +303,17 @@ reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通
 | `restoreProbes` | 関数 | DB の行から、実際に使う readiness と liveness を決める |
 | `restoreProbe` | 関数 | DB の1つの確認を、反映する確認にする |
 
+### [route.go](../../../reconciler/src/model/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Route` | 構造体 | 反映するべき Route と、その向け先 |
+| `Route.Namespace` | メソッド | Route がある namespace 名を返す |
+| `Route.Action` | メソッド | この Route にこの回に行うことを決める |
+| `Route.ServicePort` | メソッド | 向ける先の Service のポートの番号を返す |
+| `Route.httpPort` | メソッド | Route が指す name の http のポートの番号を返す |
+| `Route.Priority` | メソッド | 複数の Route が当たるときの優先順位(大きい方が勝つ)を返す |
+
 ### [spec_fingerprint.go](../../../reconciler/src/model/spec_fingerprint.go)
 
 | 名前 | 種類 | 何をするか |
@@ -360,6 +387,18 @@ reconciler が使う DB の操作を持つ
 | `WorkloadRepository.MarkJobStarted` | メソッド | job の実行を始めることを DB に残す(job_started_at。最初の時刻を残す) |
 | `WorkloadRepository.JobWanted` | メソッド | job の行がまだあり、Workload も Tenant も削除を受け付けておらず、結果が記録されていないかを返す |
 
+### [route.go](../../../reconciler/src/repository/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `routeView` | 構造体 | reconciler が読む routes の列と、Tenant の状態、向け先の Workload のポート |
+| `RouteRepository` | 構造体 | 反映するべき Route を DB から読む |
+| `NewRouteRepository` | 関数 | RouteRepository を作る |
+| `RouteRepository.query` | メソッド | routes に Tenant を結合した問い合わせ |
+| `RouteRepository.List` | メソッド | すべての Route を、向け先の今の版と前の版のポートと一緒に、作った順に返す |
+| `decodePorts` | 関数 | specs の ports を読む |
+| `RouteRepository.Wanted` | メソッド | Route の行がまだあり、Route も Tenant も削除を受け付けていないかを返す |
+
 ### [tenant.go](../../../reconciler/src/repository/tenant.go)
 
 | 名前 | 種類 | 何をするか |
@@ -421,6 +460,18 @@ reconciler の手順(DB のあるべき状態を Kubernetes に反映する仕�
 | `JobStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `JobStep.Run` | メソッド | すべての job を反映する |
 | `JobStep.reconcile` | メソッド | 1つの job を反映する |
+
+### [route.go](../../../reconciler/src/service/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RouteSource` | interface | 反映するべき Route を読む(repository が満たす) |
+| `RouteCluster` | interface | Route を Kubernetes に反映する操作(cluster が満たす) |
+| `RouteStep` | 構造体 | Route を反映する仕事(shared/service の Step) |
+| `NewRouteStep` | 関数 | RouteStep を作る |
+| `RouteStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `RouteStep.Run` | メソッド | すべての Route を反映する |
+| `RouteStep.reconcile` | メソッド | 1つの Route を反映する |
 
 ### [tenant.go](../../../reconciler/src/service/tenant.go)
 
