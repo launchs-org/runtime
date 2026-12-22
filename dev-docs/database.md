@@ -103,7 +103,7 @@ DB とクラスタの取り違えを防ぐための、1行だけのテーブル�
 
 ### specs
 
-作ったら変えない(UPDATE しない)。
+作ったら変えない(UPDATE しない)。古い版の行は、reconciler が消す(ConfigMap と Secret を先に消す必要があるため。DELETE だけの例外)。
 
 | 列 | 型 | 書く | 内容 |
 |---|---|---|---|
@@ -196,7 +196,7 @@ Workload の鍵。DB にはハッシュだけを持つ。
 - 使えなくするのは watcher。今の版でなく、その版の Instance がもう無い鍵に `revoked_at` を入れる。巻き戻すと、その版の鍵は使えなくなっているので、reconciler が新しい鍵を作る。
 - 使える鍵(`revoked_at` が NULL)は、`(workload_id, spec_version)` ごとに1つ(部分一意索引)。
 - 鍵の文字列は `lk_<鍵の ID>_<32 バイトの base64url>`。後ろは、鍵の ID を `SECRET_ENCRYPTION_KEY` から導いた鍵で HMAC-SHA256 にした値(reconciler が Secret を読まずに、同じ鍵を渡し直せるように)。runner は鍵の ID で行を探し、ハッシュを比べ、`revoked_at` が NULL で、Workload と Tenant が削除中でなく、終わった job でないことを確かめる。値が推測できず十分に長いので、パスワードのような遅いハッシュ(bcrypt など)は使わない。
-- Workload の行を消すと CASCADE で消え、鍵は使えなくなる。
+- Workload の行を消すと CASCADE で消え、鍵は使えなくなる。使えなくなった鍵の行は、reconciler が、鍵の Secret を消した後に消す。
 
 ### logs
 

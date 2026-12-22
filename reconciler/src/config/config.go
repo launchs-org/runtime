@@ -29,6 +29,9 @@ type Config struct {
 	StorageClassName       string // 専有の Volume のストレージクラス。空ならクラスタの既定
 	SharedStorageClassName string // 共有の Volume のストレージクラス。空ならクラスタの既定
 	IngressClassName       string // Route の Ingress の種類。空ならクラスタの既定
+
+	CleanupInterval  time.Duration // DB に無いものと、古い版を片付ける間隔
+	SpecHistoryLimit int           // Workload ごとに残す Spec の版の数
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無い場合や、値が不正な場合はエラーを返す。
@@ -67,7 +70,24 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("MAX_PODS_PER_TENANT は 1 以上の整数にしてください: %q", os.Getenv("MAX_PODS_PER_TENANT"))
 	}
 	cfg.MaxPodsPerTenant = maxPods
+	if cfg.CleanupInterval, cfg.SpecHistoryLimit, err = loadCleanup(); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+// loadCleanup は、片付けの間隔と、残す版の数を環境変数から読む。
+func loadCleanup() (time.Duration, int, error) {
+	interval, err := time.ParseDuration(getEnv("CLEANUP_INTERVAL", "1m"))
+	if err != nil || interval <= 0 {
+		return 0, 0, fmt.Errorf("CLEANUP_INTERVAL は 1m のような正の時間にしてください: %q", os.Getenv("CLEANUP_INTERVAL"))
+	}
+	// 1 より小さいと、一番大きい版まで消えて、次のデプロイで同じ番号が使われてしまう
+	keep, err := strconv.Atoi(getEnv("SPEC_HISTORY_LIMIT", "10"))
+	if err != nil || keep < 1 || keep > math.MaxInt32 {
+		return 0, 0, fmt.Errorf("SPEC_HISTORY_LIMIT は 1 以上の整数にしてください: %q", os.Getenv("SPEC_HISTORY_LIMIT"))
+	}
+	return interval, keep, nil
 }
 
 // loadNetworkRules は、通信の制限の決まりを環境変数から読む。どれも必須で、既定値は持たせない。

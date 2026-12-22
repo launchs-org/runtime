@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestConfig_LoadRequiresDatabaseURL は、接続文字列が無ければ起動を止めることを確かめる。
@@ -166,5 +167,22 @@ func TestConfig_LoadAPIAccess(test *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestConfig_LoadCleanup は、片付けの既定値と、不正な値を断ることを確かめる。
+func TestConfig_LoadCleanup(test *testing.T) {
+	setRequiredEnv(test)
+	cfg, err := Load()
+	if err != nil || cfg.CleanupInterval != time.Minute || cfg.SpecHistoryLimit != 10 {
+		test.Fatalf("既定は 1 分と 10 個のはずが %v、%d、%v でした", cfg.CleanupInterval, cfg.SpecHistoryLimit, err)
+	}
+	for _, broken := range [][2]string{{"CLEANUP_INTERVAL", "0s"}, {"CLEANUP_INTERVAL", "x"}, {"SPEC_HISTORY_LIMIT", "0"}, {"SPEC_HISTORY_LIMIT", "x"}} {
+		test.Run(broken[0]+" が "+broken[1]+" なら失敗する", func(test *testing.T) {
+			test.Setenv(broken[0], broken[1])
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), broken[0]) {
+				test.Errorf("名前を出して失敗するはずが %v でした", err)
+			}
+		})
 	}
 }

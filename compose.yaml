@@ -117,6 +117,9 @@ services:
       SHARED_STORAGE_CLASS_NAME: ${SHARED_STORAGE_CLASS_NAME:-}
       # Route の Ingress の種類(IngressClass の名前)。空ならクラスタの既定
       INGRESS_CLASS_NAME: ${INGRESS_CLASS_NAME:-}
+      # DB に行の無いものと、古い版の ConfigMap と Secret を片付ける間隔と、残す版の数
+      CLEANUP_INTERVAL: ${CLEANUP_INTERVAL:-}
+      SPEC_HISTORY_LIMIT: ${SPEC_HISTORY_LIMIT:-}
       # Tenant の Pod の数の上限(ResourceQuota の pods)。空なら既定値(50)
       MAX_PODS_PER_TENANT: ${MAX_PODS_PER_TENANT:-}
 

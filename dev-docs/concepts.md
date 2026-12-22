@@ -362,7 +362,7 @@ PaaS が指定できる値の上限。環境変数で変えられ、超えた値
 - Tenant、Workload、Volume、Route は、どれも同じ流れで消す。runner が行を `deleting` にし、reconciler が Kubernetes に削除を指示し、watcher が消え終わったことを確かめて行を消す。作成も同じく、watcher が使える状態になったのを確かめて `ready`(Workload は `running` など)にする。
 - Workload の Kubernetes のもの(ConfigMap、Secret、Service)には、Deployment(か Job)を持ち主とする ownerReferences を付ける。持ち主を消せば、残りは Kubernetes が消す。
 - 消し終わったことを watcher が確認して、DB の行を消す。
-- 古い版の ConfigMap と Secret は、直近の何個かだけを残して消す(後で実装する)。
+- 古い版の ConfigMap、Secret、`specs` の行は、今の版と、新しい方から 10 個(環境変数 `SPEC_HISTORY_LIMIT`)だけを残して消す。消した版には巻き戻せない(404)。
 
 ## 実行基盤自身の監視
 

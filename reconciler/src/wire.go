@@ -112,6 +112,8 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 		reconcilerservice.NewRouteStep(repository.NewRouteRepository(db), cluster.NewRouteClient(clusterClient, cfg.IngressClassName), tenantResults),
 		reconcilerservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, secrets, tenantResults),
 		reconcilerservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, secrets, tenantResults, now),
+		// 反映の後に、余ったものを片付ける
+		reconcilerservice.NewCleanupStep(repository.NewCleanupRepository(db), clusterClient, reconcilerservice.CleanupSettings{Interval: cfg.CleanupInterval, Keep: cfg.SpecHistoryLimit}, now),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
 	return &application{telemetry: monitoring, leader: leader, loop: loop}, nil
