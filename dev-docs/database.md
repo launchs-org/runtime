@@ -1,5 +1,7 @@
 # DB の設計
 
+最終更新: 2026-12-22 14:53 JST
+
 実行基盤の PostgreSQL のテーブル。設計は `dev-docs/concepts.md`、API は `runner/docs/openapi.yaml` にある。2026-12-19 時点の設計で、今のコード(`deployments` テーブル)はまだこの形になっていない。
 
 ## 決まり

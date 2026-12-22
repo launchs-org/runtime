@@ -1,8 +1,41 @@
 # launchs
 
+最終更新: 2026-12-22 18:43 JST
+
 Kubernetes を隠して、コンテナを簡単に動かすための実行基盤です。Tenant の中に Workload、Volume、Route を宣言すると、実行基盤がそのとおりに動かし続けます。将来は、この上に PaaS(backend)を作ります。
 
-設計は [dev-docs/concepts.md](dev-docs/concepts.md)、実装の順番は [dev-docs/plan.md](dev-docs/plan.md) にあります。**今は段階 0(土台)まで**で、API は認証と `/healthz` だけです。
+今は、Tenant と Workload(作成、台数の変更、デプロイ、巻き戻し、再起動、状態の判断)まで動きます。job、Volume、Route、ログはこれからです([実装の順番](dev-docs/plan.md))。
+
+- [開発に加わる人へ](#開発に加わる人へ)
+- [必要なもの](#必要なもの)
+- [検証用クラスタで試す](#検証用クラスタで試す)
+- [テスト](#テスト)
+- [普段の環境で起動する](#普段の環境で起動する)
+- [認証](#認証)
+- [環境変数](#環境変数)
+
+## 開発に加わる人へ
+
+**[開発ガイド](dev-docs/guide/README.md)** を上から読めば、環境を作り、コードを直し、PR を出すところまで進めます。
+
+| 知りたいこと | 文書 |
+|---|---|
+| 何をするものか、用語 | [全体像](dev-docs/guide/01-overview.md) |
+| 環境の作り方 | [環境を作る](dev-docs/guide/02-setup.md) |
+| どこに何のファイルがあるか | [ファイルの場所](dev-docs/guide/03-repository.md) |
+| 層の分け方と処理の流れ | [アーキテクチャ](dev-docs/guide/04-architecture.md) |
+| 書き方と名前の付け方 | [コーディング規約と命名規則](dev-docs/guide/05-coding.md) |
+| API や DB の列の足し方 | [変更の作り方](dev-docs/guide/06-recipes.md) |
+| テストの仕方、検証環境の立ち上げ方 | [テストと検証](dev-docs/guide/07-testing.md) |
+| コミット、pre-commit、PR、CI | [ブランチから PR まで](dev-docs/guide/08-workflow.md) |
+| 環境の違いと環境変数 | [環境と設定](dev-docs/guide/09-environments.md) |
+| 本番への出し方 | [本番に出す](dev-docs/guide/10-production.md) |
+| エラーの直し方 | [困ったとき](dev-docs/guide/11-troubleshooting.md) |
+| この関数は何をするか | [コードの索引](dev-docs/guide/code/README.md) |
+
+設計の正は [concepts.md](dev-docs/concepts.md)(目指す形)と [architecture.md](dev-docs/architecture.md)(今の形)です。
+
+## サービス
 
 | サービス | 役割 |
 |---|---|
@@ -38,7 +71,7 @@ task e2e             # 検証用クラスタを立てて E2E テストを実行�
 
 main へは PR を通して取り込みます。品質の仕組みとレビューの決まりは [dev-docs/review.md](dev-docs/review.md)、実装規約は [dev-docs/conventions.md](dev-docs/conventions.md) にあります。
 
-開発と検証の詳しい手順は [dev-docs/develop.md](dev-docs/develop.md) にあります。
+詳しい手順は [テストと検証](dev-docs/guide/07-testing.md) にあります。
 
 ## 普段の環境で起動する
 
@@ -47,7 +80,7 @@ task up            # PostgreSQL と実行基盤を Docker で起動
 task down          # 停止
 ```
 
-**kubeconfig の current-context のクラスタにつながります。** 起動ログの「Kubernetes 接続先」を確認してください。切り替える場合は `.env` に書きます。
+**kubeconfig の current-context のクラスタにつながります。** 起動ログの「Kubernetes 接続先」を確認してください。切り替える場合は `.env` に書きます。`SECRET_ENCRYPTION_KEY`、`EGRESS_BLOCKED_CIDRS`、`INGRESS_NAMESPACE` は必須です([書き方](dev-docs/guide/09-environments.md#普段の環境を使う))。
 
 ## 認証
 
@@ -55,10 +88,14 @@ task down          # 停止
 
 ## 環境変数
 
+主なものです。全部は [環境と設定](dev-docs/guide/09-environments.md#環境変数) にあります。
+
 | 名前 | デフォルト | 内容 |
 |---|---|---|
 | `PAAS_API_KEY` | ローカル開発用の値 | PaaS の鍵(runner) |
 | `SECRET_ENCRYPTION_KEY` | なし(必須) | 秘密の値を暗号化する鍵(runner)と復号する鍵(reconciler)。同じ値にする。base64 で 32 バイト(`openssl rand -base64 32`)。`.env` に書く |
+| `EGRESS_BLOCKED_CIDRS` | なし(必須) | 利用者のコンテナから塞ぐ範囲(reconciler)。カンマ区切りの CIDR |
+| `INGRESS_NAMESPACE` | なし(必須) | Ingress コントローラーの namespace(reconciler) |
 | `RUNTIME_CLASS_NAME` | 空 | 利用者のコンテナを隔離するための RuntimeClass の名前(reconciler。gVisor など)。空なら隔離せずに動かし、起動時に警告を出す |
 | `REGISTRY_ALLOWED_CIDRS` | 空 | レジストリへの接続を、公開のアドレスでなくても許す範囲(runner)。カンマ区切りの CIDR(例: `10.0.0.0/8,fd00::/8`)。空なら、内部のアドレス(ループバック、プライベート、リンクローカルなど)には接続しない。読めない値があれば起動しない |
 | `MAX_PODS_PER_TENANT` | `50` | Tenant の Pod の数の上限(reconciler。ResourceQuota の `pods`) |
