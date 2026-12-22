@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-23 03:12 JST
+最終更新: 2026-12-23 03:22 JST
 
 [← コードの索引](README.md)
 
@@ -188,6 +188,26 @@ HTTP の入出力を担当する
 | `rollbackRequest` | 構造体 | POST /api/v1/workloads/{workload_id}/rollback の本文 |
 | `WorkloadController.rollback` | メソッド | POST /api/v1/workloads/{workload_id}/rollback |
 
+### [route.go](../../../runner/src/controller/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RouteService` | interface | controller が必要とする Route の手順(service.RouteService が満たす) |
+| `RouteController` | 構造体 | Route の API を担当する |
+| `NewRouteController` | 関数 | RouteController を作る |
+| `createRouteRequest` | 構造体 | Route の作成の本文 |
+| `retargetRouteRequest` | 構造体 | 付け替えの本文 |
+| `routeResponse` | 構造体 | Route の応答(runner/docs/openapi.yaml の Route) |
+| `newRouteResponse` | 関数 | Route を応答の形にする |
+| `RouteController.create` | メソッド | POST /api/v1/tenants/{tenant_id}/routes |
+| `RouteController.get` | メソッド | GET /api/v1/routes/{route_id} |
+| `RouteController.list` | メソッド | GET /api/v1/tenants/{tenant_id}/routes |
+| `RouteController.retarget` | メソッド | PATCH /api/v1/routes/{route_id} |
+| `RouteController.remove` | メソッド | DELETE /api/v1/routes/{route_id} |
+| `respondRoute` | 関数 | 手順の結果を、Route かエラーの応答にする |
+| `routeIDFrom` | 関数 | パスの route_id を読む |
+| `writeRouteError` | 関数 | Route に関わるエラーを HTTP の番号とエラーの形にする |
+
 ### [router.go](../../../runner/src/controller/router.go)
 
 | 名前 | 種類 | 何をするか |
@@ -277,6 +297,7 @@ HTTP の入出力を担当する
 | `writeWorkloadError` | 関数 | Workload に関わるエラーを HTTP の番号とエラーの形にする |
 | `specFields` | 構造体 | Spec の入力の誤りを、応答の details のどの項目の場所として返すかを決める |
 | `writeSpecError` | 関数 | writeWorkloadError の本体 |
+| `writeRelationConflict` | 関数 | Workload に関わる Route と Volume のために断ったエラーなら、応答を書いて true を返す |
 
 ### [workload_body.go](../../../runner/src/controller/workload_body.go)
 
@@ -531,6 +552,53 @@ runner だけが使うモデルを持つ
 | `ResourcesInput` | 構造体 | API で受け取った資源 |
 | `Resources` | 構造体 | 1つの Instance に確保する資源 |
 | `newResources` | 関数 | 資源を確かめて作る |
+
+### [route.go](../../../runner/src/model/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RouteStatus` | 型 | API で返す Route の状態 |
+| `NewRouteID` | 関数 | 新しい Route の ID(UUID v7)を発行する |
+| `ParseRouteID` | 関数 | 文字列を Route の ID として読む |
+| `RouteInput` | 構造体 | API で受け取った Route の作成の要求 |
+| `RouteChange` | 構造体 | API で受け取った付け替えの要求 |
+| `RouteRecord` | 構造体 | DB の1行と Route を行き来するための値 |
+| `Route` | 構造体 | クラスタの外からの HTTP の入口 |
+| `NewRoute` | 関数 | 作成の要求を確かめて、Route を作る |
+| `routeWorkloadID` | 関数 | 本文の workload_id を読む |
+| `RestoreRoute` | 関数 | DB から読んだ行を Route に戻す |
+| `Route.Record` | メソッド | DB に書くための値を返す |
+| `Route.Status` | メソッド | API で返す状態を決める |
+| `Route.Reason` | メソッド | 状態の理由を返す |
+| `Route.Cursor` | メソッド | この Route を最後に返した一覧の続きの位置を返す |
+| `Route.Retarget` | メソッド | 向け先を付け替える |
+| `Route.RequestDelete` | メソッド | 削除を受け付けた印を付ける |
+
+### [route_address.go](../../../runner/src/model/route_address.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `newRouteHost` | 関数 | 公開するホスト名を確かめ、小文字にして返す |
+| `newRoutePath` | 関数 | パスを確かめ、末尾の / を取って返す |
+
+### [route_cursor.go](../../../runner/src/model/route_cursor.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RouteCursor` | 構造体 | Route の一覧の続きの位置 |
+| `RouteCursor.Encode` | メソッド | 中身を見せない文字列にする |
+| `DecodeRouteCursor` | 関数 | Encode した文字列を元に戻す |
+| `RoutePage` | 構造体 | Route の一覧の1ページ分 |
+| `RouteQuery` | 構造体 | Route の一覧の条件 |
+
+### [route_target.go](../../../runner/src/model/route_target.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RouteTarget` | 構造体 | Route の向け先にする Workload の、今の様子 |
+| `RouteTarget.Accept` | メソッド | この Workload の port に Route を向けてよいかを確かめる |
+| `hasHTTPPort` | 関数 | ports に、その name の http のポートがあるかを返す |
+| `CheckRoutedPorts` | 関数 | これから動かす版の ports に、Route が使っているポート(routed)がすべてあるかを確かめる |
 
 ### [spec.go](../../../runner/src/model/spec.go)
 
@@ -821,6 +889,35 @@ runner が使う DB の操作を持つ
 | `lockedVolumes` | 関数 | mounts が指す Volume の行を FOR UPDATE でロックする(同時に2つの Workload が、同じ専有のVolume を使わないようにするため) |
 | `checkMounts` | 関数 | Workload が mounts を持ってよいかを確かめる |
 
+### [route.go](../../../runner/src/repository/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `routeRow` | 構造体 | routes の行のうち、runner が書く列(dev-docs/database.md) |
+| `routeRow.TableName` | メソッド | GORM に、この構造体が routes テーブルの行であることを伝える |
+| `routeView` | 構造体 | API で返すために読む行 |
+| `routeView.route` | メソッド | 読んだ行を model の値に戻す |
+| `newRouteRow` | 関数 | model の Route から、書く行を作る |
+| `RouteRepository` | 構造体 | runner が使う routes テーブルの操作 |
+| `NewRouteRepository` | 関数 | RouteRepository を作る |
+| `routeQuery` | 関数 | Route を Tenant の状態つきで読む問い合わせ |
+| `RouteRepository.Create` | メソッド | Tenant と向け先の Workload をロックして確かめ、Route を保存する |
+| `claimHost` | 関数 | 同じ host の作成を順番にし、他の Tenant が使っていないかを確かめる |
+| `routeInsertError` | 関数 | 挿入の失敗を、破った制約から、host か path の重なりのエラーにする |
+| `checkRouteTarget` | 関数 | 向け先の Workload を FOR SHARE でロックし、Route を受けられるかを確かめる |
+| `RouteRepository.Get` | メソッド | Route を読む |
+| `RouteRepository.List` | メソッド | 条件に合う Route を、作った順に cursor の続きから最大 Limit 件読む |
+
+### [route_change.go](../../../runner/src/repository/route_change.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RouteRepository.Update` | メソッド | Tenant → Route → 向け先の Workload の順にロックして読み、change を適用して保存する |
+| `readRoute` | 関数 | 1行を読む |
+| `routedPorts` | 関数 | Workload に向いている Route が使っているポートの name を返す |
+| `checkRoutedPorts` | 関数 | これから動かす版の ports に、Route が使っているポートがあるかを確かめる |
+| `checkDelete` | 関数 | 削除を新しく受け付けるときに、向いている Route が無いかを確かめる |
+
 ### [spec.go](../../../runner/src/repository/spec.go)
 
 | 名前 | 種類 | 何をするか |
@@ -1004,6 +1101,19 @@ runner の手順を組み立てる
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `WorkloadService.Rollback` | メソッド | 動かす版を、これまでの版のどれかに向け直す |
+
+### [route.go](../../../runner/src/service/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RouteStore` | interface | service が必要とする Route の保存の操作(repository が満たす) |
+| `RouteService` | 構造体 | Route の作成、取得、一覧、付け替え、削除の手順を組み立てる |
+| `NewRouteService` | 関数 | RouteService を作る |
+| `RouteService.Create` | メソッド | Tenant の中に Route を作る |
+| `RouteService.Get` | メソッド | Route を返す |
+| `RouteService.List` | メソッド | query の条件に合う Route を1ページ分返す |
+| `RouteService.Retarget` | メソッド | 向け先を付け替える |
+| `RouteService.Delete` | メソッド | Route の削除を受け付ける |
 
 ### [spec.go](../../../runner/src/service/spec.go)
 

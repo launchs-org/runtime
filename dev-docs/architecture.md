@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-22 19:02 JST
+最終更新: 2026-12-23 02:54 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -182,6 +182,12 @@ dev-docs/             開発者向けドキュメント
 
 - Spec の `mounts` は `spec_mounts` に持つ。Workload の作成、デプロイ、巻き戻しは、Tenant → Volume(`FOR UPDATE`)→ Workload の順にロックして、Volume の有無、専有の使用中、台数を確かめる(`model.CheckMounts`)。台数を増やすときも確かめる。使われている Volume の削除は 409。今の版への反映が終わるまでは、最後に反映が終わった後で今の版から外れた版(`superseded_versions`)の mounts も使用中とみなす(その Instance がまだ書いていることがあるため)。終わった job は数えない。
 - reconciler は PVC を Pod にマウントし、専有の Volume を使う Deployment は `Recreate` にする。
+
+## Route(段階 6)
+
+- runner は `routes` を DB に書く。host と path は使える文字を並べて許す(`runner/src/model/route_address.go`)。Ingress コントローラーが path をルールの文にそのまま埋め込むので、バッククォートなどを通すと、他の Tenant の host を奪えるため。
+- 作成と付け替えは、向け先の Workload を `FOR SHARE` でロックし、今の版の http のポートかを確かめる。Workload の削除、デプロイ、巻き戻しは、Workload を `FOR UPDATE` でロックした後に、向いている Route(削除を受け付けたものは除く)を確かめて 409 にする。
+- `generation` と `observed_generation` が違う間、API は `creating` を返す(付け替えた直後に、古い向け先のまま `ready` と返さないため)。
 
 ## API の認証
 

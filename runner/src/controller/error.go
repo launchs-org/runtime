@@ -28,6 +28,11 @@ const (
 	codeVolumeInUse          = "volume_in_use"
 	codeVolumeNotFound       = "volume_not_found"
 	codeDedicatedVolumeCount = "dedicated_volume_count"
+	codeHostTaken            = "host_taken"
+	codeRouteConflict        = "route_conflict"
+	codeRouteTargetIsJob     = "route_target_not_long_running"
+	codeRouteTargetsWorkload = "route_targets_workload"
+	codePortUsedByRoute      = "port_used_by_route"
 )
 
 // errorBody はエラーの応答の形 {error: {code, message, details}}。

@@ -249,3 +249,33 @@ Authorization: Bearer {{paasApiKey}}
 Content-Type: application/json
 
 { "name": "db", "type": "long_running", "count": 1, "spec": { "image": "nginx:1.27-alpine", "mounts": [ { "volume": "data", "path": "/data" } ] } }
+
+### 作った Route の ID
+@routeId = {{createRoute.response.body.$.id}}
+
+### Route を作る(host と path を、Workload の http のポートに向ける)
+# @name createRoute
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/routes
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "host": "api.example.com", "path": "/", "workload_id": "{{workloadId}}", "port": "web" }
+
+### Route の一覧(向け先で絞る)
+GET {{baseUrl}}/api/v1/tenants/{{tenantId}}/routes?workload_id={{workloadId}}
+Authorization: Bearer {{paasApiKey}}
+
+### Route を取得する
+GET {{baseUrl}}/api/v1/routes/{{routeId}}
+Authorization: Bearer {{paasApiKey}}
+
+### 向け先を付け替える
+PATCH {{baseUrl}}/api/v1/routes/{{routeId}}
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "workload_id": "{{workloadId}}", "port": "web" }
+
+### Route を削除する
+DELETE {{baseUrl}}/api/v1/routes/{{routeId}}
+Authorization: Bearer {{paasApiKey}}

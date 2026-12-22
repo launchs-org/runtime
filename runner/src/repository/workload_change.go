@@ -82,6 +82,9 @@ func (repo *WorkloadRepository) Update(ctx context.Context, id sharedmodel.Workl
 		if err := checkScale(tx, workload, changed); err != nil {
 			return err
 		}
+		if err := checkDelete(tx, workload, changed); err != nil {
+			return err
+		}
 		if err := saveWorkload(tx, workload, changed); err != nil {
 			return err
 		}
@@ -157,6 +160,9 @@ func (repo *WorkloadRepository) Deploy(ctx context.Context, id sharedmodel.Workl
 			return nil
 		}
 		if err := checkMounts(tx, change.Workload, change.Spec.Mounts); err != nil {
+			return err
+		}
+		if err := checkRoutedPorts(tx, id, change.Spec.Ports); err != nil {
 			return err
 		}
 		if err := insertSpec(tx, change.Spec); err != nil {
