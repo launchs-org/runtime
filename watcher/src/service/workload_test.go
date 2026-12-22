@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -152,8 +153,8 @@ func TestWorkloadStep_RunFailures(test *testing.T) {
 		store := &fakeWorkloadStore{workloads: []model.Workload{{ID: "a", Count: 2}, {ID: "b", Count: 2}}}
 		observer := &fakeWorkloadObserver{failOn: "a", observations: map[sharedmodel.WorkloadID]model.WorkloadObservation{"b": runningObservation()}}
 		err := NewWorkloadStep(store, observer, fixedNow()).Run(test.Context())
-		if err == nil || len(observer.observed) != 2 || len(store.updated) != 1 {
-			test.Errorf("両方を読み、b だけ書いて、失敗を返すはずが %v、%v、%v でした", observer.observed, store.updated, err)
+		if err == nil || !slices.Equal(observer.observed, []sharedmodel.WorkloadID{"a", "b", "b"}) || len(store.updated) != 1 {
+			test.Errorf("両方を読み、b だけ読み直して書いて、失敗を返すはずが %v、%v、%v でした", observer.observed, store.updated, err)
 		}
 	})
 	test.Run("一覧が読めなければ、何もせずに失敗する", func(test *testing.T) {

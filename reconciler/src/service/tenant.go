@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/launchs-org/reconciler/model"
+	sharedmodel "github.com/launchs-org/shared/model"
 )
 
 // TenantSource は、反映するべき Tenant を読む(repository が満たす)。
@@ -52,7 +53,7 @@ func (step *TenantStep) Run(ctx context.Context) error {
 	}
 	var failures []error
 	for _, tenant := range tenants {
-		if err := step.reconcile(ctx, tenant); err != nil {
+		if err := sharedmodel.CachedFirst(ctx, func(ctx context.Context) error { return step.reconcile(ctx, tenant) }); err != nil {
 			step.results.Fail(tenant.ID)
 			failures = append(failures, fmt.Errorf("Tenant %s の反映: %w", tenant.ID, err))
 		}

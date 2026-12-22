@@ -47,7 +47,7 @@ func (step *RouteStep) Run(ctx context.Context) error {
 	}
 	var failures []error
 	for _, route := range routes {
-		if err := step.observe(ctx, route); err != nil {
+		if err := sharedmodel.CachedFirst(ctx, func(ctx context.Context) error { return step.observe(ctx, route) }); err != nil {
 			failures = append(failures, fmt.Errorf("Route %s の確認: %w", route.ID, err))
 		}
 	}
@@ -68,12 +68,18 @@ func (step *RouteStep) observe(ctx context.Context, route model.Route) error {
 		if observation.Found {
 			return nil
 		}
+		if err := sharedmodel.RequireLive(ctx); err != nil {
+			return err
+		}
 		slog.InfoContext(ctx, "消え終わった Route の行を削除します", "route_id", route.ID.String(), "tenant_id", route.TenantID.String())
 		return step.store.Delete(ctx, route.ID)
 	}
 	state, known := observation.Judge(route)
 	if !known || route.Matches(state) {
 		return nil
+	}
+	if err := sharedmodel.RequireLive(ctx); err != nil {
+		return err
 	}
 	slog.InfoContext(ctx, "Route の状態を更新します", "route_id", route.ID.String(), "status", state.Status)
 	return step.store.UpdateState(ctx, route.ID, state)

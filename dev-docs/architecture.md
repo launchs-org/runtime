@@ -145,7 +145,7 @@ dev-docs/             開発者向けドキュメント
 - Pod: イメージは `image_digest`、トークンを渡さない、`enableServiceLinks: false`、seccomp RuntimeDefault、`capabilities.drop: [NET_RAW]`、RuntimeClass(環境変数 `RUNTIME_CLASS_NAME`。空なら付けず、起動時に警告)。メモリと一時的なディスクは requests と limits が同じ、CPU は requests だけ。env の値は ConfigMap か Secret の参照にし、直接書かない。command と args の `$` は `$$` にする。files は subPath で読み取り専用。Tenant の ResourceQuota には `pods`(環境変数 `MAX_PODS_PER_TENANT`、既定 50)が入る。
 - watcher の Step `workload` は Deployment と Pod だけを読む。`status`、`reasons`(空の配列)、`ready_count`、`observed_spec_version`、`observed_generation` を1回の更新で書き、`observed_generation` が新しい行は古い判断で上書きしない。`observed_generation` は、判断に使った行を読んだときの `generation`。`running` は、Deployment の世代、Pod のひな形の版、replicas、更新済みと使える数が、すべて今のものと count のとき。`stopped` は count が 0 で、動いている Instance(失敗と成功の Pod を除く。消えている途中は含む)が無く、Deployment があれば replicas も 0 で、controller が世代に追いついているとき。削除を受け付けた行は、Deployment も動いている Instance も無いことを確かめてから消す(読めなければ残す)。
 - reconciler は秘密の値を `SECRET_ENCRYPTION_KEY` で復号し、Secret を作るときだけ平文にする(`secret.Value` で包み、ログとエラーに出さない)。
-- `shared/kube` は、Kubernetes への呼び出しの QPS を 100、バーストを 200 にする(読み方を informer にするのは段階 9)。
+- `shared/kube` は、Kubernetes への呼び出しの QPS を 100、バーストを 200 にする(変化は watch で受け取る。下の「読み方(段階 9c)」)。
 
 ## ログの収集と保存(段階 7a)
 
@@ -205,6 +205,14 @@ dev-docs/             開発者向けドキュメント
 - 反映が終わっている(`settled_generation = generation`)`long_running` のうち、注釈のハッシュが今の作り方と違うものを、普段の反映と同じ `ApplyWorkload` で置き換え、入れ替えが終わるまで待つ。`MANIFEST_MIGRATION_PARALLEL` 個ずつ。
 - reconciler と同じリーダーのロックを取って動く(`database.Leader.RunOnce`)。古い reconciler が動いたままなら失敗する。
 - 終わらなければ `degraded`(`migration_failed`)を書いて次へ進み、成功で終わる。
+
+## 読み方(段階 9c)
+
+- reconciler と watcher は、リーダーの間だけ、印の付いたものを watch で受け取り、手元に写しを持つ(`shared/kube` の `StartCache`)。ConfigMap と Secret は対象にしない。
+- 1つずつの仕事は `shared/model` の `CachedFirst` で動かす。まず写しを読んで判断し、書く必要があったとき(`ErrNeedLive`)だけ、API を読んで最初からやり直す。写しは「何もしなくてよい」と判断するためだけに使うので、古くても反映が遅れるだけになる。
+- 写しを読んだ判断のまま Kubernetes に書くことは、HTTP の通信の直前(`readOnlyTransport`)で断る。DB に書く所は、直前で `RequireLive` を呼ぶ(watcher の状態の書き込みと行の削除、鍵の失効、job を始めた記録)。**watcher に書く所を足すときは、必ず呼ぶ。**
+- 写しに無いもの、写しができる前、写しで答えられない条件の一覧は、API を読む。
+- 片付け(9a)と作り方の移行(9b)は、いつも API を読む。
 
 ## API の認証
 

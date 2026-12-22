@@ -59,7 +59,7 @@ func (step *JobStep) Run(ctx context.Context) error {
 	}
 	var failures []error
 	for _, record := range records {
-		if err := step.reconcile(ctx, record); err != nil {
+		if err := sharedmodel.CachedFirst(ctx, func(ctx context.Context) error { return step.reconcile(ctx, record) }); err != nil {
 			failures = append(failures, fmt.Errorf("job %s の反映: %w", record.ID, err))
 		}
 	}
@@ -89,7 +89,12 @@ func (step *JobStep) reconcile(ctx context.Context, record model.JobRecord) erro
 		}
 		return step.cluster.ApplyJob(ctx, workload, record.StartedAt != nil, step.secrets.Open, model.JobGuards{
 			Wanted: func(ctx context.Context) (bool, error) { return step.source.JobWanted(ctx, record.ID) },
-			Start:  func(ctx context.Context) (bool, error) { return step.source.MarkJobStarted(ctx, record.ID, step.now()) },
+			Start: func(ctx context.Context) (bool, error) {
+				if err := sharedmodel.RequireLive(ctx); err != nil {
+					return false, err
+				}
+				return step.source.MarkJobStarted(ctx, record.ID, step.now())
+			},
 		})
 	default:
 		return nil

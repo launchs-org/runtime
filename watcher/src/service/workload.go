@@ -55,7 +55,7 @@ func (step *WorkloadStep) Run(ctx context.Context) error {
 	}
 	var failures []error
 	for _, workload := range workloads {
-		if err := step.observe(ctx, workload); err != nil {
+		if err := sharedmodel.CachedFirst(ctx, func(ctx context.Context) error { return step.observe(ctx, workload) }); err != nil {
 			failures = append(failures, fmt.Errorf("Workload %s の確認: %w", workload.ID, err))
 		}
 	}
@@ -82,6 +82,9 @@ func (step *WorkloadStep) observe(ctx context.Context, workload model.Workload) 
 		if observation.DeploymentFound || observation.InstanceCount > 0 {
 			return nil
 		}
+		if err := sharedmodel.RequireLive(ctx); err != nil {
+			return err
+		}
 		slog.InfoContext(ctx, "消え終わった Workload の行を削除します", "workload_id", workload.ID.String(), "tenant_id", workload.TenantID.String())
 		return step.store.Delete(ctx, workload.ID)
 	}
@@ -98,6 +101,9 @@ func (step *WorkloadStep) observe(ctx context.Context, workload model.Workload) 
 	}
 	if workload.Matches(state) {
 		return nil
+	}
+	if err := sharedmodel.RequireLive(ctx); err != nil {
+		return err
 	}
 	slog.InfoContext(ctx, "Workload の状態を更新します", "workload_id", workload.ID.String(), "status", state.Status, "ready_count", state.ReadyCount, "reasons", len(state.Reasons))
 	return step.store.UpdateState(ctx, workload.ID, state)

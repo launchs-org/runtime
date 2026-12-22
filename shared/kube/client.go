@@ -23,6 +23,7 @@ const clusterIDNamespace = "kube-system"
 // Client は Kubernetes クライアント。どの namespace を対象にするかは、操作のたびに指定する。
 type Client struct {
 	clientset kubernetes.Interface // Kubernetes API クライアント
+	cache     *objectCache         // watch で受け取った写し(StartCache を呼ぶまでは空)
 	host      string               // 接続先の API サーバー(ログに出して、どのクラスタを見ているかを確かめるため)
 }
 
@@ -44,19 +45,19 @@ func NewClient(kubeContext string, tracerProvider trace.TracerProvider) (*Client
 	// Kubernetes への呼び出しを、親の区間の中の区間として記録する。
 	// 認証のヘッダーは区間の属性に入らない(URL、メソッド、番号だけを記録する)。
 	restConfig.Wrap(func(transport http.RoundTripper) http.RoundTripper {
-		return otelhttp.NewTransport(transport, otelhttp.WithTracerProvider(tracerProvider))
+		return readOnlyTransport{next: otelhttp.NewTransport(transport, otelhttp.WithTracerProvider(tracerProvider))}
 	})
 	// 読み込んだ設定から API クライアントを作る
 	clientset, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{clientset: clientset, host: restConfig.Host}, nil
+	return NewClientFromClientset(clientset, restConfig.Host), nil
 }
 
 // tuneRateLimit は、クライアント側の呼び出し回数の制限を上げる。
 // client-go の既定(5 QPS、バースト 10)では、Workload が増えると 1 回の確認で読む回数が足りず、
-// クライアント側で待たされる。API サーバーを使い切らない範囲で上げる(Pod の変化を受け取る informer は段階 9)。
+// クライアント側で待たされる。API サーバーを使い切らない範囲で上げる(変化は watch で受け取るが、書く前と、写しに無いものは API を読む)。
 func tuneRateLimit(restConfig *rest.Config) {
 	restConfig.QPS = 100
 	restConfig.Burst = 200
@@ -65,7 +66,7 @@ func tuneRateLimit(restConfig *rest.Config) {
 // NewClientFromClientset は作成済みの clientset から Client を作る。
 // テストで client-go の偽物(fake.NewSimpleClientset)を渡すために使う。
 func NewClientFromClientset(clientset kubernetes.Interface, host string) *Client {
-	return &Client{clientset: clientset, host: host}
+	return &Client{clientset: clientset, cache: &objectCache{}, host: host}
 }
 
 // Host は接続先の API サーバーを返す。
@@ -76,7 +77,7 @@ func (client *Client) Host() string {
 // Clientset は Kubernetes API クライアントを返す。
 // 各サービスの cluster パッケージが、種類ごとの操作を組み立てるのに使う。
 func (client *Client) Clientset() kubernetes.Interface {
-	return client.clientset
+	return cachedClientset{Interface: client.clientset, store: client.cache}
 }
 
 // ClusterUID はクラスタを識別する ID(kube-system の namespace の UID)を返す。

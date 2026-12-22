@@ -151,6 +151,7 @@
 - 2026-12-23: 段階 9(DB に無いものと古い版の片付け、作り方の移行、watch)の仕様書を、見直した上で承認。残す版は新しい方から 10 個(`SPEC_HISTORY_LIMIT`)。作り方の移行は、migrate ではなく reconciler のイメージのサブコマンドで行う(manifest の組み立てが reconciler にあり、サービスどうしの import を禁止しているため)。
 - 2026-12-23: 段階 9a(片付け)を reconciler/orphans で実装した。`specs` と `workload_api_keys` の行を消すのは reconciler(Kubernetes のものを先に消す必要があるため)。
 - 2026-12-23: 段階 9b(作り方の移行)を reconciler/manifest-migration で実装した。reconciler のリーダーのロックを取って動き、古い reconciler が残っていれば失敗する(互いに置き換え続けるのを防ぐため)。
+- 2026-12-23: 段階 9c(watch)を dev/kube-cache で実装した。手元の写しは「何もしなくてよい」の判断だけに使い、書くときは必ず API を読み直す。写しができなくても仕事は止めない。
 
 ## まだ無いもの
 

@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/launchs-org/shared/database"
+	"github.com/launchs-org/shared/kube"
 	"github.com/launchs-org/shared/service"
 	"github.com/launchs-org/shared/telemetry"
 	"github.com/launchs-org/watcher/cluster"
@@ -28,6 +29,7 @@ type application struct {
 	telemetry *telemetry.Telemetry // 止めるときに、溜まった監視のデータを送り切る
 	leader    *database.Leader     // リーダーの選出
 	loop      *service.Loop        // リーダーの間の仕事の繰り返し
+	cluster   *cluster.Client      // リーダーの間、写しを受け取るために持つ
 }
 
 // wire は、設定から部品を下の層から順に組み立てる。
@@ -101,7 +103,7 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 		watcherservice.NewVolumeStep(repository.NewVolumeRepository(db), clusterClient),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
-	return &application{telemetry: monitoring, leader: leader, loop: loop}, nil
+	return &application{telemetry: monitoring, leader: leader, loop: loop, cluster: clusterClient}, nil
 }
 
 // verifyCluster は、DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる。
@@ -117,6 +119,14 @@ func verifyCluster(ctx context.Context, identifier service.ClusterIdentifier, ve
 	}
 	slog.InfoContext(ctx, "DB とクラスタの組み合わせを確かめました", "cluster_uid", clusterUID)
 	return nil
+}
+
+// lead は、リーダーの間の仕事。Kubernetes の変化を watch で受け取り始めてから、仕事を繰り返す。
+// リーダーでなくなると、どちらも止まる(待っている台は、API サーバーに負荷をかけない)。
+func (app *application) lead(leaderCtx context.Context) error {
+	app.cluster.StartCache(leaderCtx,
+		kube.Namespaces, kube.ResourceQuotas, kube.NetworkPolicies, kube.Deployments, kube.Jobs, kube.Pods, kube.Claims, kube.Ingresses)
+	return app.loop.Run(leaderCtx)
 }
 
 // close は、組み立てた部品が持つ接続を閉じる。

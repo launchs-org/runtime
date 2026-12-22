@@ -51,7 +51,7 @@ func (step *JobStep) Run(ctx context.Context) error {
 	}
 	var failures []error
 	for _, job := range jobs {
-		if err := step.observe(ctx, job); err != nil {
+		if err := sharedmodel.CachedFirst(ctx, func(ctx context.Context) error { return step.observe(ctx, job) }); err != nil {
 			failures = append(failures, fmt.Errorf("job %s の確認: %w", job.ID, err))
 		}
 	}
@@ -73,12 +73,18 @@ func (step *JobStep) observe(ctx context.Context, job model.Job) error {
 		if observation.Found || len(observation.Pods) > 0 {
 			return nil
 		}
+		if err := sharedmodel.RequireLive(ctx); err != nil {
+			return err
+		}
 		slog.InfoContext(ctx, "消え終わった job の行を削除します", "workload_id", job.ID.String(), "tenant_id", job.TenantID.String())
 		return step.store.Delete(ctx, job.ID)
 	}
 	state, known := observation.Judge(job, step.now())
 	if !known || job.Matches(state) {
 		return nil
+	}
+	if err := sharedmodel.RequireLive(ctx); err != nil {
+		return err
 	}
 	slog.InfoContext(ctx, "job の状態を更新します", "workload_id", job.ID.String(), "status", state.Status, "reasons", len(state.Reasons))
 	return step.store.UpdateJobState(ctx, job.ID, state)
