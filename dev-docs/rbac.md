@@ -68,7 +68,7 @@
 | pods | `""` | get, list, watch | `ready_count`、失敗の理由(`OOMKilled` など)、古い版の Instance が無くなったか(鍵を使えなくする) |
 | persistentvolumeclaims | `""` | get, list, watch | Volume の状態、容量 |
 | ingresses | `networking.k8s.io` | get, list, watch | Route の状態 |
-| events | `""` | get, list, watch | 失敗の理由(空きノードが無い、上限超過など) |
+| events | `""` | get, list, watch | 失敗の理由(空きノードが無い、上限超過など)。段階 3 は Deployment と Pod の条件から判断し、Event は読まない。段階 5 で要るかを決める |
 
 - 3 秒ごとに読み直す今の作りではなく、watch で変化を受け取る(Kubernetes の informer)。API サーバーへの負荷を減らすため。
 - ConfigMap、Secret、Service は読まない。消え終わったかは、持ち主の Deployment か Job で判断する。

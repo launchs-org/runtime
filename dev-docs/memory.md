@@ -119,6 +119,8 @@
 - 2026-12-22(決めたこと): 3a の /code-review の指摘を直した。0 台から増やすときは、増やす前に ConfigMap と Secret を作り、作れなければ増やさない。古い版のポートは今の Service から読まず、Deployment の注釈 `launchs.org/serving-ports` に、最後に入れ替えが終わった版のものを持つ(終わっていない版のポートは次のデプロイで届かなくなる)。ConfigMap と Secret の名前の指紋は、版、作った時刻、env、files だけから作り、符号化に失敗したらエラーにする。
 - 2026-12-22(決めたこと): 終わった版のポートの注釈は、置き換えの時だけでなく、入れ替えが終わったのを見た回に注釈だけ更新して記録する(Pod が一時的に足りない間に次の版が来ても、動いている版のポートを忘れないため)。空の値の注釈は「ポートの無い版が終わった」を表す。
 
+- 2026-12-22: 段階 3b を watcher/judge で実装した。状態の判断は watcher の model の純粋な関数(時計は引数)。反映の途中か後かは `settled_generation` と `generation` だけで決め、`unready_since` は一度入れたら動かさず、変わらない判断は書かない。時間切れは `progressDeadlineSeconds` ではなく watcher が測る(下限 30 秒)。理由は決まった日本語だけで、Kubernetes の文は DB にも応答にも出さない。readiness を省いたときは、番号が一番小さい http か tcp のポートへの TCP 接続。Event は読まない(段階 5 で要るかを決める)。
+
 ## まだ無いもの
 
 - 段階 3b 以降のすべて(ヘルスチェック、再起動、失敗の判断、job、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
