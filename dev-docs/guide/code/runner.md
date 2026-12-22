@@ -2,6 +2,8 @@
 
 # runner のコード
 
+最終更新: 2026-12-22 18:43 JST
+
 [← コードの索引](README.md)
 
 - [runner/src](#runnersrc)

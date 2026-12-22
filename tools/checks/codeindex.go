@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // codeIndexDir は、関数の一覧の文書を置くディレクトリ(リポジトリの根から)。
@@ -34,7 +35,7 @@ type indexEntry struct {
 
 // writeCodeIndex は、サービスごとの関数の一覧と、その目次を作る。
 // 手で書いた一覧はすぐ古くなるので、必ず付いているコメント(checkSource が確かめる)から作る。
-func writeCodeIndex(root string, services []string) error {
+func writeCodeIndex(root string, services []string, now time.Time) error {
 	groups := make([]indexGroup, 0, len(services)+2)
 	for _, service := range services {
 		groups = append(groups, indexGroup{name: service, root: service})
@@ -43,22 +44,31 @@ func writeCodeIndex(root string, services []string) error {
 	if err := os.MkdirAll(filepath.Join(root, codeIndexDir), 0o750); err != nil {
 		return fmt.Errorf("一覧のディレクトリの作成: %w", err)
 	}
-	contents := codeIndexNotice + "# コードの索引\n\nどのファイルに、どの型と関数があり、何をするか。テストのコードは載せない。\n\n[← 開発ガイドの目次](../README.md)\n\n| 文書 | 範囲 | ファイル | 型と関数 |\n|---|---|---|---|\n"
+	contents := codeIndexNotice + "# コードの索引\n\n最終更新: -\n\nどのファイルに、どの型と関数があり、何をするか。テストのコードは載せない。\n\n[← 開発ガイドの目次](../README.md)\n\n| 文書 | 範囲 | ファイル | 型と関数 |\n|---|---|---|---|\n"
 	for _, group := range groups {
 		document, files, entries, err := renderGroup(root, group)
 		if err != nil {
 			return err
 		}
-		if err := writeDocument(filepath.Join(root, codeIndexDir, group.name+".md"), document); err != nil {
+		if err := writeDocument(filepath.Join(root, codeIndexDir, group.name+".md"), document, now); err != nil {
 			return err
 		}
 		contents += fmt.Sprintf("| [%s](%s.md) | `%s/` | %d | %d |\n", group.name, group.name, group.root, files, entries)
 	}
-	return writeDocument(filepath.Join(root, codeIndexDir, "README.md"), contents)
+	return writeDocument(filepath.Join(root, codeIndexDir, "README.md"), contents, now)
 }
 
-// writeDocument は、文書を1つ書く。
-func writeDocument(path, content string) error {
+// updatedPattern は、文書の更新日時の行。
+var updatedPattern = regexp.MustCompile(`(?m)^最終更新: .*$`)
+
+// writeDocument は、文書を1つ、更新日時を付けて書く。
+// 日時のほかに変わった所が無ければ書かない(作り直すたびに日時だけが変わると、いつ中身が変わったか分からなくなるため)。
+func writeDocument(path, content string, now time.Time) error {
+	content = updatedPattern.ReplaceAllString(content, "最終更新: "+now.Format("2006-01-02 15:04 MST"))
+	previous, err := os.ReadFile(path) //nolint:gosec // path は codeIndexDir の下の、決まった名前のファイル
+	if err == nil && updatedPattern.ReplaceAllString(string(previous), "") == updatedPattern.ReplaceAllString(content, "") {
+		return nil
+	}
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		return fmt.Errorf("%s の書き込み: %w", path, err)
 	}
@@ -105,7 +115,7 @@ func renderGroup(root string, group indexGroup) (string, int, int, error) {
 		count += len(entries)
 		fmt.Fprintf(&body, "\n### [%s](../../../%s)\n\n%s", filepath.Base(source), source, renderEntries(entries))
 	}
-	header := codeIndexNotice + "# " + group.name + " のコード\n\n[← コードの索引](README.md)\n\n"
+	header := codeIndexNotice + "# " + group.name + " のコード\n\n最終更新: -\n\n[← コードの索引](README.md)\n\n"
 	return header + contents.String() + body.String(), len(sources), count, nil
 }
 

@@ -1,5 +1,7 @@
 # launchs
 
+最終更新: 2026-12-22 18:43 JST
+
 Kubernetes を隠して、コンテナを簡単に動かすための実行基盤です。Tenant の中に Workload、Volume、Route を宣言すると、実行基盤がそのとおりに動かし続けます。将来は、この上に PaaS(backend)を作ります。
 
 今は、Tenant と Workload(作成、台数の変更、デプロイ、巻き戻し、再起動、状態の判断)まで動きます。job、Volume、Route、ログはこれからです([実装の順番](dev-docs/plan.md))。

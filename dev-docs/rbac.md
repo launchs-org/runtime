@@ -1,5 +1,7 @@
 # Kubernetes の権限(RBAC)
 
+最終更新: 2026-12-22 15:13 JST
+
 実行基盤の各サービスに許す、Kubernetes の種類と操作。設計は `dev-docs/concepts.md` にある。2026-12-19 時点の設計で、クラスタ内で動かすための manifest はまだ無い。
 
 ## 決まり

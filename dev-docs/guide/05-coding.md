@@ -1,5 +1,7 @@
 # 5. コーディング規約と命名規則
 
+最終更新: 2026-12-22 18:43 JST
+
 [← アーキテクチャ](04-architecture.md) | [目次](README.md) | [次: 変更の作り方 →](06-recipes.md)
 
 よく使うものをまとめた。全部の決まりは [conventions.md](../conventions.md) にある。**(機械)** は lint か `tools/checks` が止める。

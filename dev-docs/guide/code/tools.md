@@ -2,6 +2,8 @@
 
 # tools のコード
 
+最終更新: 2026-12-22 18:43 JST
+
 [← コードの索引](README.md)
 
 - [tools/checks](#toolschecks)
@@ -17,7 +19,7 @@ checks は、golangci-lint では確かめられない決まり事(dev-docs/rule
 | `indexGroup` | 構造体 | 1つの文書にまとめるコードの範囲 |
 | `indexEntry` | 構造体 | 一覧の1行(型か関数) |
 | `writeCodeIndex` | 関数 | サービスごとの関数の一覧と、その目次を作る |
-| `writeDocument` | 関数 | 文書を1つ書く |
+| `writeDocument` | 関数 | 文書を1つ、更新日時を付けて書く |
 | `goSources` | 関数 | ディレクトリの下の、テストでない Go のファイルを、ディレクトリごとにまとめて返す(リポジトリの根からの経路) |
 | `renderGroup` | 関数 | 1つの範囲の文書を組み立て、文書、ファイルの数、型と関数の数を返す |
 | `renderEntries` | 関数 | 1つのファイルの型と関数を表にする |

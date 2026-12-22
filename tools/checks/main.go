@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 )
 
 // isSkippedDir は、Go のコードを探さないディレクトリかを返す。
@@ -59,7 +60,7 @@ func main() {
 		}
 		var services []string
 		if services, err = readServices(root); err == nil {
-			err = writeCodeIndex(root, services)
+			err = writeCodeIndex(root, services, time.Now())
 		}
 	case "coverage":
 		findings, err = checkCoverage(os.Stdin, minimumCoverage)
