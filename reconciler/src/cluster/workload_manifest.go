@@ -1,6 +1,8 @@
 package cluster
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -116,10 +118,18 @@ func container(workload model.Workload, config string) corev1.Container {
 		},
 	}
 	for _, port := range spec.Ports {
-		// コンテナのポート名は 15 文字までで、Workload のポート名(63 文字まで)が入らないので、名前は付けない
-		built.Ports = append(built.Ports, corev1.ContainerPort{ContainerPort: int32(port.Number), Protocol: transport(port.Protocol)})
+		built.Ports = append(built.Ports, corev1.ContainerPort{Name: containerPortName(port.Name), ContainerPort: int32(port.Number), Protocol: transport(port.Protocol)})
 	}
 	return built
+}
+
+// containerPortName は、コンテナのポートに付ける短い名前を返す(`p` + ポートの name の SHA-256 の 16 進数の先頭 12 桁)。
+// コンテナのポート名は 15 文字までで、Workload のポート名(63 文字まで)が入らないので、name から決まる短い名前にする。
+// Service の targetPort をこの名前にすると、デプロイで番号が変わる間も、新旧の Instance がそれぞれの番号で受けられる
+// (Kubernetes は、Pod ごとに、名前と protocol が合うコンテナのポートを探して通信を流す)。
+func containerPortName(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return "p" + hex.EncodeToString(sum[:])[:12]
 }
 
 // transport は、実行基盤のプロトコルを、Kubernetes のものにする。http は TCP の上で動く。

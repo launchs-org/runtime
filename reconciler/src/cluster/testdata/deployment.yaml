@@ -49,8 +49,10 @@ spec:
         name: app
         ports:
         - containerPort: 80
+          name: pe0603c499aae
           protocol: TCP
         - containerPort: 53
+          name: pdd75a9d6fb30
           protocol: UDP
         resources:
           limits:

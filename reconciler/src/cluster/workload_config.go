@@ -94,7 +94,8 @@ func secretManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.S
 }
 
 // serviceManifest は、ポートのある Workload の Service を組み立てる。ポートが無ければ nil(作らない)。
-// Service のポートには名前を付け、targetPort は番号にする(コンテナ側のポートには名前が無いため)。
+// Service のポートには名前を付け、targetPort はコンテナのポートの短い名前(containerPortName)にする。
+// 番号にすると、番号を変えるデプロイの間に、旧い Instance へ届かなくなるため。
 func serviceManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.Service {
 	if len(workload.Spec.Ports) == 0 {
 		return nil
@@ -103,7 +104,7 @@ func serviceManifest(workload model.Workload, owner *appsv1.Deployment) *corev1.
 	for _, port := range workload.Spec.Ports {
 		ports = append(ports, corev1.ServicePort{
 			Name: port.Name, Port: int32(port.Number), Protocol: transport(port.Protocol),
-			TargetPort: intstr.FromInt32(int32(port.Number)),
+			TargetPort: intstr.FromString(containerPortName(port.Name)),
 		})
 	}
 	return &corev1.Service{
