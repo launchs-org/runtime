@@ -30,9 +30,12 @@ func (repo *WorkloadRepository) Rollback(ctx context.Context, id sharedmodel.Wor
 		if err := change(&changed, target); err != nil {
 			return err
 		}
-		// 版が実際に変わるときだけ、戻す先の mounts を確かめる
+		// 版が実際に変わるときだけ、戻す先の mounts と、Route が使うポートを確かめる
 		if changed.SpecVersion() != workload.SpecVersion() {
 			if err := checkMounts(tx, changed, target.Mounts); err != nil {
+				return err
+			}
+			if err := checkRoutedPorts(tx, id, target.Ports); err != nil {
 				return err
 			}
 		}

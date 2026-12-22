@@ -12,8 +12,8 @@ info:
       まだ使えない項目は、各項目の説明に書いてある(送ると 400)。
     - Spec の送信(デプロイ)と巻き戻し(段階 3a)。
     - 再起動、ヘルスチェック、状態の判断(`degraded` と `reasons`)(段階 3b)。
-    - 上の他は、まだ実装していない(`job` は段階 4、Volume は段階 5、Route は段階 6、
-      ログは段階 7、Workload の鍵と呼び出し回数の制限は段階 8)。実装前の操作を呼ぶと 404 になる。
+    - `job`(段階 4)、Volume(段階 5)、Route(段階 6)、ログ(段階 7)。
+    - 上の他は、まだ実装していない(Workload の鍵と呼び出し回数の制限は段階 8)。実装前の操作を呼ぶと 404 になる。
     - 今は PaaS の鍵だけが使える(Workload の鍵は段階 8)。
 
     ## 共通の決まり
@@ -381,7 +381,7 @@ paths:
       tags: [workloads]
       summary: Workload を削除する
       description: |
-        Route が向いている Workload は 409(先に Route を消すか付け替える。Route は段階 6)。
+        Route が向いている Workload は 409(`route_targets_workload`。先に Route を消すか付け替える)。
         `job` は、実行中でも止めて消す(停止 = 削除)。
         削除中にもう一度呼んでも 202(最初の受け付けの時刻のまま)。Tenant が削除中でも受け付ける。
         ログは保存期間が過ぎるまで残り、`GET /api/v1/tenants/{tenant_id}/logs?workload_id=...` で取得できる。
@@ -448,7 +448,8 @@ paths:
         - 409(`deleting`): Workload か Tenant が削除中
         - 400: `version` が無いか、1 未満
         - 409: マウントする Volume が無いか削除中(`volume_not_found`。PaaS が同じ name の Volume を先に作れば巻き戻せる。データは戻らない)、専有の Volume を他の Workload が使っている(`volume_in_use`)、専有の Volume を使う版に戻すのに `count` が 2 以上(`dedicated_volume_count`)
-        - 今は未実装: Route が使っているポートが無い版(409)、権限(`api_permissions`)が今の版と変わる巻き戻しを Workload の鍵で行った(403)
+        - Route が使っている http のポートが無い版への巻き戻しは 409(`port_used_by_route`)
+        - 今は未実装: 権限(`api_permissions`)が今の版と変わる巻き戻しを Workload の鍵で行った(403)
       operationId: rollbackWorkload
       requestBody:
         required: true
@@ -496,7 +497,7 @@ paths:
 
         断る場合は Workload の作成と同じ。ただし、入力の誤りの場所に `spec.` は付かない(`image`、`ports[0].port` など)。
         削除中の Workload と Tenant は 409(`deleting`)で、レジストリに問い合わせる前に断る。
-        今は未実装(段階 6 以降): Route が使っているポートを無くす Spec(409)。
+        Route が使っているポートを無くす(http でなくすのも含む)Spec は 409(`port_used_by_route`)。先に Route を消すか付け替える。
       operationId: createSpec
       requestBody:
         required: true
@@ -975,8 +976,8 @@ paths:
       tags: [routes]
       summary: 向け先を付け替える
       description: |
-        `workload_id` と `port` だけを変えられる。host と path を変えたいときは、作り直す。
-        確認は作成と同じ。
+        `workload_id` と `port` だけを変えられる(どちらかは必須)。host と path を変えたいときは、作り直す。
+        確認は作成と同じ。新しい向け先が反映されるまで、`status` は `creating` になる。
       operationId: updateRoute
       requestBody:
         required: true
@@ -1006,6 +1007,7 @@ paths:
     delete:
       tags: [routes]
       summary: Route を削除する
+      description: 削除を受け付けた Route は、向け先の Workload の削除とデプロイを妨げない。host と path は、消え終わるまで使えない。
       operationId: deleteRoute
       responses:
         "202":
@@ -1808,13 +1810,18 @@ components:
       properties:
         host:
           type: string
-          description: 公開するホスト名。1つの host は1つの Tenant だけが使える
+          description: |
+            公開するホスト名。1つの host は1つの Tenant だけが使える。大文字は小文字にして保存する。
+            `.` を含む DNS の名前だけ(IP アドレス、ワイルドカード、ポート番号、末尾の `.` は 400)
+          maxLength: 253
           example: api.example.com
         path:
           type: string
-          description: パスの前方一致
-          pattern: "^/"
-          default: /
+          description: |
+            パスの前方一致。`/` で区切った部分ごとに比べる(`/api` は `/api` と `/api/x` に当たり、`/apix` には当たらない)。
+            複数の Route が当たれば、長い方に届く。末尾の `/` は取って保存する。`//` と、`.` か `..` だけの部分は 400
+          pattern: "^/[A-Za-z0-9._~/-]*$"
+          maxLength: 1024
           example: /
         workload_id:
           type: string

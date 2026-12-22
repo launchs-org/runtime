@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-22 23:48 JST
+最終更新: 2026-12-23 02:54 JST
 
 [← コードの索引](README.md)
 
@@ -164,6 +164,15 @@ Kubernetes への接続を担当する
 ### [labels.go](../../../shared/model/labels.go)
 
 型と関数は無い(定数、変数、パッケージの説明だけ)。
+
+### [route.go](../../../shared/model/route.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RouteID` | 型 | Route の ID(UUID v7) |
+| `RouteID.String` | メソッド | ID の文字列を返す |
+| `RouteID.ObjectName` | メソッド | Kubernetes 側のものの名前を返す |
+| `RouteID.OwnedBy` | メソッド | Kubernetes のものの印が、実行基盤が作った、この Route のものを示すかを返す |
 
 ### [shared_key.go](../../../shared/model/shared_key.go)
 

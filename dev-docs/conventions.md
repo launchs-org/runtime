@@ -93,7 +93,7 @@ slog.Info("リーダーになりました", "service", leader.name)
 - GORM を使う。`AutoMigrate` は使わない(機械: forbidigo)。テーブルの変更は `migrate/migration/` の番号付きの SQL で行う。
 - SQL の文字列に値を埋め込まない。値は必ず引数(`?` か `$1`)で渡す(機械: gosec)。
 - 書いてよい列は `dev-docs/database.md` の「書く」の列のサービスだけ。行の構造体(`TableName()` を持つ型)は、自分が書く列だけを持つ(機械: `tools/checks`)。GORM の `Save` は使わない(機械: forbidigo)。
-- 確認と書き込みは1つのトランザクションで行い、ロックの順番は Tenant → Volume → Workload にする(`dev-docs/database.md`)。
+- 確認と書き込みは1つのトランザクションで行い、ロックの順番は Tenant → Volume → Route → Workload にする(`dev-docs/database.md`)。
 
 ## Kubernetes(cluster)
 

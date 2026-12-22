@@ -9,6 +9,7 @@ type Controllers struct {
 	Instances *InstanceController
 	Logs      *LogController
 	Volumes   *VolumeController
+	Routes    *RouteController
 }
 
 // NewRouter は URL とハンドラーの対応表を作る。
@@ -45,6 +46,12 @@ func NewRouter(health *HealthController, authenticator Authenticator, controller
 	api.HandleFunc("GET /api/v1/volumes/{volume_id}", volumes.get)
 	api.HandleFunc("PATCH /api/v1/volumes/{volume_id}", volumes.resize)
 	api.HandleFunc("DELETE /api/v1/volumes/{volume_id}", volumes.remove)
+	routes := controllers.Routes
+	api.HandleFunc("POST /api/v1/tenants/{tenant_id}/routes", routes.create)
+	api.HandleFunc("GET /api/v1/tenants/{tenant_id}/routes", routes.list)
+	api.HandleFunc("GET /api/v1/routes/{route_id}", routes.get)
+	api.HandleFunc("PATCH /api/v1/routes/{route_id}", routes.retarget)
+	api.HandleFunc("DELETE /api/v1/routes/{route_id}", routes.remove)
 	api.HandleFunc("/", notFound)
 
 	root := http.NewServeMux()
