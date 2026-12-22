@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-23 05:52 JST
+最終更新: 2026-12-23 06:03 JST
 
 [← コードの索引](README.md)
 
@@ -233,6 +233,7 @@ reconciler が使う Kubernetes の操作を持つ
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Client.Outdated` | メソッド | 動いている Deployment が、今の作り方(manifest の組み立て方)と違うかを、注釈のハッシュで返す |
+| `replacing` | 関数 | Pod の入れ替えが、まだ一度も終わっていないかを返す |
 | `Client.RolledOut` | メソッド | 今の作り方のものへの入れ替えが終わったかを返す |
 | `Client.currentAndHash` | メソッド | 今の Deployment(無ければ nil)と、今の作り方でのハッシュを返す |
 

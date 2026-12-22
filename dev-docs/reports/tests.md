@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 719 本。うち E2E(検証用の k3s)が 62 本、本物の PostgreSQL を使うものが 127 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 720 本。うち E2E(検証用の k3s)が 62 本、本物の PostgreSQL を使うものが 127 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(62 本)
@@ -351,7 +351,7 @@ Go のテストの関数は 719 本。うち E2E(検証用の k3s)が 62 本、�
 | `TestWorkloadRepository_ListTenantCreating` | status が creating の Tenant(と NULL)の Workload を、反映の対象にしないことを確かめる。 | 使う |
 | `TestWorkloadRepository_ListCurrentVersion` | 版が2つある Workload で、今の版(spec_version)の Spec を読むことを確かめる。 | 使う |
 
-## reconciler/src/service(19 本)
+## reconciler/src/service(20 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -363,6 +363,7 @@ Go のテストの関数は 719 本。うち E2E(検証用の k3s)が 62 本、�
 | `TestCleanupStep_Reused` | 一覧の後に今の版へ戻った版の ConfigMap を消さないことを確かめる。 |  |
 | `TestCleanupStep_Interval` | 間隔が過ぎるまで何もしないことを確かめる。 |  |
 | `TestJobStep_Run` | 実行と片付けの呼び分けと、片付いた job を問い合わせ直さないことを確かめる。 |  |
+| `TestManifestMigration_ShortTimeout` | 下限より短い期限の版でも、下限までは待つことを確かめる。 |  |
 | `TestManifestMigration_Run` | 置き換える対象、同時の数、失敗の記録と、残りが続くことを確かめる。 |  |
 | `TestManifestMigration_Parallel` | 一度に置き換える数を超えないことを確かめる。 |  |
 | `TestManifestMigration_Stopped` | 止められたら失敗と記録せずにエラーを返すことと、一覧を読めなければ失敗することを確かめる。 |  |

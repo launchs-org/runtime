@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -29,7 +30,7 @@ func TestClient_Outdated(test *testing.T) {
 	if err := client.ApplyWorkload(test.Context(), workload, testOpen, alwaysWanted); err != nil {
 		test.Fatal(err)
 	}
-	expect("作った直後", false, false)
+	expect("作った直後(controller がまだ見ていない)", true, false)
 
 	deployment, err := api.Get(test.Context(), workload.Name, metav1.GetOptions{})
 	if err != nil {
@@ -46,6 +47,17 @@ func TestClient_Outdated(test *testing.T) {
 	}
 	update()
 	expect("全台が使える", false, true)
+	deployment.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing, Reason: "ReplicaSetUpdated"}}
+	deployment.Status.AvailableReplicas = 0
+	update()
+	expect("置き換えた後の、入れ替えの途中", true, false)
+	deployment.Status.Conditions[0].Reason = "NewReplicaSetAvailable"
+	update()
+	expect("入れ替えの後に、Pod が落ちているだけ", false, false)
+	deployment.Generation = deployment.Status.ObservedGeneration + 1
+	update()
+	expect("controller が、まだ置き換えを見ていない", true, false)
+	deployment.Generation, deployment.Status.AvailableReplicas = deployment.Status.ObservedGeneration, count
 	deployment.Annotations[sharedmodel.AnnotationManifestHash] = "old"
 	update()
 	expect("前の作り方", true, false)
