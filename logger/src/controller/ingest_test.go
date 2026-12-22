@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/launchs-org/logger/model"
@@ -147,10 +148,11 @@ func TestIngestController_BodyReadFailure(test *testing.T) {
 	}
 }
 
-// TestIngestController_Busy は、同時に処理する本文が上限に達していたら、本文を読まずに 503 を返し、終われば受け付けることを確かめる。
+// TestIngestController_Busy は、同時に処理する本文が上限に達していて、待っても空かなければ、本文を読まずに 503 を返し、終われば受け付けることを確かめる。
 func TestIngestController_Busy(test *testing.T) {
 	ingester := &fakeIngester{}
 	ctrl := NewIngestController(fakeAuthenticator{}, ingester, NewRefusalWarner(time.Now))
+	ctrl.wait = 10 * time.Millisecond
 	for range maxConcurrentIngests {
 		ctrl.slots <- struct{}{}
 	}
@@ -163,6 +165,39 @@ func TestIngestController_Busy(test *testing.T) {
 	if recorder := send(handler, http.MethodPost, "/ingest", testKey, `[{"message":"a"}]`); recorder.Code != http.StatusOK {
 		test.Errorf("空きができたら 200 のはずが %d でした", recorder.Code)
 	}
+}
+
+// TestIngestController_Waits は、枠が空くまで待った呼び出しを断らずに受け取り、待つ数が上限なら待たせずに断ることを確かめる。
+// すぐに断ると、一斉の送り直しで、いつまでも入らない行が出るため。
+func TestIngestController_Waits(test *testing.T) {
+	synctest.Test(test, func(test *testing.T) {
+		ingester := &fakeIngester{}
+		ctrl := NewIngestController(fakeAuthenticator{}, ingester, NewRefusalWarner(time.Now))
+		for range maxConcurrentIngests {
+			ctrl.slots <- struct{}{}
+		}
+		handler := NewRouter(NewHealthController(fakePinger{}), ctrl)
+		codes := make(chan int, 1)
+		go func() { codes <- send(handler, http.MethodPost, "/ingest", testKey, `[{"message":"a"}]`).Code }()
+		time.Sleep(ingestWait - time.Second)
+		synctest.Wait()
+		if ingester.calls != 0 || len(ctrl.waiting) != 1 {
+			test.Fatalf("枠が空くまで待つはずが、%d 回書き、%d 個が待っていました", ingester.calls, len(ctrl.waiting))
+		}
+		<-ctrl.slots
+		if code := <-codes; code != http.StatusOK || ingester.calls != 1 || len(ctrl.waiting) != 0 || len(ctrl.slots) != maxConcurrentIngests-1 {
+			test.Errorf("空いたら 200 で、枠を返すはずが %d、%d 回、待ち %d、使用中 %d でした", code, ingester.calls, len(ctrl.waiting), len(ctrl.slots))
+		}
+
+		ctrl.slots <- struct{}{}
+		for range maxWaitingIngests {
+			ctrl.waiting <- struct{}{}
+		}
+		started := time.Now()
+		if code := send(handler, http.MethodPost, "/ingest", testKey, `[]`).Code; code != http.StatusServiceUnavailable || time.Since(started) != 0 {
+			test.Errorf("待つ数が上限なら、すぐに 503 のはずが %d、%v でした", code, time.Since(started))
+		}
+	})
 }
 
 // TestDecodeEntries_NoUpfrontAllocation は、要素の多い本文を読んでも、要素の数だけ先に確保しないことを確かめる
