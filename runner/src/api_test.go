@@ -167,10 +167,7 @@ func newAPIHarnessOpening(test *testing.T, images service.ImageResolver, sealer 
 		Now:    func() time.Time { return time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC) },
 		Limits: model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600},
 	})
-	router := controller.NewRouter(
-		controller.NewHealthController(okPinger{}, okPinger{}), service.NewAuthService(key),
-		controller.NewTenantController(nil), controller.NewWorkloadController(workloads), controller.NewInstanceController(nil),
-	)
+	router := controller.NewRouter(controller.NewHealthController(okPinger{}, okPinger{}), service.NewAuthService(key), controller.Controllers{Tenants: controller.NewTenantController(nil), Workloads: controller.NewWorkloadController(workloads), Instances: controller.NewInstanceController(nil)})
 	return &apiHarness{router: router, store: store, logs: logs, images: swappable}
 }
 

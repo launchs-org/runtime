@@ -145,9 +145,12 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	router := controller.NewRouter(
 		controller.NewHealthController(databaseHealth, clusterClient),
 		service.NewAuthService(input.paasKey),
-		controller.NewTenantController(tenantService),
-		controller.NewWorkloadController(workloadService),
-		controller.NewInstanceController(instanceService),
+		controller.Controllers{
+			Tenants:   controller.NewTenantController(tenantService),
+			Workloads: controller.NewWorkloadController(workloadService),
+			Instances: controller.NewInstanceController(instanceService),
+			Logs:      controller.NewLogController(service.NewLogService(repository.NewLogRepository(db), workloadRepository, tenantRepository)),
+		},
 	)
 	return &application{telemetry: monitoring, server: newServer(cfg.Addr, router)}, nil
 }

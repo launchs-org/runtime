@@ -2,10 +2,10 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 548 本。うち E2E(検証用の k3s)が 44 本、本物の PostgreSQL を使うものが 90 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 558 本。うち E2E(検証用の k3s)が 45 本、本物の PostgreSQL を使うものが 92 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
-## e2e(44 本)
+## e2e(45 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -24,6 +24,7 @@ Go のテストの関数は 548 本。うち E2E(検証用の k3s)が 44 本、�
 | `TestHealth_Restart` | 再起動で、Pod がすべて入れ替わり、版は増えず、入れ替わる前に running にならないことを確かめる。 |  |
 | `TestHealth_Readiness` | readiness が通らない版が running にならず、理由が付き、時間切れで degraded になることを確かめる。 |  |
 | `TestHealth_Liveness` | liveness が失敗すると、コンテナが再起動されることを確かめる。 |  |
+| `TestLogsAPI_ListAndAfterDelete` | ログの一覧を両方の向きと絞り込みで読めて、 消した Workload のログが Tenant のログの API で取れることを確かめる。 |  |
 | `TestLogs_NoNewlineFloodDoesNotStopOthers` | 改行なしで大量に出し続けるコンテナがあっても、Fluent Bit が再起動せず、 同じノードの別の Tenant の、番号つきの行が欠けずに入ることを確かめる(行をつなぐ作りだと、メモリが尽きて落ちた)。 |  |
 | `TestLogs_LargeArgsWorkloadLogs` | args が 40KiB の Workload(Pod の情報が既定の 32KB を超える)のログが入ることを確かめる。 Pod の情報を読めないと、ログが記録も残さず捨てられていた。 |  |
 | `TestLogs_FluentBitClusterRole` | Fluent Bit の ClusterRole の rules が、dev-docs/rbac.md の表と完全に同じことを確かめる (許可の判定だけでは、余計な権限が足されても気づけない)。 |  |
@@ -341,7 +342,7 @@ Go のテストの関数は 548 本。うち E2E(検証用の k3s)が 44 本、�
 | `TestConfig_MemoryLimitBelowMinimum` | MAX_MEMORY_MIB が 16 未満なら起動を止めることを確かめる。 16 未満の上限では、どんな値も通らず、省いた項目の既定値(上限の値)でもコンテナが起動できないため。 |  |
 | `TestConfig_DeployTimeoutLimitBelowMinimum` | MAX_DEPLOY_TIMEOUT_SECONDS が 30 未満なら起動を止めることを確かめる。 30 未満の上限では、省いた項目の既定値(上限の値)でも、必ず時間切れになるため。 |  |
 
-## runner/src/controller(35 本)
+## runner/src/controller(36 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -351,6 +352,7 @@ Go のテストの関数は 548 本。うち E2E(検証用の k3s)が 44 本、�
 | `TestWorkloadController_Rollback` | 巻き戻しの本文(version)が service に渡り、エラーが番号と code に対応することを確かめる。 |  |
 | `TestWorkloadController_DeployHealthCheck` | ヘルスチェックの本文が model の入力になり、null と {} は省略として渡ることを確かめる。 |  |
 | `TestNewSpecResponse_HealthCheck` | 応答が、省いた確認を出さず、種類で使わない項目を出さないことを確かめる。 |  |
+| `TestLogController_List` | クエリの受け渡し、応答の形、エラーの番号を確かめる。 |  |
 | `TestRequest_DecodeJSON` | (コメント無し。名前のとおり) |  |
 | `TestWriteJSON_NoHTMLEscape` | 応答の JSON が、<、>、& を < などに変えず、書かれた文字のまま返すことを確かめる。 Spec の env と files の値は、利用者が書いた文字のまま返したいため。 |  |
 | `TestRouter_Healthz` | (コメント無し。名前のとおり) |  |
@@ -381,7 +383,7 @@ Go のテストの関数は 548 本。うち E2E(検証用の k3s)が 44 本、�
 | `TestInstanceController_List` | Instance の一覧と、Kubernetes に届かないときの 503 を確かめる。 |  |
 | `TestWorkloadController_RequiresAuth` | Workload の API も、鍵が無ければ 401 になることを確かめる。 |  |
 
-## runner/src/model(68 本)
+## runner/src/model(72 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -396,6 +398,10 @@ Go のテストの関数は 548 本。うち E2E(検証用の k3s)が 44 本、�
 | `TestHealthCheck_Record` | DB の形と行き来しても同じ中身で、省かれたものは NULL(nil)になることを確かめる。 |  |
 | `TestNewInstance_State` | Pod の事実から Instance の state を決める規則を確かめる。 |  |
 | `TestNewInstance_LastError` | last_error が、失敗とみなす待ちの理由と、一番新しい終了から作られ、 正常な待ち(ContainerCreating など)と自由文を含まないことを確かめる。 |  |
+| `TestLogQuery_New` | 絞り込みの検証と、読む向きの決まりを確かめる。 |  |
+| `TestLogQuery_RoundsUpTime` | DB より細かい時刻を切り上げることを確かめる。 |  |
+| `TestLogCursor_Decode` | cursor が元に戻り、DB に渡せない値を断ることを確かめる。 |  |
+| `TestLogPage_New` | どちらの向きでも古い順に返し、続きの位置が読んだ最後の行を指すことを確かめる。 |  |
 | `TestPaaSKey_New` | (コメント無し。名前のとおり) |  |
 | `TestPaaSKey_Matches` | (コメント無し。名前のとおり) |  |
 | `TestPrincipal_NewPaaSPrincipal` | (コメント無し。名前のとおり) |  |
@@ -476,10 +482,12 @@ Go のテストの関数は 548 本。うち E2E(検証用の k3s)が 44 本、�
 | `TestClient_Pinned` | docker.io の省略形が補われ、レジストリの名前から書く形になることを確かめる。 |  |
 | `TestClassify_Cancel` | 呼び出し側の取り消しも「問い合わせられない」になる(イメージが無いとは言わない)ことを確かめる。 |  |
 
-## runner/src/repository(48 本)
+## runner/src/repository(50 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
+| `TestLogRepository_List` | 絞り込みと、両方の向きのページを確かめる。 | 使う |
+| `TestLogRepository_ListBySize` | message の合計の上限で切り、続きから全部読めることを確かめる。 | 使う |
 | `TestTenantRepository_Create` | 保存と読み出しを確かめる。 | 使う |
 | `TestTenantRepository_Update` | 変更が runner の列だけを書き、watcher の列に触れないことを確かめる。 | 使う |
 | `TestTenantRepository_UpdateRollback` | 変更が失敗したら何も保存されないことと、無い行の扱いを確かめる。 | 使う |
@@ -529,7 +537,7 @@ Go のテストの関数は 548 本。うち E2E(検証用の k3s)が 44 本、�
 | `TestWorkloadRepository_TenantDeletingStatus` | Tenant が削除中なら、中の Workload の状態が deleting になることを確かめる。 | 使う |
 | `TestWorkloadRepository_Specs` | Spec の取得と、版の新しい順の一覧と、無い版と無い Workload のエラーを確かめる。 | 使う |
 
-## runner/src/service(33 本)
+## runner/src/service(35 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -546,6 +554,8 @@ Go のテストの関数は 548 本。うち E2E(検証用の k3s)が 44 本、�
 | `TestWorkloadService_Rollback` | 巻き戻しの決まりを確かめる。 |  |
 | `TestInstanceService_List` | Workload の Tenant と ID で Instance を読み、無い Workload には Kubernetes を呼ばないことを確かめる。 |  |
 | `TestInstanceService_ListTimeout` | Kubernetes が応答しないとき、決めた時間で問い合わせを打ち切ることを確かめる。 |  |
+| `TestLogService_ListByWorkload` | Workload の Tenant と ID で絞り、別の Workload を指定できないことを確かめる。 |  |
+| `TestLogService_ListByTenant` | Tenant で絞り、無い Tenant と失敗をエラーにすることを確かめる。 |  |
 | `TestWorkloadService_Restart` | 再起動が restart_generation を増やし、版を変えず、無い Workload と削除中を断ることを確かめる。 |  |
 | `TestWorkloadService_Specs` | Spec の取得と一覧(版の新しい順)を確かめる。 |  |
 | `TestWorkloadService_ListSpecsCutBySize` | 中身の大きさの上限を repository に渡し、大きさで切ったときも続きの cursor を返すことを確かめる。 |  |

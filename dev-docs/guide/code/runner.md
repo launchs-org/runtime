@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-22 18:49 JST
+最終更新: 2026-12-22 20:57 JST
 
 [← コードの索引](README.md)
 
@@ -135,6 +135,19 @@ HTTP の入出力を担当する
 | `instanceResponse` | 構造体 | Instance の応答(runner/docs/openapi.yaml の Instance) |
 | `newInstanceResponse` | 関数 | Instance を応答の形にする |
 
+### [log.go](../../../runner/src/controller/log.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `LogService` | interface | controller が必要とするログの手順(service.LogService が満たす) |
+| `LogController` | 構造体 | ログの API を担当する |
+| `NewLogController` | 関数 | LogController を作る |
+| `logResponse` | 構造体 | ログの1行の応答(runner/docs/openapi.yaml の LogEntry) |
+| `LogController.listByWorkload` | メソッド | GET /api/v1/workloads/{workload_id}/logs |
+| `LogController.listByTenant` | メソッド | GET /api/v1/tenants/{tenant_id}/logs |
+| `logInputFrom` | 関数 | クエリから絞り込みの値を読む |
+| `writeLogPage` | 関数 | ログの1ページを返す |
+
 ### [request.go](../../../runner/src/controller/request.go)
 
 | 名前 | 種類 | 何をするか |
@@ -163,6 +176,7 @@ HTTP の入出力を担当する
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
+| `Controllers` | 構造体 | /api/ の下を担当する controller の一式 |
 | `NewRouter` | 関数 | URL とハンドラーの対応表を作る |
 | `notFound` | 関数 | 知らないパスに 404 を返す |
 
@@ -382,6 +396,24 @@ runner だけが使うモデルを持つ
 | `NewCount` | 関数 | 台数を確かめて作る |
 | `countProblem` | 関数 | 台数の決まりを破っている理由を返す |
 | `Count.Int` | メソッド | 台数を int で返す |
+
+### [log.go](../../../runner/src/model/log.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `LogStream` | 型 | 標準出力か標準エラーか |
+| `LogEntry` | 構造体 | 保存されている1行のログ |
+| `LogCursor` | 構造体 | ログの一覧の続きの位置 |
+| `LogCursor.Encode` | メソッド | 中身を見せない文字列にする |
+| `DecodeLogCursor` | 関数 | Encode した文字列を元に戻す |
+| `validLogTime` | 関数 | DB に渡せる範囲の時刻かを返す |
+| `LogQueryInput` | 構造体 | ログの一覧の絞り込みの、まだ検証していない値 |
+| `LogQuery` | 構造体 | 検証を通ったログの一覧の条件 |
+| `NewLogQuery` | 関数 | 入力を検証して LogQuery にする |
+| `checkLogFilters` | 関数 | 時刻と cursor 以外の絞り込みを確かめて、query に入れる |
+| `parseLogTime` | 関数 | RFC 3339 の時刻を読む |
+| `LogPage` | 構造体 | ログの一覧の1ページ分 |
+| `NewLogPage` | 関数 | 読んだ向きの順に並んだ行から、応答の1ページを作る |
 
 ### [name.go](../../../runner/src/model/name.go)
 
@@ -637,6 +669,15 @@ runner だけが使うモデルを持つ
 
 runner が使う DB の操作を持つ
 
+### [log.go](../../../runner/src/repository/log.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `logView` | 構造体 | logs から読む行 |
+| `LogRepository` | 構造体 | logs を読む |
+| `NewLogRepository` | 関数 | LogRepository を作る |
+| `LogRepository.List` | メソッド | 条件に合う行を、読む向きの順に返す |
+
 ### [spec.go](../../../runner/src/repository/spec.go)
 
 | 名前 | 種類 | 何をするか |
@@ -753,6 +794,18 @@ runner の手順を組み立てる
 | `WorkloadFinder` | interface | Instance を読む前に Workload があるかを確かめる操作(WorkloadStore の一部) |
 | `NewInstanceService` | 関数 | InstanceService を作る |
 | `InstanceService.List` | メソッド | Workload の Instance を返す |
+
+### [log.go](../../../runner/src/service/log.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `LogStore` | interface | service が必要とするログの読み出し(repository が満たす) |
+| `LogWorkloadReader` | interface | ログを読む前に Workload があるかと、どの Tenant のものかを確かめる操作 |
+| `LogService` | 構造体 | ログの一覧の手順を組み立てる |
+| `NewLogService` | 関数 | LogService を作る |
+| `LogService.ListByWorkload` | メソッド | Workload のログを1ページ分返す |
+| `LogService.ListByTenant` | メソッド | Tenant のログを1ページ分返す |
+| `LogService.list` | メソッド | 条件どおりに読んで、1ページにする |
 
 ### [rollback.go](../../../runner/src/service/rollback.go)
 

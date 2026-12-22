@@ -204,3 +204,15 @@ Content-Type: application/json
 ### Workload を削除する(202、status は deleting。消え終わった後は 404)
 DELETE {{baseUrl}}/api/v1/workloads/{{workloadId}}
 Authorization: Bearer {{paasApiKey}}
+
+### Workload のログ(新しい方から limit 件を、古い順に返す。next_cursor は古い方へ)
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/logs?limit=100
+Authorization: Bearer {{paasApiKey}}
+
+### Workload のログ(since から新しい方へ。stream と instance で絞れる)
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/logs?since=2026-12-19T00:00:00Z&stream=stderr
+Authorization: Bearer {{paasApiKey}}
+
+### Tenant のログ(削除した Workload のものも取れる)
+GET {{baseUrl}}/api/v1/tenants/{{tenantId}}/logs?workload_id={{workloadId}}
+Authorization: Bearer {{paasApiKey}}
