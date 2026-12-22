@@ -89,8 +89,13 @@ func killedPod(reason string, liveness, deleting bool) *corev1.Pod {
 	return result
 }
 
-// TestPodObservation_Killed は、終了コード 137 を、liveness が無く消えている途中でもないときだけ oom_killed とみなすことを確かめる。
+// TestPodObservation_Killed は、終了コード 137 を、liveness が無く、消えている途中でも、追い出されたのでもないときだけ
+// oom_killed とみなすことを確かめる。
 func TestPodObservation_Killed(test *testing.T) {
+	evicted := killedPod("Error", false, false)
+	evicted.Status.Reason = "Evicted"
+	nodeShutdown := killedPod("Error", false, false)
+	nodeShutdown.Status.Phase = corev1.PodFailed
 	cases := []struct {
 		name string
 		pod  *corev1.Pod
@@ -100,6 +105,8 @@ func TestPodObservation_Killed(test *testing.T) {
 		{"137 で Error、liveness 無しは oom_killed", killedPod("Error", false, false), sharedmodel.ReasonOOMKilled},
 		{"137 で Error、liveness 有りは crash_loop", killedPod("Error", true, false), sharedmodel.ReasonCrashLoop},
 		{"137 で Error、消えている途中は crash_loop", killedPod("Error", false, true), sharedmodel.ReasonCrashLoop},
+		{"137 で Error、追い出された Pod は crash_loop", evicted, sharedmodel.ReasonCrashLoop},
+		{"137 で Error、失敗で終わった Pod(ノードの停止など)は crash_loop", nodeShutdown, sharedmodel.ReasonCrashLoop},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {

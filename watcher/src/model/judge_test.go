@@ -213,6 +213,11 @@ func TestWorkloadObservation_JudgeRolloutEnd(test *testing.T) {
 	if state := observation.Judge(workload, now); state.Status != WorkloadProgressing || !state.UnreadySince.Equal(since) || len(state.Reasons) != 0 {
 		test.Errorf("時間切れを過ぎても、progressing のまま unready_since を保つはずが %+v でした", state)
 	}
+	// すでに時間切れで degraded なら、使えるようになるまで、理由(deploy_timeout)も残す(理由の無い degraded にしない)
+	timedOut := withDegraded(workload, sharedmodel.ReasonDeployTimeout)
+	if state := observation.Judge(timedOut, now); state.Status != WorkloadDegraded || !sameCodes(codesOf(state.Reasons), []string{sharedmodel.ReasonDeployTimeout}) {
+		test.Errorf("degraded のまま、deploy_timeout が残るはずが %+v でした", state)
+	}
 	// 1 台でも Ready でなければ、時間切れ
 	observation.Pods = []PodObservation{newPod(now)}
 	if state := observation.Judge(workload, now); state.Status != WorkloadDegraded {

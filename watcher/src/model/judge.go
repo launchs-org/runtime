@@ -86,16 +86,15 @@ func (observation WorkloadObservation) judgeRollout(workload Workload, state Wor
 	state.NeedsFailedPods = true
 	found := observation.problemCodes(workload, now, state.UnreadySince.Add(-lookBack), true)
 	found = workload.withCarried(found)
-	timedOut := now.Sub(*state.UnreadySince) >= workload.deployTimeout()
-	// 全台がそろって Ready で、10 秒たっていないだけなら、時間切れにしない(入れ替えの終わりぎわで失敗にしないため)
-	if timedOut && observation.allReadyButNotHeld(workload, now, true) {
-		timedOut = false
-	}
-	if timedOut {
+	// 一度 degraded にしたら、全台が使えるようになる(done)か generation が変わるまで、degraded のまま
+	failed := workload.wasDegraded() || slices.ContainsFunc(found, fatal)
+	// 時間切れ。全台がそろって Ready で、10 秒たっていないだけなら、時間切れにしない(入れ替えの終わりぎわで失敗にしないため)。
+	// ほかの理由ですでに失敗しているときは、取り下げないので、時間切れの理由も付ける(理由の無い degraded にしないため)
+	if now.Sub(*state.UnreadySince) >= workload.deployTimeout() && (failed || !observation.allReadyButNotHeld(workload, now, true)) {
+		failed = true
 		found = append(found, model.ReasonDeployTimeout)
 	}
-	// 一度 degraded にしたら、全台が使えるようになる(done)か generation が変わるまで、degraded のまま
-	if timedOut || workload.wasDegraded() || slices.ContainsFunc(found, fatal) {
+	if failed {
 		state.Status = WorkloadDegraded
 	}
 	state.Reasons = orderReasons(found)
