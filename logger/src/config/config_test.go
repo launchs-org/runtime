@@ -39,14 +39,14 @@ func TestConfig_LoadRequired(test *testing.T) {
 	}
 }
 
-// TestConfig_LoadDefaults は、任意の値の既定が仕様(行 64KiB、保存 7 日、片付け 1 時間)どおりであることを確かめる。
+// TestConfig_LoadDefaults は、任意の値の既定が仕様(行 64KiB、保存 7 日、片付け 10 分)どおりであることを確かめる。
 func TestConfig_LoadDefaults(test *testing.T) {
 	setRequired(test)
 	cfg, err := Load()
 	if err != nil {
 		test.Fatal(err)
 	}
-	if cfg.MaxLineBytes != 65536 || cfg.RetentionDays != 7 || cfg.MaintenanceInterval != time.Hour {
+	if cfg.MaxLineBytes != 65536 || cfg.RetentionDays != 7 || cfg.MaintenanceInterval != 10*time.Minute {
 		test.Errorf("既定値が違います: %+v", cfg)
 	}
 }

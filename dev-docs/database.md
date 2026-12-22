@@ -1,6 +1,6 @@
 # DB の設計
 
-最終更新: 2026-12-22 18:48 JST
+最終更新: 2026-12-22 19:02 JST
 
 実行基盤の PostgreSQL のテーブル。設計は `dev-docs/concepts.md`、API は `runner/docs/openapi.yaml` にある。2026-12-19 時点の設計で、今のコード(`deployments` テーブル)はまだこの形になっていない。
 
@@ -213,8 +213,8 @@ Workload の鍵。DB にはハッシュだけを持つ。
 - インデックス `(workload_id, time, id)`、`(tenant_id, time, id)`、`(workload_id, xid, id)`。
 - 外部キーは張らない。削除した Workload のログを保存期間まで残すため。
 - 親の表と索引は migrate の SQL で作る。日ごと(UTC)の子の表 `logs_YYYYMMDD` は、先の日付を SQL に書いておけないので、logger が作る。
-- 保存期間は全体で1つ(環境変数 `LOG_RETENTION_DAYS`、既定 7)。リーダーの logger が、起動時と 1 時間ごとに、今日から 2 日先までのパーティションを作り、日の全部が保存期間より古いパーティションを丸ごと捨てる。無い日の行が来たら、保存期間の中だけ、受け取りがその場で作る。
-- Tenant を消したら、logger が `tenants` に無い Tenant のログを消す(1 時間ごと)。
+- 保存期間は全体で1つ(環境変数 `LOG_RETENTION_DAYS`、既定 7)。リーダーの logger が、起動時と 10 分ごとに、今日から 2 日先までのパーティションを作り、日の全部が保存期間より古いパーティションを丸ごと捨てる。無い日の行が来たら、保存期間の中だけ、受け取りがその場で作る。
+- Tenant を消したら、logger が `tenants` に無い Tenant のログを消す(10 分ごと。1 時間以内に消し終えるため)。
 - 一覧の cursor は `(time, id)`。
 - `follow=true` では、runner が 1 秒ごとに新しい行を読む。複数の logger と複数のノードから並んで書くと、コミットの順番と `id` の順番がずれて、後から前の `id` の行が見えることがある。そこで追尾は、`xid` と `id` の順に、「動いているどのトランザクションよりも前」(`xid < pg_snapshot_xmin(pg_current_snapshot())`)の行だけを返す。後から前の行が現れないので、読み直しも重複の除去も要らない(`dev-docs/specs/07-logs.md`)。
 

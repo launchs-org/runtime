@@ -211,6 +211,29 @@ func TestIngestController_TooLarge(test *testing.T) {
 	}
 }
 
+// TestIngestController_TooManyEntries は、件数が上限ちょうどなら受け取り、1件でも超えたら 413 で書かないことを確かめる。
+func TestIngestController_TooManyEntries(test *testing.T) {
+	cases := []struct {
+		name  string
+		count int
+		code  int
+		calls int
+	}{
+		{name: "上限ちょうどは受け取る", count: maxIngestEntries, code: http.StatusOK, calls: 1},
+		{name: "上限を1件超えたら断る", count: maxIngestEntries + 1, code: http.StatusRequestEntityTooLarge, calls: 0},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			ingester := &fakeIngester{}
+			body := "[" + strings.Repeat("{},", testCase.count-1) + "{}]"
+			recorder := send(newTestRouter(ingester, fakePinger{}), http.MethodPost, "/ingest", testKey, body)
+			if recorder.Code != testCase.code || ingester.calls != testCase.calls {
+				test.Fatalf("%d で %d 回のはずが %d、%d 回でした", testCase.code, testCase.calls, recorder.Code, ingester.calls)
+			}
+		})
+	}
+}
+
 // TestIngestController_NoContentInLogs は、書けなかったときに、受け取った中身(利用者のログ)を、応答にも logger のログにも出さないことを確かめる。
 func TestIngestController_NoContentInLogs(test *testing.T) {
 	var logged bytes.Buffer

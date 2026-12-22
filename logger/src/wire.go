@@ -76,9 +76,14 @@ type settings struct {
 	now        func() time.Time // 時計(テストで決められるよう外から受け取る)
 }
 
+// maxDatabaseConns は、DB の接続の数の上限。
+// 同時の受け取り(8)、リーダーのロック(1)、片付け(1)が全部使っていても、ヘルスチェックの分が残るようにする。
+// 足りないと、一斉の送り直しの間、DB は動いているのに /healthz が 503 になるため。
+const maxDatabaseConns = 12
+
 // wireWithTelemetry は、監視ができた後の部品を組み立てる。DB に接続し、できた接続を application が持つ。
 func wireWithTelemetry(cfg config.Config, input settings) (*application, error) {
-	db, err := database.Open(cfg.DatabaseURL, database.WithMaxOpenConns(10))
+	db, err := database.Open(cfg.DatabaseURL, database.WithMaxOpenConns(maxDatabaseConns))
 	if err != nil {
 		return nil, fmt.Errorf("データベース接続: %w", err)
 	}

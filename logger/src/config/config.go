@@ -47,7 +47,8 @@ func Load() (Config, error) {
 	if cfg.RetentionDays, err = positiveInt("LOG_RETENTION_DAYS", 7); err != nil {
 		return Config{}, err
 	}
-	interval, err := time.ParseDuration(getEnv("LOGGER_MAINTENANCE_INTERVAL", "1h"))
+	// 既定は 10 分。消した Tenant のログを 1 時間以内に消す約束を、消した直後の回を逃しても、1 回失敗しても守るため
+	interval, err := time.ParseDuration(getEnv("LOGGER_MAINTENANCE_INTERVAL", "10m"))
 	if err != nil || interval <= 0 {
 		return Config{}, fmt.Errorf("LOGGER_MAINTENANCE_INTERVAL は 1h のような正の時間にしてください: %q", os.Getenv("LOGGER_MAINTENANCE_INTERVAL"))
 	}

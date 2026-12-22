@@ -28,9 +28,13 @@ type Ingester interface {
 }
 
 // maxConcurrentIngests は、同時に処理する本文の数。超えたら 503 で、送り直してもらう。
-// logger が止まった後は、全ノードの Fluent Bit が一斉に送り直すので、DB の接続(10)を使い切らず、
+// logger が止まった後は、全ノードの Fluent Bit が一斉に送り直すので、DB の接続(wire.go の maxDatabaseConns)を使い切らず、
 // 本文を読んで溜めるメモリも増やしすぎないようにするため。
 const maxConcurrentIngests = 8
+
+// maxIngestEntries は、1つの本文に入れてよい件数。正しい行は ID とラベルだけで 200 バイトを超えるので、16MiB でも届かない。
+// `{}` のような短い要素を並べた本文が、件数の分だけ大きな領域になって、logger のメモリが尽きるのを防ぐ。
+const maxIngestEntries = 100_000
 
 // IngestController は POST /ingest を担当する。Fluent Bit が JSON の配列で送ってくる。
 type IngestController struct {
@@ -49,7 +53,7 @@ func NewIngestController(authenticator Authenticator, ingester Ingester, refusal
 //
 //   - 鍵が無いか違えば 401(本文は読まない)
 //   - 同時に処理する数を超えていたら 503(本文は読まない)
-//   - 本文が上限を超えたら 413、JSON の書き方が正しくなければ 400(送り直しても直らないので、Fluent Bit が捨てる)
+//   - 本文の大きさか件数が上限を超えたら 413、JSON の書き方が正しくなければ 400(送り直しても直らないので、Fluent Bit が捨てる)
 //   - 本文の受信が途中で切れた、時間切れになった、DB に書けなければ 503(Fluent Bit が送り直す。直る可能性があるため)
 //
 // 受け取った中身(利用者のログ)は、logger 自身のログにもエラーにも出さない。
@@ -95,7 +99,7 @@ func classifyBodyError(err error) (status int, code, message string) {
 	var tooLarge *http.MaxBytesError
 	var syntaxError *json.SyntaxError
 	switch {
-	case errors.As(err, &tooLarge):
+	case errors.As(err, &tooLarge), errors.Is(err, errTooManyEntries):
 		return http.StatusRequestEntityTooLarge, codeRequestTooLarge, "本文が大きすぎます"
 	case errors.As(err, &syntaxError), errors.Is(err, errNotArray), errors.Is(err, errTrailingData):
 		return http.StatusBadRequest, codeInvalidRequest, "本文が JSON の配列として読めません"
@@ -106,6 +110,9 @@ func classifyBodyError(err error) (status int, code, message string) {
 
 // errNotArray は、本文の最初が配列でないことを表す。
 var errNotArray = errors.New("本文が配列ではありません")
+
+// errTooManyEntries は、本文の件数が maxIngestEntries を超えたことを表す。
+var errTooManyEntries = errors.New("本文の件数が多すぎます")
 
 // errTrailingData は、配列の後ろに続くものがあることを表す。
 var errTrailingData = errors.New("本文に、配列の後ろに続くものがあります")
@@ -131,6 +138,9 @@ func decodeEntries(body io.Reader) (raws []model.RawEntry, malformed int, err er
 				continue
 			}
 			return nil, 0, fmt.Errorf("本文の読み込み: %w", err)
+		}
+		if len(raws) == maxIngestEntries {
+			return nil, 0, errTooManyEntries
 		}
 		raws = append(raws, raw)
 	}
