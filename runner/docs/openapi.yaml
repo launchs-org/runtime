@@ -235,9 +235,10 @@ paths:
         `spec` は v1 になる。イメージがタグで指定されていたら、ここで digest に固定する。
 
         - `long_running`: `count` は必須。0 なら `stopped` から始まる。
-        - `job`: `count` は送らない(送ると 400)。作ったら1回だけ実行する。**段階 4 までは使えない**(`type: job` は 400)。
+        - `job`: `count` は送らない(送ると 400)。作ったら1回だけ実行する。`ports`、`health_check`、`deploy_timeout_seconds` は送れない(400。空の `[]` と `{}` は省略と同じ)。
+          **実行と結果の記録は段階 4b(作るだけでは、まだ動かない)。**
 
-        **まだ使えない項目**: `type: job`、空でない `spec.mounts`、空でない `spec.api_permissions`、
+        **まだ使えない項目**: 空でない `spec.mounts`、空でない `spec.api_permissions`、
         `spec.image_pull_auth`。黙って捨てずに、400(`invalid_request`、`details` に項目名)で「まだ使えません」と返す。空の配列は通す。
         `spec.retries` と `spec.timeout_seconds` は、`long_running` では常に 400。
 

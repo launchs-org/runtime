@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	sharedmodel "github.com/launchs-org/shared/model"
 )
 
 // TestWorkload_Restart は、再起動が restart_generation と generation を 1 ずつ増やし、版と台数は変えず、
@@ -52,6 +54,7 @@ func TestWorkload_Restart(test *testing.T) {
 	test.Run("job は断る", func(test *testing.T) {
 		record := deployTarget(test).Record()
 		record.RestartGeneration = nil
+		record.Type = sharedmodel.WorkloadTypeJob
 		workload := RestoreWorkload(record)
 		if err := workload.Restart(later); !errors.Is(err, ErrNotSupportedForJob) {
 			test.Errorf("ErrNotSupportedForJob のはずが %v でした", err)

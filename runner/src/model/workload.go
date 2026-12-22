@@ -17,7 +17,7 @@ var (
 	ErrWorkloadDeleting = errors.New("Workload は削除中です")
 	// ErrQuotaExceeded は、Tenant の Workload の数の上限を超えることを表す(API では 409 quota_exceeded)。
 	ErrQuotaExceeded = errors.New("Tenant の Workload の数が上限に達しています")
-	// ErrNotSupportedForJob は、job にできない操作(再起動)をしようとしたことを表す(API では 409 not_supported_for_job)。
+	// ErrNotSupportedForJob は、job にできない操作(台数の変更、デプロイ、再起動、巻き戻し)をしようとしたことを表す(API では 409 not_supported_for_job)。
 	ErrNotSupportedForJob = errors.New("job にはできない操作です")
 	// ErrSpecNotFound は、Spec の版が無いことを表す(API では 404)。
 	ErrSpecNotFound = errors.New("Spec の版が見つかりません")
@@ -35,6 +35,10 @@ const (
 	WorkloadDegraded WorkloadStatus = sharedmodel.WorkloadStatusDegraded
 	// WorkloadStopped は、count が 0 で止まっている。
 	WorkloadStopped WorkloadStatus = sharedmodel.WorkloadStatusStopped
+	// WorkloadSucceeded は、job が成功して終わった。
+	WorkloadSucceeded WorkloadStatus = sharedmodel.WorkloadStatusSucceeded
+	// WorkloadFailed は、job が失敗して終わった。
+	WorkloadFailed WorkloadStatus = sharedmodel.WorkloadStatusFailed
 	// WorkloadDeleting は、削除を受け付けた(Tenant が削除中のときも含む)。
 	WorkloadDeleting WorkloadStatus = "deleting"
 )
@@ -105,13 +109,18 @@ type Workload struct {
 // 時刻は DB の精度(マイクロ秒)にそろえる。一覧の cursor が、DB の値と食い違わないようにするため。
 func NewWorkload(id sharedmodel.WorkloadID, tenantID sharedmodel.TenantID, request WorkloadRequest, now time.Time) Workload {
 	stamp := now.UTC().Truncate(time.Microsecond)
-	count, restarts := request.Count().Int(), 0
-	return Workload{record: WorkloadRecord{
-		ID: id, TenantID: tenantID, Name: request.Name().String(), Type: sharedmodel.WorkloadTypeLongRunning,
-		Count: &count, SpecVersion: InitialSpecVersion, RestartGeneration: &restarts, Generation: 1,
+	record := WorkloadRecord{
+		ID: id, TenantID: tenantID, Name: request.Name().String(), Type: request.Type(),
+		SpecVersion: InitialSpecVersion, Generation: 1,
 		CreatedAt: stamp, UpdatedAt: stamp,
 		Reasons: []Reason{}, HasPorts: len(request.Spec().Ports()) > 0,
-	}}
+	}
+	// job は台数も再起動も持たない(DB の制約でも NULL)
+	if request.Type() == sharedmodel.WorkloadTypeLongRunning {
+		count, restarts := request.Count().Int(), 0
+		record.Count, record.RestartGeneration = &count, &restarts
+	}
+	return Workload{record: record}
 }
 
 // RestoreWorkload は、DB から読んだ行を Workload に戻す。
@@ -202,6 +211,10 @@ func (workload Workload) Status() WorkloadStatus {
 	if workload.record.Count != nil && *workload.record.Count == 0 && workload.record.Generation == 1 {
 		return WorkloadStopped
 	}
+	// job は作ったら実行するので、まだ見ていなくても running
+	if workload.record.Type == sharedmodel.WorkloadTypeJob {
+		return WorkloadRunning
+	}
 	return WorkloadProgressing
 }
 
@@ -238,7 +251,7 @@ func (workload Workload) CheckAcceptsChange() error {
 // 同じ台数への変更は何も変わらないので、generation も updated_at も変えない
 // (PaaS が送り直すたびに progressing に戻って、成功の判断が遅れないようにするため)。
 func (workload *Workload) Scale(count Count, now time.Time) error {
-	if err := workload.CheckAcceptsChange(); err != nil {
+	if err := workload.CheckAcceptsSpecChange(); err != nil {
 		return err
 	}
 	value := count.Int()
@@ -255,11 +268,8 @@ func (workload *Workload) Scale(count Count, now time.Time) error {
 // count が 0 でも増やす(0 から増やしたときに、今の回数で起動するため)。削除中なら ErrWorkloadDeleting か ErrTenantDeleting、
 // job なら ErrNotSupportedForJob。再起動のたびに必ず入れ替えるので、同じ要求の送り直しも、その分だけ入れ替わる(PaaS が決めること)。
 func (workload *Workload) Restart(now time.Time) error {
-	if err := workload.CheckAcceptsChange(); err != nil {
+	if err := workload.CheckAcceptsSpecChange(); err != nil {
 		return err
-	}
-	if workload.record.RestartGeneration == nil {
-		return ErrNotSupportedForJob
 	}
 	next := *workload.record.RestartGeneration + 1
 	workload.record.RestartGeneration = &next

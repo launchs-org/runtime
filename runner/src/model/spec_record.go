@@ -38,7 +38,9 @@ type SpecRecord struct {
 	MemoryMiB            int
 	EphemeralStorageMiB  int
 	StopGraceSeconds     int
-	DeployTimeoutSeconds int
+	DeployTimeoutSeconds int  // long_running だけ。job は 0(DB では NULL)
+	Retries              *int // job だけ
+	TimeoutSeconds       *int // job だけ
 	CreatedAt            time.Time
 }
 
@@ -49,7 +51,7 @@ func (spec Spec) Record(workloadID sharedmodel.WorkloadID, seal Sealer) (SpecRec
 		WorkloadID: workloadID, Version: spec.version, Image: spec.image.String(), ImageDigest: spec.digest.String(),
 		Command: spec.command, Args: spec.args,
 		CPUMillis: spec.resources.CPUMillis, MemoryMiB: spec.resources.MemoryMiB, EphemeralStorageMiB: spec.resources.EphemeralStorageMiB,
-		StopGraceSeconds: spec.stopGraceSeconds, DeployTimeoutSeconds: spec.deployTimeoutSeconds,
+		StopGraceSeconds: spec.stopGraceSeconds, DeployTimeoutSeconds: spec.deployTimeoutSeconds, Retries: spec.retries, TimeoutSeconds: spec.timeoutSeconds,
 		CreatedAt: spec.createdAt, HealthCheck: spec.healthCheck.Record(),
 		Env: []EnvRecord{}, Files: []FileRecord{}, Ports: []PortRecord{},
 	}
@@ -128,7 +130,7 @@ func RestoreSpec(record SpecRecord) Spec {
 		version: record.Version, image: ImageRef(record.Image), digest: ImageDigest(record.ImageDigest),
 		command: record.Command, args: record.Args,
 		resources:        Resources{CPUMillis: record.CPUMillis, MemoryMiB: record.MemoryMiB, EphemeralStorageMiB: record.EphemeralStorageMiB},
-		stopGraceSeconds: record.StopGraceSeconds, deployTimeoutSeconds: record.DeployTimeoutSeconds,
+		stopGraceSeconds: record.StopGraceSeconds, deployTimeoutSeconds: record.DeployTimeoutSeconds, retries: record.Retries, timeoutSeconds: record.TimeoutSeconds,
 		createdAt: record.CreatedAt, healthCheck: restoreHealthCheck(record.HealthCheck),
 	}
 	for _, item := range record.Env {

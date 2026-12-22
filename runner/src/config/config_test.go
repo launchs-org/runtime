@@ -114,7 +114,7 @@ func TestConfig_Limits(test *testing.T) {
 // TestConfig_LimitsInvalid は、上限の環境変数の不正な値(数でない、0 以下、int32 を超える)を、名前を出して断ることを確かめる。
 func TestConfig_LimitsInvalid(test *testing.T) {
 	setRequiredEnv(test)
-	for _, key := range []string{"MAX_COUNT", "MAX_CPU_MILLIS", "MAX_MEMORY_MIB", "MAX_EPHEMERAL_STORAGE_MIB", "MAX_DEPLOY_TIMEOUT_SECONDS", "MAX_LOG_FOLLOWS"} {
+	for _, key := range []string{"MAX_COUNT", "MAX_CPU_MILLIS", "MAX_MEMORY_MIB", "MAX_EPHEMERAL_STORAGE_MIB", "MAX_DEPLOY_TIMEOUT_SECONDS", "MAX_LOG_FOLLOWS", "MAX_JOB_RETRIES", "MAX_JOB_TIMEOUT_SECONDS"} {
 		for _, raw := range []string{"abc", "0", "-1", "2147483648"} {
 			test.Run(key+" の不正な値 "+raw+" は、名前を出して失敗する", func(test *testing.T) {
 				test.Setenv(key, raw)

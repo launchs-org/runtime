@@ -24,7 +24,7 @@ func (svc *WorkloadService) Deploy(ctx context.Context, id sharedmodel.WorkloadI
 	if err != nil {
 		return model.Workload{}, fmt.Errorf("Workload の取得: %w", err)
 	}
-	if err := workload.CheckAcceptsChange(); err != nil {
+	if err := workload.CheckAcceptsSpecChange(); err != nil {
 		return model.Workload{}, err
 	}
 	digest, err := resolveImage(ctx, svc.images, spec.Image(), "image")
@@ -46,7 +46,7 @@ func (svc *WorkloadService) Deploy(ctx context.Context, id sharedmodel.WorkloadI
 func (svc *WorkloadService) planDeploy(ctx context.Context, state model.DeployState, spec model.Spec, digest model.ImageDigest) (*model.DeployChange, error) {
 	now := svc.now()
 	workload := state.Workload
-	if err := workload.CheckAcceptsChange(); err != nil {
+	if err := workload.CheckAcceptsSpecChange(); err != nil {
 		return nil, err
 	}
 	published := spec.Publish(state.NextVersion(), digest, now)

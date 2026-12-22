@@ -25,6 +25,10 @@ const (
 	DefaultStopGraceSeconds = 30
 	// defaultDeployTimeoutSeconds は、反映を待つ時間の既定値(5 分)。
 	defaultDeployTimeoutSeconds = 300
+	// defaultJobRetries は、job が失敗したときにやり直す回数の既定値。
+	defaultJobRetries = 3
+	// defaultJobTimeoutSeconds は、job の実行時間の上限の既定値(1 時間)。
+	defaultJobTimeoutSeconds = 3600
 )
 
 // ErrSpecTooLarge は、env と files の中身の合計が 1MiB を超えたことを表す(API では 400 spec_too_large)。
@@ -65,7 +69,9 @@ type Spec struct {
 	resources            Resources
 	healthCheck          HealthCheck
 	stopGraceSeconds     int
-	deployTimeoutSeconds int
+	deployTimeoutSeconds int  // long_running だけ。job は 0
+	retries              *int // job だけ
+	timeoutSeconds       *int // job だけ
 	createdAt            time.Time
 }
 
@@ -89,7 +95,7 @@ func fieldPath(prefix, name string) string {
 }
 
 // newSpec は、Spec の各項目を確かめて、不正を list に集める。
-// kind が job のときは、long_running でしか使えない項目の指摘を出さない(type の指摘だけで十分で、利用者を混乱させないため)。
+// kind によって使える項目が違う。job でも long_running でもないときは、type の指摘だけで十分なので、long_running として確かめる。
 func newSpec(list *problemList, prefix string, input SpecInput, limits Limits, kind sharedmodel.WorkloadType) Spec {
 	spec := Spec{
 		image:     newImage(list, fieldPath(prefix, "image"), input.Image),
@@ -97,21 +103,36 @@ func newSpec(list *problemList, prefix string, input SpecInput, limits Limits, k
 		args:      input.Args,
 		env:       newEnvVars(list, fieldPath(prefix, "env"), input.Env),
 		files:     newFiles(list, fieldPath(prefix, "files"), input.Files),
-		ports:     newPorts(list, fieldPath(prefix, "ports"), input.Ports),
 		resources: newResources(list, fieldPath(prefix, "resources"), input.Resources, limits),
 	}
 	checkCommand(list, prefix, input)
 	spec.stopGraceSeconds = pickSeconds(list, fieldPath(prefix, "stop_grace_seconds"), input.StopGraceSeconds,
 		secondsRange{fallback: DefaultStopGraceSeconds, minimum: 0, maximum: maxStopGraceSeconds})
-	spec.deployTimeoutSeconds = pickSeconds(list, fieldPath(prefix, "deploy_timeout_seconds"), input.DeployTimeoutSeconds,
-		secondsRange{fallback: defaultDeployTimeoutSeconds, minimum: sharedmodel.MinDeployTimeoutSeconds, maximum: limits.MaxDeployTimeoutSeconds})
-	spec.healthCheck = newHealthCheck(list, fieldPath(prefix, "health_check"), input.HealthCheck,
-		probeContext{ports: spec.ports, timeout: spec.deployTimeoutSeconds})
-	checkUnsupported(list, prefix, input, kind)
+	if kind == sharedmodel.WorkloadTypeJob {
+		spec.addJobFields(list, prefix, input, limits)
+	} else {
+		spec.addLongRunningFields(list, prefix, input, limits)
+	}
+	checkUnsupported(list, prefix, input)
 	if spec.contentBytes() > maxContentBytes {
 		list.tooLarge = true
 	}
 	return spec
+}
+
+// addLongRunningFields は、long_running だけの項目を確かめて入れ、job の項目が送られていたら断る。
+func (spec *Spec) addLongRunningFields(list *problemList, prefix string, input SpecInput, limits Limits) {
+	spec.ports = newPorts(list, fieldPath(prefix, "ports"), input.Ports)
+	spec.deployTimeoutSeconds = pickSeconds(list, fieldPath(prefix, "deploy_timeout_seconds"), input.DeployTimeoutSeconds,
+		secondsRange{fallback: defaultDeployTimeoutSeconds, minimum: sharedmodel.MinDeployTimeoutSeconds, maximum: limits.MaxDeployTimeoutSeconds})
+	spec.healthCheck = newHealthCheck(list, fieldPath(prefix, "health_check"), input.HealthCheck,
+		probeContext{ports: spec.ports, timeout: spec.deployTimeoutSeconds})
+	if input.Retries != nil {
+		list.add(fieldPath(prefix, "retries"), "long_running では使えません(job だけの項目です)")
+	}
+	if input.TimeoutSeconds != nil {
+		list.add(fieldPath(prefix, "timeout_seconds"), "long_running では使えません(job だけの項目です)")
+	}
 }
 
 // newImage は、イメージの書き方の、レジストリに問い合わせる前の確認を行う。
@@ -169,7 +190,7 @@ type secondsRange struct {
 	maximum  int
 }
 
-// pickSeconds は、秒数を確かめる。省かれたら既定値を返す。
+// pickSeconds は、秒数(や回数)を確かめる。省かれたら既定値を返す。
 func pickSeconds(list *problemList, field string, given *int, allowed secondsRange) int {
 	if given == nil {
 		// 既定値が上限(環境変数で下げられる)を超えるときは、上限の値にする
@@ -182,8 +203,8 @@ func pickSeconds(list *problemList, field string, given *int, allowed secondsRan
 	return *given
 }
 
-// checkUnsupported は、まだ使えない項目と、job の項目が long_running に送られたら断る。
-func checkUnsupported(list *problemList, prefix string, input SpecInput, kind sharedmodel.WorkloadType) {
+// checkUnsupported は、まだ使えない項目が送られたら断る。
+func checkUnsupported(list *problemList, prefix string, input SpecInput) {
 	unavailable := []struct {
 		field string
 		given bool
@@ -196,15 +217,6 @@ func checkUnsupported(list *problemList, prefix string, input SpecInput, kind sh
 		if item.given {
 			list.add(fieldPath(prefix, item.field), "この項目はまだ使えません")
 		}
-	}
-	if kind != sharedmodel.WorkloadTypeLongRunning {
-		return
-	}
-	if input.Retries != nil {
-		list.add(fieldPath(prefix, "retries"), "long_running では使えません(job だけの項目です)")
-	}
-	if input.TimeoutSeconds != nil {
-		list.add(fieldPath(prefix, "timeout_seconds"), "long_running では使えません(job だけの項目です)")
 	}
 }
 

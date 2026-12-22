@@ -220,7 +220,7 @@ func newWorkloadFixture(test *testing.T) *workloadFixture {
 			return sharedmodel.WorkloadID(fmt.Sprintf("0190a1b2-0000-7000-8000-%012d", nextID)), nil
 		},
 		Now:    func() time.Time { return fixture.now },
-		Limits: model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600},
+		Limits: model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600, MaxJobRetries: 10, MaxJobTimeoutSeconds: 86400},
 	})
 	return fixture
 }

@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 569 本。うち E2E(検証用の k3s)が 46 本、本物の PostgreSQL を使うものが 95 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 572 本。うち E2E(検証用の k3s)が 46 本、本物の PostgreSQL を使うものが 96 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(46 本)
@@ -387,7 +387,7 @@ Go のテストの関数は 569 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestInstanceController_List` | Instance の一覧と、Kubernetes に届かないときの 503 を確かめる。 |  |
 | `TestWorkloadController_RequiresAuth` | Workload の API も、鍵が無ければ 401 になることを確かめる。 |  |
 
-## runner/src/model(73 本)
+## runner/src/model(75 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -452,6 +452,8 @@ Go のテストの関数は 569 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestTenantCursor_Decode` | cursor が元に戻ることと、壊れた文字列を断ることを確かめる。 |  |
 | `TestTenantCursor_Range` | 時刻が範囲の外(負、西暦 10000 年以降)の cursor を断ることを確かめる。 範囲の外の時刻を DB に渡すと問い合わせが失敗して 500 になるので、400 にする。 |  |
 | `TestTenant_CheckAcceptsWorkloads` | 削除中の Tenant だけが Workload の作成を受け付けないことを確かめる。 |  |
+| `TestSpec_Job` | job の項目の既定値、範囲の端、使えない項目を確かめる。 |  |
+| `TestWorkload_Job` | job の最初の状態と、long_running だけの操作を断ることを確かめる。 |  |
 | `TestWorkloadRequest_New` | name、type、count の決まりと、複数の誤りを一度に返すことを確かめる。 |  |
 | `TestCount_New` | 台数の境界を確かめる。 |  |
 | `TestWorkload_Status` | 状態の導出(dev-docs/database.md の「状態と削除の列の分け方」)を確かめる。 |  |
@@ -487,7 +489,7 @@ Go のテストの関数は 569 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestClient_Pinned` | docker.io の省略形が補われ、レジストリの名前から書く形になることを確かめる。 |  |
 | `TestClassify_Cancel` | 呼び出し側の取り消しも「問い合わせられない」になる(イメージが無いとは言わない)ことを確かめる。 |  |
 
-## runner/src/repository(53 本)
+## runner/src/repository(54 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -518,6 +520,7 @@ Go のテストの関数は 569 本。うち E2E(検証用の k3s)が 46 本、�
 | `TestWorkloadRepository_DeployNoWrite` | plan が nil(同じ中身)を返したとき、行も xmin も変わらないことと、 今の版への巻き戻しと、同じ台数への変更でも書かないことを確かめる。 | 使う |
 | `TestWorkloadRepository_DeployRefusals` | plan のエラー(削除中など)では何も保存されないことと、 Workload が無いことを確かめる。 | 使う |
 | `TestWorkloadRepository_RollbackTarget` | 巻き戻しが、指定した版の行(無ければ nil)を渡し、版が無ければ何も書かないことを確かめる。 | 使う |
+| `TestWorkloadRepository_Job` | job の保存と読み出し、終わった job を数の上限に数えないことを確かめる。 | 使う |
 | `TestWorkloadRepository_ScaleAndDeleteSerialized` | 台数の変更の途中(Workload の行をロックしている間)に来た削除が、 変更が終わるまで待ち、削除も台数の変更も失われないことを確かめる。 ロックが無いと、削除が古い行を読んで書き、台数の変更か削除の印のどちらかが消える。 | 使う |
 | `TestWorkloadRepository_ScaleWaitsForTenantDelete` | Tenant の削除の受け付けの途中(Tenant を FOR UPDATE でロックしている間)に 来た台数の変更が待ち、削除が確定した後に ErrTenantDeleting で断られることを確かめる。 Tenant をロックしなければ、削除前の状態を読んで、削除中の Tenant の中を変えてしまう。 | 使う |
 | `TestWorkloadRepository_CreateWaitsForTenantLock` | Tenant が FOR SHARE でロックされている間(Workload の変更の途中など)、 Workload の作成が待つことを確かめる。作成が Tenant を FOR UPDATE でロックするので、数の確認と書き込みの間に、他の変更が入らない。 | 使う |

@@ -13,7 +13,8 @@ import (
 
 // testLimits は、既定の上限(dev-docs/concepts.md の「指定できる値の上限」)。
 func testLimits() Limits {
-	return Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600}
+	return Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600,
+		MaxJobRetries: 10, MaxJobTimeoutSeconds: 86400}
 }
 
 // plain は、テストに使う、秘密の型の値の指す先を作る。

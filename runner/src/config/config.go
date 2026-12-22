@@ -141,6 +141,8 @@ func loadLimits() (runnermodel.Limits, error) {
 		{"MAX_MEMORY_MIB", 8192, &limits.MaxMemoryMiB},
 		{"MAX_EPHEMERAL_STORAGE_MIB", 10240, &limits.MaxEphemeralStorageMiB},
 		{"MAX_DEPLOY_TIMEOUT_SECONDS", 3600, &limits.MaxDeployTimeoutSeconds},
+		{"MAX_JOB_RETRIES", 10, &limits.MaxJobRetries},
+		{"MAX_JOB_TIMEOUT_SECONDS", 86400, &limits.MaxJobTimeoutSeconds},
 	}
 	for _, item := range items {
 		value, err := positiveInt(item.key, item.fallback)
