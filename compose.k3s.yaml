@@ -98,6 +98,9 @@ services:
       LAUNCHS_API_CIDRS: ${K3S_RUNNER_IP:-172.28.0.60}/32
       # runner と同じ鍵(検証用の環境だけで使う値)
       SECRET_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
+      # E2E が待つ時間と、版を作る回数を減らす
+      CLEANUP_INTERVAL: 5s
+      SPEC_HISTORY_LIMIT: "5"
       # 検証用の k3s には gVisor が無いので、空にして普通のランタイムで動かす
       RUNTIME_CLASS_NAME: ""
 

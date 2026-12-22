@@ -113,21 +113,13 @@ func (client *Client) createJob(ctx context.Context, workload model.Workload, st
 // deleteConfig は、job の ConfigMap と Secret(API の鍵のものも)を名前で消す。無ければ何もしない。
 func (client *Client) deleteConfig(ctx context.Context, workload model.Workload) error {
 	namespace, name := workload.Namespace(), jobConfigName(workload)
-	err := client.Clientset().CoreV1().ConfigMaps(namespace).Delete(ctx, name, metav1.DeleteOptions{})
-	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("ConfigMap の削除: %w", err)
+	if err := client.deleteConfigNamed(ctx, namespace, name); err != nil {
+		return err
 	}
-	secrets := []string{name}
-	if workload.Spec.APIKey != nil {
-		secrets = append(secrets, apiKeySecretName(name, workload.Spec.APIKey))
+	if workload.Spec.APIKey == nil {
+		return nil
 	}
-	for _, secretName := range secrets {
-		err := client.Clientset().CoreV1().Secrets(namespace).Delete(ctx, secretName, metav1.DeleteOptions{})
-		if err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("Secret の削除: %w", err)
-		}
-	}
-	return nil
+	return client.deleteSecret(ctx, namespace, apiKeySecretName(name, workload.Spec.APIKey))
 }
 
 // resumeJob は、止めてある Job を動かす。作った直後は controller が status を書き換えるので、読み直してから置き換える。

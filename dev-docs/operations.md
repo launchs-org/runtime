@@ -32,9 +32,9 @@ NetworkPolicy だけでは、利用者のコンテナを閉じ込めきれない
 PaaS が秘密の値を `secret: false`(か省略)で送ると、その版は、値を ConfigMap と DB に平文で持ち、`GET /workloads/{id}/specs/{version}` でも読めてしまう。直し方:
 
 1. 値を `secret: true` にした Spec を、デプロイする(新しい版ができる)。
-2. 間違えた版を、巻き戻しの先にしない。今は、古い版を消す API が無いので、DB から手で消す必要がある(`specs` の行。今の版と、巻き戻しに使う版は消さない)。消したら、`spec_mounts` など、その版を指す行が無いことを確かめる。
+2. 間違えた版を、巻き戻しの先にしない。古い版を消す API は無い。新しい方から `SPEC_HISTORY_LIMIT` 個に入らなくなれば自動で消えるが、急ぐなら、DB から手で消す(`specs` の行。今の版は消さない)。
 3. 漏れたとみなして、その値(パスワードや鍵)を作り直す。
-4. 古い版の ConfigMap は、古い版の掃除を作るまでクラスタに残る(`dev-docs/memory.md` の「公開前に必須」)。残っていれば、`kubectl delete configmap` で、その版のものを消す。
+4. DB から手で消した版の ConfigMap は、自動では消えない(名前が分からなくなるため)。`kubectl delete configmap` で、その版のものを消す。
 
 ## DB のバックアップ
 

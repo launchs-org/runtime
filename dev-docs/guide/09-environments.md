@@ -107,6 +107,8 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | 名前 | 既定 | 内容 |
 |---|---|---|
 | `SECRET_ENCRYPTION_KEY` | 必須 | **runner と同じ値** |
+| `CLEANUP_INTERVAL` | `1m` | DB に行の無いものと、古い版を片付ける間隔 |
+| `SPEC_HISTORY_LIMIT` | `10` | Workload ごとに残す Spec の版の数 |
 | `LAUNCHS_API_URL` | 必須 | Workload から見た、実行基盤の API の URL(`http://名前:番号`) |
 | `LAUNCHS_API_CIDRS` | 必須 | 上の URL のアドレスの範囲。カンマ区切り。`api_permissions` のある Workload だけが届く |
 | `EGRESS_BLOCKED_CIDRS` | 必須 | 利用者のコンテナから塞ぐ範囲。カンマ区切り |

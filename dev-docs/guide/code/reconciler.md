@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-23 04:51 JST
+最終更新: 2026-12-23 05:25 JST
 
 [← コードの索引](README.md)
 
@@ -56,6 +56,19 @@ reconciler が使う Kubernetes の操作を持つ
 | `addAPIAccess` | 関数 | api_permissions のある版の Pod に、鍵と URL の環境変数と、通信を許すラベルを付ける |
 | `apiPolicyManifest` | 関数 | ラベルの付いた Pod にだけ、実行基盤の API への通信を許す NetworkPolicy を組み立てる |
 | `cidrPeers` | 関数 | アドレスの範囲を、NetworkPolicy の宛先にする |
+
+### [cleanup.go](../../../reconciler/src/cluster/cleanup.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `managedAPI` | 構造体 | 種類ごとの、一覧の読み方と消し方 |
+| `asObject` | 関数 | 種類ごとの List の戻り値を、共通の形にそろえる |
+| `Client.managedAPIs` | メソッド | 片付けの対象になる種類を返す |
+| `Client.ListManaged` | メソッド | 印(managed-by)の付いたものを、全 namespace から読む |
+| `Client.DeleteManaged` | メソッド | 読んだときと同じもの(UID)だけを消す |
+| `Client.DeleteOldVersion` | メソッド | 古い版の ConfigMap と Secret か、使えなくなった鍵の Secret を消す |
+| `Client.deleteConfigNamed` | メソッド | 同じ名前の ConfigMap と Secret を消す |
+| `Client.deleteSecret` | メソッド | Secret を消す |
 
 ### [client.go](../../../reconciler/src/cluster/client.go)
 
@@ -266,6 +279,7 @@ reconciler が使う Kubernetes の操作を持つ
 |---|---|---|
 | `Config` | 構造体 | reconciler の設定値をまとめた構造体 |
 | `Load` | 関数 | 環境変数を読み込んで Config を返す |
+| `loadCleanup` | 関数 | 片付けの間隔と、残す版の数を環境変数から読む |
 | `loadNetworkRules` | 関数 | 通信の制限の決まりを環境変数から読む |
 | `splitList` | 関数 | カンマ区切りの一覧を読む |
 | `getEnv` | 関数 | 環境変数の値を返す |
@@ -285,6 +299,21 @@ reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通
 | `APIAccess.URL` | メソッド | Workload に渡す API の URL を返す |
 | `APIAccess.Port` | メソッド | API のポートを返す |
 | `APIAccess.CIDRs` | メソッド | API への通信を許す宛先の範囲を返す |
+
+### [cleanup.go](../../../reconciler/src/model/cleanup.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ManagedKind` | 型 | 実行基盤が作る Kubernetes のものの種類 |
+| `ManagedObject` | 構造体 | クラスタにある、実行基盤の印の付いたもの |
+| `ManagedObject.Identified` | メソッド | ラベルから DB の行をたどれるかを返す |
+| `ExistingIDs` | 構造体 | DB にある行の ID |
+| `ExistingIDs.Has` | メソッド | そのものの行が DB にあるかを返す |
+| `OldVersion` | 構造体 | 片付ける古い版か、使えなくなった鍵 |
+| `CleanupCursor` | 構造体 | 一覧をどこまで見たか |
+| `CleanupPage` | 構造体 | 片付けるものの一覧の1ページ |
+| `OldVersion.Workload` | メソッド | ConfigMap と Secret の名前を組み立てるための、最小の Workload を返す |
+| `OldVersion.Key` | メソッド | 片付ける鍵を返す |
 
 ### [job.go](../../../reconciler/src/model/job.go)
 
@@ -379,6 +408,22 @@ reconciler が使う DB の操作を持つ
 | `APIKeyRepository.Active` | メソッド | その版の使える鍵を返す |
 | `APIKeyRepository.Create` | メソッド | 鍵の行を作る |
 
+### [cleanup.go](../../../reconciler/src/repository/cleanup.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `oldVersionView` | 構造体 | 片付ける版か鍵の行 |
+| `CleanupRepository` | 構造体 | DB に無いものと、古い版の片付けに使う読み書き |
+| `NewCleanupRepository` | 関数 | CleanupRepository を作る |
+| `CleanupRepository.ExistingIDs` | メソッド | DB にある行の ID をすべて返す |
+| `CleanupRepository.ListOldVersions` | メソッド | 片付けてよい古い版を、after の続きから返す |
+| `CleanupRepository.Prunable` | メソッド | 版を、今も片付けてよいかを返す |
+| `CleanupRepository.ListRevokedKeys` | メソッド | 使えなくなった鍵を、after の続きから返す |
+| `CleanupRepository.list` | メソッド | 問い合わせを決まった件数まで読み、名前の指紋と、続きの位置を付けて返す |
+| `oldVersionView.fingerprint` | メソッド | ConfigMap と Secret の名前に入っている、Spec の行の指紋を作る |
+| `CleanupRepository.DeleteOldVersion` | メソッド | 片付けた版の行を消す |
+| `CleanupRepository.DeleteRevokedKey` | メソッド | 使えなくなった鍵の行を消す |
+
 ### [job.go](../../../reconciler/src/repository/job.go)
 
 | 名前 | 種類 | 何をするか |
@@ -448,6 +493,23 @@ reconciler の手順(DB のあるべき状態を Kubernetes に反映する仕�
 | `APIKeyIssuer.create` | メソッド | 新しい鍵の行を作り、その版の使える鍵を読み直して返す |
 | `SecretSource` | 構造体 | Workload に渡す秘密の値の出どころ(暗号化した値の復号と、実行基盤の API の鍵) |
 | `SecretSource.restore` | メソッド | 行を反映する Workload にし、api_permissions のある版なら鍵を付ける |
+
+### [cleanup.go](../../../reconciler/src/service/cleanup.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `CleanupStore` | interface | 片付けに使う DB の読み書き(repository が満たす) |
+| `CleanupCluster` | interface | 片付けに使う Kubernetes の操作(cluster が満たす) |
+| `CleanupSettings` | 構造体 | 片付けの決まり |
+| `CleanupStep` | 構造体 | DB に行の無いものと、古い版の ConfigMap と Secret を片付ける仕事(shared/service の Step) |
+| `NewCleanupStep` | 関数 | CleanupStep を作る |
+| `CleanupStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `CleanupStep.Run` | メソッド | 間隔が過ぎていれば片付ける |
+| `CleanupStep.deleteOrphans` | メソッド | DB に行の無いものを消す |
+| `eachPage` | 関数 | cursor の続きから、決まったページ数まで読み、1つずつ片付ける |
+| `CleanupStep.deleteRevokedKeys` | メソッド | 使えなくなった鍵の Secret を消してから、行を消す |
+| `CleanupStep.deleteOldVersions` | メソッド | 古い版の ConfigMap と Secret を消してから、行を消す |
+| `CleanupStep.deleteOldVersion` | メソッド | 1つの古い版を片付ける |
 
 ### [job.go](../../../reconciler/src/service/job.go)
 

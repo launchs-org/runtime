@@ -148,11 +148,12 @@
 - 2026-12-23: 段階 8b(鍵を作る、渡す、使えなくする)を reconciler/workload-key で実装した。reconciler に必須の環境変数 `LAUNCHS_API_URL` と `LAUNCHS_API_CIDRS` が増えた。検証用の runner は固定のアドレス(スロット 0 は 172.28.0.60)。
 - 2026-12-23: 段階 6b(Ingress の反映と状態)を reconciler/route で実装した。これで段階 6 は終わり。検証用の k3s で Traefik を有効にし、外からの通信を E2E で確かめる。
 - 2026-12-23: logger は、同時の上限(8)を超えた呼び出しを、すぐに断らず 5 秒まで待たせる。CI の `TestLogs_SurvivesLoggerDowntime` の失敗は、ログの欠けではなく、一斉の送り直しの 7 割を断っていて、90 秒の間に入り切らなかったため(CI の記録で確認)。
+- 2026-12-23: 段階 9(DB に無いものと古い版の片付け、作り方の移行、watch)の仕様書を、見直した上で承認。残す版は新しい方から 10 個(`SPEC_HISTORY_LIMIT`)。作り方の移行は、migrate ではなく reconciler のイメージのサブコマンドで行う(manifest の組み立てが reconciler にあり、サービスどうしの import を禁止しているため)。
+- 2026-12-23: 段階 9a(片付け)を reconciler/orphans で実装した。`specs` と `workload_api_keys` の行を消すのは reconciler(Kubernetes のものを先に消す必要があるため)。
 
 ## まだ無いもの
 
 - 段階 3b 以降のすべて(ヘルスチェック、再起動、失敗の判断、job、Volume、Route、ログ、Workload の鍵など。順番は dev-docs/plan.md)。
-- 公開前に必須: 古い版の片付け。古い版の ConfigMap と Secret(版ごと、`immutable`)と、`specs` の古い行が溜まる。デプロイのたびに増え、秘密の値の Secret も残る。一番大きい版と今の版は消さない決まりで、直近の何個かだけを残して消す仕組みを、利用者に公開する前に作る(`dev-docs/concepts.md` の「削除」)。
 - クラスタ内で動かすための manifest(ServiceAccount / RBAC)。権限の設計は dev-docs/rbac.md。段階 10 で作る。
 - architecture.drawio は段階 0 より前の形のまま。
 - CNI の問題(利用者の判断待ち): k3s 標準の NetworkPolicy(kube-router)は、Pod の起動から約 1 秒の間は制限が効かず、IPv6 のリンクローカルで別の Tenant に届く。コードでは直せない(`dev-docs/concepts.md` の「前提」、`dev-docs/operations.md`)。検証用の k3s は IPv6 だけノードで塞ぐ。起動直後の約 1 秒の穴は塞いでいない。
