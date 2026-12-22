@@ -65,7 +65,7 @@ func TestLogController_List(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			fake := &fakeLogService{err: testCase.err}
 			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), fakeAuthenticator{validToken: testToken}, Controllers{
-				Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}),
+				Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}),
 				Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(fake, nil, time.Now),
 			})
 			request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, testCase.path, nil)

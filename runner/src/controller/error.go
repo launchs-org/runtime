@@ -24,6 +24,7 @@ const (
 	codeImageNotFound        = "image_not_found"
 	codeRegistryUnavailable  = "registry_unavailable"
 	codeRateLimited          = "rate_limited"
+	codeVolumeResizing       = "volume_resizing"
 )
 
 // errorBody はエラーの応答の形 {error: {code, message, details}}。

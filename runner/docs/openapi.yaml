@@ -744,6 +744,7 @@ paths:
       tags: [volumes]
       summary: Volume を作る
       description: |
+        **クラスタへの反映は段階 5b、Workload へのマウントは 5c(今は作るだけでは `creating` のまま)。**
         使えるようになると `status` が `ready` になる。
         409: 同じ name が Tenant の中にある(削除中も含む)、Volume の合計容量が上限を超える(`quota_exceeded`)。
       operationId: createVolume
@@ -1878,7 +1879,7 @@ components:
                 `name_taken` `deleting` `quota_exceeded` `not_supported_for_job` `image_not_found` `spec_too_large`
                 `registry_unavailable` `volume_not_found` `volume_in_use` `dedicated_volume_count`
                 `route_targets_workload` `port_used_by_route` `route_target_not_long_running` `host_taken` `route_conflict`
-                `resizing` `cluster_unavailable` `database_unavailable` `rate_limited` `internal_error`
+                `resizing` `cluster_unavailable` `database_unavailable` `rate_limited` `volume_resizing` `internal_error`
               example: name_taken
             message:
               type: string
