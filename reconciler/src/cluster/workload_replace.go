@@ -32,6 +32,10 @@ func (client *Client) replaceDeployment(ctx context.Context, ref model.WorkloadR
 	}
 	updated := fresh.DeepCopy()
 	mergeMeta(&updated.ObjectMeta, desired.ObjectMeta)
+	// 古い版のポートが無いときは、前の注釈を残さない(置き換えのたびに、あるべき値にそろえるため)
+	if _, wanted := desired.Annotations[sharedmodel.AnnotationServingPorts]; !wanted {
+		delete(updated.Annotations, sharedmodel.AnnotationServingPorts)
+	}
 	// 手で変えられた項目も戻すため、spec 全体を置き換える。selector だけは Kubernetes が変更を拒むので、今のものを残す
 	selector := fresh.Spec.Selector
 	updated.Spec = *desired.Spec.DeepCopy()

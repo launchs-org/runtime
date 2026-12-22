@@ -82,23 +82,26 @@ func TestClient_ApplyWorkloadServiceRollout(test *testing.T) {
 			test.Errorf("終わったら 8080 だけのはずが %v でした", targets)
 		}
 	})
-	test.Run("同じ通信の種類と番号が今もあれば、targetPort は今のまま(番号でも)残す", func(test *testing.T) {
+	test.Run("手で足された、実行基盤が持たないポート(SCTP など)は、入れ替えの間に消える", func(test *testing.T) {
 		client, clientset := rolledOut(test)
 		editService(test, clientset, func(service *corev1.Service) {
-			service.Spec.Ports[0].TargetPort = intstr.FromInt32(80) // 段階 2 の Service
+			service.Spec.Ports = append(service.Spec.Ports, corev1.ServicePort{Name: "x", Port: 9999, Protocol: corev1.ProtocolSCTP, TargetPort: intstr.FromInt32(9999)})
 		})
-		if err := client.ApplyWorkload(test.Context(), withPorts(model.Port{Name: "web", Number: 80, Protocol: "http"}), testOpen, alwaysWanted); err != nil {
+		if err := client.ApplyWorkload(test.Context(), changed, testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
-		if got := serviceTargets(test, clientset)[80]; got != "80" {
-			test.Errorf("入れ替えの間は番号のままのはずが %q でした", got)
+		if targets := serviceTargets(test, clientset); len(targets) != 3 || targets[9999] != "" {
+			test.Errorf("今の Service からは読まないので 9999 は消えるはずが %v でした", targets)
 		}
-		changeStatus(test, clientset, "web", 2)
+	})
+	test.Run("段階 2 の番号の targetPort は引き継がず、名前にそろえる", func(test *testing.T) {
+		client, clientset := rolledOut(test)
+		editService(test, clientset, func(service *corev1.Service) { service.Spec.Ports[0].TargetPort = intstr.FromInt32(80) })
 		if err := client.ApplyWorkload(test.Context(), withPorts(model.Port{Name: "web", Number: 80, Protocol: "http"}), testOpen, alwaysWanted); err != nil {
 			test.Fatal(err)
 		}
 		if got := serviceTargets(test, clientset)[80]; got != "t80" {
-			test.Errorf("終わったら名前にそろうはずが %q でした", got)
+			test.Errorf("名前にそろうはずが %q でした", got)
 		}
 	})
 }
@@ -139,33 +142,18 @@ func TestClient_ApplyWorkloadServiceRepair(test *testing.T) {
 	})
 }
 
-// TestPortKey_RolloutPorts は、ポートの合わせ方(今のポートを残す、100 個の上限、targetPort の扱い)を確かめる。
+// TestPortKey_RolloutPorts は、新しい版のポートに、新しい版に無い古いポートだけを足し、名前と targetPort が番号の名前になることを確かめる。
 func TestPortKey_RolloutPorts(test *testing.T) {
-	port := func(number int32, target intstr.IntOrString) corev1.ServicePort {
-		return corev1.ServicePort{Name: portNameOf(corev1.ProtocolTCP, int(number)), Port: number, Protocol: corev1.ProtocolTCP, TargetPort: target}
-	}
-	test.Run("100 個を超えるときは、新しい版に無い古いポートから落とす", func(test *testing.T) {
-		wanted := []corev1.ServicePort{port(1, intstr.FromString("t1")), port(2, intstr.FromString("t2"))}
-		var existing []corev1.ServicePort
-		for number := int32(1); number <= 150; number++ {
-			existing = append(existing, port(number, intstr.FromString(portNameOf(corev1.ProtocolTCP, int(number)))))
-		}
-		got := rolloutPorts(wanted, existing, false)
-		if len(got) != maxServicePorts || got[0].Port != 1 || got[1].Port != 2 {
-			test.Errorf("新しい版を先頭に、100 個までのはずが %d 個、先頭 %d,%d でした", len(got), got[0].Port, got[1].Port)
+	wanted := []corev1.ServicePort{portKey{protocol: corev1.ProtocolTCP, number: 1}.servicePort()}
+	test.Run("新しい版に無い古いポートだけを足す", func(test *testing.T) {
+		got := rolloutPorts(wanted, []portKey{{corev1.ProtocolTCP, 1}, {corev1.ProtocolTCP, 2}, {corev1.ProtocolUDP, 2}})
+		if len(got) != 3 || got[0].Port != 1 || got[1].Name != "t2" || got[2].Name != "u2" || got[2].TargetPort != intstr.FromString("u2") {
+			test.Errorf("新しい版を先頭に、重ならない古いポートを足すはずが %+v でした", got)
 		}
 	})
-	test.Run("終わったら新しい版だけ", func(test *testing.T) {
-		wanted := []corev1.ServicePort{port(1, intstr.FromString("t1"))}
-		got := rolloutPorts(wanted, []corev1.ServicePort{port(2, intstr.FromString("t2"))}, true)
-		if len(got) != 1 || got[0].Port != 1 {
+	test.Run("古いポートが無ければ、新しい版だけ(元の並びは変えない)", func(test *testing.T) {
+		if got := rolloutPorts(wanted, nil); len(got) != 1 || got[0].Port != 1 {
 			test.Errorf("新しい版だけのはずが %+v でした", got)
-		}
-	})
-	test.Run("今の targetPort が番号なら、古いポートもそのまま残す", func(test *testing.T) {
-		got := rolloutPorts(nil, []corev1.ServicePort{port(7, intstr.FromInt32(7)), port(8, intstr.FromString("x"))}, false)
-		if len(got) != 2 || got[0].TargetPort != intstr.FromInt32(7) || got[1].TargetPort != intstr.FromString("t8") {
-			test.Errorf("番号は残し、不正な名前は直すはずが %+v でした", got)
 		}
 	})
 }

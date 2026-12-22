@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // TestDeploy_FailingVersionKeepsOldPort は、起動に失敗する版をデプロイしても、ポートの name、番号、protocol、有無のどれを変えても、
@@ -46,10 +48,7 @@ func TestDeploy_FailingVersionKeepsOldPort(test *testing.T) {
 		version++
 		failedVersion := version
 		test.Run(testCase.name, func(test *testing.T) {
-			// 前の失敗が残したポートが混ざらないよう、版 1 に戻して、入れ替えが終わってから始める(古い Pod は入れ替わらない)
-			rollbackTo(test, server.ID, 1)
-			waitDeployed(test, server.ID, 1, 1)
-			waitServicePorts(test, namespace, "server", []string{"80/TCP"})
+			// 前の失敗の後に、戻さずに続ける。失敗が続いても、最後に終わった版 1 のポートは、注釈から消えない
 			deploySpec(test, server.ID, testCase.fields())
 			waitPodOfVersion(test, tenantRow.ID, server.ID, strconv.Itoa(failedVersion))
 			waitServicePorts(test, namespace, "server", append([]string(nil), testCase.wantPorts...))
@@ -73,6 +72,13 @@ func TestDeploy_FailingVersionKeepsOldPort(test *testing.T) {
 			}
 		})
 	}
+
+	// 失敗している最中に Service が消されても、版 1 のポートで戻る(今の Service からは読まず、Deployment の注釈から作るため)
+	if err := env.kube.CoreV1().Services(namespace).Delete(test.Context(), "server", metav1.DeleteOptions{}); err != nil {
+		test.Fatalf("Service の削除: %v", err)
+	}
+	waitServicePorts(test, namespace, "server", []string{"80/TCP", "81/TCP"})
+	waitRecentLogs(test, tenantRow.ID, probe.ID, "R80 p80", 60*time.Second)
 
 	// 動く版を送ると、新しい番号で届き、古い番号と古い Pod は片付く
 	deploySpec(test, server.ID, portServerFields(81, "p81-final", nil))

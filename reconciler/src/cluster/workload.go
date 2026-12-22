@@ -70,28 +70,20 @@ func (client *Client) ApplyWorkload(ctx context.Context, workload model.Workload
 	}
 	desired := deploymentManifest(workload, client.runtimeClass, workload.Count, config)
 	drift := detectDrift(existing, desired, hash)
-	finished := rolloutFinished(existing, hash)
-	// 0 台にするときは、ConfigMap と Secret が要らないので作らない(復号に失敗しても、止められるようにするため)。
-	// 入れ替えが終わるまでは、古い Pod が十分に動いていても、新しい版の設定が消えていれば作り直す
-	// (消えたままだと、新しい Pod が作れず、入れ替えが進まないため)
-	var configErr error
-	if workload.Count > 0 && (drift.hashChanged || !finished) {
-		configErr = client.createConfig(ctx, workload, open, existing)
-	}
-	// 新しい中身(ハッシュが変わった)の ConfigMap と Secret が無いまま、置き換えない。
-	// ハッシュが同じなら、作り直しを試しただけ(その版のものは作ってあるはず)なので、失敗しても、
-	// 台数や手で変えられた項目の反映は続ける。失敗は最後に返す
-	if configErr != nil && drift.hashChanged {
+	plan := planServing(existing, hash)
+	// 新しい中身(ハッシュが変わった)の ConfigMap と Secret が無いまま、置き換えない。失敗は最後に返す
+	configErr, blocked := client.prepareConfig(ctx, workload, open, existing, configNeed{hashChanged: drift.hashChanged, midRollout: !plan.finished})
+	if blocked {
 		return configErr
 	}
 	// Service の失敗(他のものと名前がぶつかるなど)では、Deployment を置き換えない(今までどおり)
-	if err := client.ensureService(ctx, workload, existing, finished); err != nil {
+	if err := client.ensureService(ctx, workload, existing, plan); err != nil {
 		return errors.Join(configErr, err)
 	}
 	if !drift.changed {
 		return configErr
 	}
-	desired.ObjectMeta = withHash(desired.ObjectMeta, hash)
+	desired.ObjectMeta = withServing(withHash(desired.ObjectMeta, hash), plan.carried)
 	return errors.Join(configErr, client.replaceIfWanted(ctx, workload.Ref(), decided, desired, stillWanted))
 }
 
@@ -118,4 +110,29 @@ func checkOwner(deployment *appsv1.Deployment, ref model.WorkloadRef) error {
 		return fmt.Errorf("Deployment %s: %w", ref.Name, ErrWorkloadTerminating)
 	}
 	return nil
+}
+
+// configNeed は、ConfigMap と Secret を作るかの判断に使う、Deployment の様子。
+type configNeed struct {
+	hashChanged bool // 中身(ハッシュ)が変わった
+	midRollout  bool // 今の版の入れ替えが終わっていない
+}
+
+// prepareConfig は、この回に ConfigMap と Secret を作る必要があれば作り、その失敗で、置き換えを止めるか(blocked)を返す。
+//
+// 0 台にするときは、要らないので作らない(復号に失敗しても、止められるようにするため)。
+// 入れ替えが終わるまでは、古い Pod が十分に動いていても、新しい版の設定が消えていれば作り直す
+// (消えたままだと、新しい Pod が作れず、入れ替えが進まないため)。台数を増やすときも作る
+// (0 台の間は作っていないので、増やす前に作らないと、設定の無い Pod が起動しようとして失敗するため)。
+//
+// 止めるのは、ハッシュが変わったときと、0 台から増やすとき(作れないまま置き換えると、設定の無い Pod ができるため)。
+// ハッシュが同じで、すでに動いている台数の変更や手で変えられた項目の反映は、作り直しを試しただけなので、失敗しても続ける。
+func (client *Client) prepareConfig(ctx context.Context, workload model.Workload, open model.Opener, existing *appsv1.Deployment, need configNeed) (configErr error, blocked bool) {
+	running := actualReplicas(existing)
+	scalingUp := workload.Count > running
+	if workload.Count == 0 || (!need.hashChanged && !need.midRollout && !scalingUp) {
+		return nil, false
+	}
+	configErr = client.createConfig(ctx, workload, open, existing)
+	return configErr, configErr != nil && (need.hashChanged || (scalingUp && running == 0))
 }

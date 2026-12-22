@@ -116,6 +116,7 @@
 - 2026-12-22: 段階 3a のレビューの指摘を直した。ポートの名前は通信の種類と番号(`t80`、`u53`)にし、入れ替えが終わるまで Service に今のポートを残す(合計 100 個まで、`targetPort` は今のまま)。ConfigMap と Secret の名前に Spec の行の指紋を足す。`minReadySeconds: 10`。置き換える直前に `generation` を確かめる。watcher の `stopped` に Pod のひな形の版の条件を足す。`restart_generation` を書く列に足した。今の版の行が無いのは 500。Spec の一覧は 8MiB で切る。秘密でない項目が違えば復号しない。
 - 2026-12-22: 段階 3a(デプロイと巻き戻し)を runner/deploy で実装した。比較は model の純粋なメソッド(`Spec.SameContent`)で、復号は service が渡す関数。デプロイの保存は、Tenant を FOR SHARE、Workload を FOR UPDATE でロックした後に、別の文で今の版と一番大きい版を読む。同じ中身のデプロイ、今の版への巻き戻し、同じ台数への変更は何も書かない。コンテナのポートに name から作る短い名前を付け、Service の targetPort をその名前にし、ポートの無い版では Service を消す。
 - 2026-12-22(決めたこと): 巻き戻しの版が int32 を超えるときは 404(DB を呼ばない)。`version` が 1 未満は 400。削除中の Workload には、同じ中身のデプロイでも 409(何も変わらないと言わない)。
+- 2026-12-22(決めたこと): 3a の /code-review の指摘を直した。0 台から増やすときは、増やす前に ConfigMap と Secret を作り、作れなければ増やさない。古い版のポートは今の Service から読まず、Deployment の注釈 `launchs.org/serving-ports` に、最後に入れ替えが終わった版のものを持つ(終わっていない版のポートは次のデプロイで届かなくなる)。ConfigMap と Secret の名前の指紋は、版、作った時刻、env、files だけから作り、符号化に失敗したらエラーにする。
 
 ## まだ無いもの
 

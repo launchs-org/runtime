@@ -74,6 +74,35 @@ func TestWorkload_EnvAndFiles(test *testing.T) {
 	assertKubernetesStorage(test, "t-"+tenantRow.ID, "content")
 }
 
+// TestWorkload_ScaleUpFromZeroContent は、env と files を持つ Workload を 0 台で作り、台数を増やすと、
+// 設定の無い Pod が起動に失敗せず(増やす前に ConfigMap と Secret を作る)、中身が、秘密の値も含めて届くことを確かめる。
+func TestWorkload_ScaleUpFromZeroContent(test *testing.T) {
+	test.Parallel()
+	tenantRow := createReadyTenant(test, "e2e-wl-zero-content", nil)
+	body := workloadBody("zero", 0, map[string]any{
+		"command": []string{"sh"},
+		"args":    []string{"-c", contentScript, "sh", "arg-" + literalArg},
+		"env": []map[string]any{
+			{"name": "PLAIN_VAR", "value": plainEnvValue},
+			{"name": "SECRET_VAR", "value": secretEnvValue, "secret": true},
+		},
+		"files": []map[string]any{
+			{"path": "/etc/e2e/plain.txt", "content": plainFileBody},
+			{"path": "/etc/e2e/secret.txt", "content": secretFileBody, "secret": true},
+		},
+	})
+	created := createWorkload(test, tenantRow.ID, body)
+	waitWorkload(test, created.ID, "stopped", 60*time.Second, func(current workload) bool { return current.Status == "stopped" })
+	scaleWorkload(test, created.ID, 1)
+	waitRunning(test, created.ID, 1)
+	logs := waitLogs(test, tenantRow.ID, created.ID, "MARK", 60*time.Second)
+	for _, want := range []string{"PLAIN_VAR=" + plainEnvValue, "SECRET_VAR=" + secretEnvValue, "PLAIN_FILE=" + plainFileBody, "SECRET_FILE=" + secretFileBody} {
+		if !strings.Contains(logs, want) {
+			test.Errorf("0 台から増やしても %q が届くはずが、ログは次のとおりでした:\n%s", want, logs)
+		}
+	}
+}
+
 // assertSpecListHasOne は、Spec の一覧に、版 1 の1件だけが入っていることを確かめる。
 func assertSpecListHasOne(test *testing.T, workloadID string) {
 	test.Helper()

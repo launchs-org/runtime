@@ -16,19 +16,21 @@ import (
 
 // ensureService は、ポートのある Workload の Service を、無ければ作り、違えば置き換える。
 //
-// 入れ替えが終わるまで(finished が false の間)は、今の Service のポートに、新しい版のポートを足した形にする(servicePorts)。
-// 古い Instance が、古い番号で受け続けられるようにするため。終わったら、新しい版のポートだけにそろえる。
+// 入れ替えが終わるまでは、新しい版のポートに、古い版のポート(plan.kept。Deployment の注釈と、今のひな形から決める)を足した形にする。
+// 古い Instance が、古い番号で受け続けられるようにするため。今の Service のポートは読まないので、手で消されたり、
+// 失敗が続いたりしても、古い版のポートを忘れない。終わったら、新しい版のポートだけにそろえる。
 // ポートの無い版になったときも、入れ替えが終わってから、この Workload の Service を消す(届かない Service を残さないため)。
 // 同じ名前の、この Workload のものでない Service には触らない。
-func (client *Client) ensureService(ctx context.Context, workload model.Workload, owner *appsv1.Deployment, finished bool) error {
+func (client *Client) ensureService(ctx context.Context, workload model.Workload, owner *appsv1.Deployment, plan servingPlan) error {
 	wanted := servicePorts(workload)
+	ports := rolloutPorts(wanted, plan.kept)
 	api := client.Clientset().CoreV1().Services(workload.Namespace())
 	existing, err := api.Get(ctx, workload.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		if len(wanted) == 0 {
+		if len(ports) == 0 {
 			return nil
 		}
-		if _, err := api.Create(ctx, serviceWithPorts(workload, owner, wanted), metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+		if _, err := api.Create(ctx, serviceWithPorts(workload, owner, ports), metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
 			return fmt.Errorf("Service の作成: %w", err)
 		}
 		slog.InfoContext(ctx, "Service を作りました", "workload_id", workload.ID.String(), "name", workload.Name)
@@ -39,14 +41,13 @@ func (client *Client) ensureService(ctx context.Context, workload model.Workload
 	}
 	if !workload.ID.OwnedBy(existing.Labels) {
 		if len(wanted) == 0 {
-			return nil // 消す対象でも、他の Workload のものは触らない
+			return nil // 消す対象でも、他の Workload のものは触らない(古い版のポートを足すだけのときも、ぶつかりは新しい版のポートがあるときだけ)
 		}
 		return fmt.Errorf("Service %s: %w", workload.Name, ErrNotOwned)
 	}
-	if len(wanted) == 0 && finished {
+	if len(wanted) == 0 && plan.finished {
 		return client.removeService(ctx, existing)
 	}
-	ports := rolloutPorts(wanted, existing.Spec.Ports, finished)
 	if len(ports) == 0 {
 		return nil
 	}

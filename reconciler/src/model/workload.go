@@ -127,7 +127,7 @@ type Port struct {
 // Spec は、反映する Spec(秘密の値は復号済み)。
 type Spec struct {
 	Version     int
-	Fingerprint string // 保存した Spec の行(暗号文のまま、作った時刻を含む)の SHA-256 の先頭 8 文字
+	Fingerprint string // 版、作った時刻、env、files(暗号文のまま)の SHA-256 の先頭 8 文字
 
 	ImageDigest          string
 	Command              []string
@@ -176,8 +176,12 @@ func (record WorkloadRecord) Restore() (Workload, error) {
 	if record.Spec == nil {
 		return Workload{}, ErrSpecMissing
 	}
+	fingerprint, err := record.Spec.Fingerprint(record.SpecVersion)
+	if err != nil {
+		return Workload{}, err
+	}
 	spec := Spec{
-		Fingerprint: record.Spec.Fingerprint(record.SpecVersion),
+		Fingerprint: fingerprint,
 		Version:     record.SpecVersion, ImageDigest: record.Spec.ImageDigest, Command: record.Spec.Command, Args: record.Spec.Args,
 		CPUMillis: record.Spec.CPUMillis, MemoryMiB: record.Spec.MemoryMiB, EphemeralStorageMiB: record.Spec.EphemeralStorageMiB,
 		StopGraceSeconds: record.Spec.StopGraceSeconds, DeployTimeoutSeconds: record.Spec.DeployTimeoutSeconds,
