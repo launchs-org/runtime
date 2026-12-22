@@ -94,3 +94,15 @@ func TestVolume_Lifecycle(test *testing.T) {
 		return response.status == http.StatusNotFound && apierrors.IsNotFound(err), strconv.Itoa(response.status), nil
 	})
 }
+
+// firstItemID は、一覧の応答の最初の項目の id を返す。
+func firstItemID(test *testing.T, response apiResponse) string {
+	test.Helper()
+	var page struct {
+		Items []volume `json:"items"`
+	}
+	if err := json.Unmarshal(response.body, &page); err != nil || len(page.Items) == 0 {
+		test.Fatalf("一覧が読めません: %v(%s)", err, response.body)
+	}
+	return page.Items[0].ID
+}

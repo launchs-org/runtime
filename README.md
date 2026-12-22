@@ -4,7 +4,7 @@
 
 Kubernetes を隠して、コンテナを簡単に動かすための実行基盤です。Tenant の中に Workload、Volume、Route を宣言すると、実行基盤がそのとおりに動かし続けます。将来は、この上に PaaS(backend)を作ります。
 
-今は、Tenant と Workload(作成、台数の変更、デプロイ、巻き戻し、再起動、状態の判断)、job、ログの取得まで動きます。Volume と Route はこれからです([実装の順番](dev-docs/plan.md))。
+今は、Tenant と Workload(作成、台数の変更、デプロイ、巻き戻し、再起動、状態の判断)、job、Volume、ログの取得まで動きます。Route はこれからです([実装の順番](dev-docs/plan.md))。
 
 - [開発に加わる人へ](#開発に加わる人へ)
 - [必要なもの](#必要なもの)

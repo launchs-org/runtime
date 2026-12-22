@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-22 23:10 JST
+最終更新: 2026-12-22 23:48 JST
 
 [← コードの索引](README.md)
 
@@ -285,6 +285,7 @@ HTTP の入出力を担当する
 | `envRequest` | 構造体 | 要求の環境変数 |
 | `fileRequest` | 構造体 | 要求のファイル |
 | `portBody` | 構造体 | 要求と応答で共通のポート |
+| `mountBody` | 構造体 | 要求と応答で共通の mounts の1項目 |
 | `resourcesRequest` | 構造体 | 要求の資源 |
 | `probeRequest` | 構造体 | 要求の1つの確認 |
 | `healthCheckRequest` | 構造体 | 要求のヘルスチェック |
@@ -463,6 +464,23 @@ runner だけが使うモデルを持つ
 | `NewLogFollow` | 関数 | 追尾の条件を検証する |
 | `LogBatch` | 構造体 | 追尾の1回の読み込みの結果 |
 | `LogSink` | interface | 追尾の送り先(controller が満たし、service が使う) |
+
+### [mount.go](../../../runner/src/model/mount.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `MountInput` | 構造体 | API で受け取った mounts の1項目 |
+| `Mount` | 構造体 | Volume をコンテナのどこに置くか |
+| `Mount.Volume` | メソッド | Volume の name を返す |
+| `Mount.Path` | メソッド | コンテナの中の path を返す |
+| `Mount.ReadOnly` | メソッド | 読み取り専用かを返す |
+| `newMounts` | 関数 | mounts を確かめて作る |
+| `Spec.Mounts` | メソッド | mounts の一覧を返す |
+| `Spec.MountRecords` | メソッド | mounts を DB の形にする |
+| `restoreMounts` | 関数 | DB の形を mounts に戻す |
+| `sameMounts` | 関数 | 並び順を無視して、同じ mounts かを返す |
+| `MountedVolume` | 構造体 | マウントしようとしている Volume の、今の様子 |
+| `CheckMounts` | 関数 | mounts を持つ Workload にしてよいかを確かめる |
 
 ### [name.go](../../../runner/src/model/name.go)
 
@@ -786,6 +804,17 @@ runner が使う DB の操作を持つ
 | `LogTailRepository.ReadAfter` | メソッド | after より後の行を (xid、id) の順に返す |
 | `newLogBatch` | 関数 | 読んだ行を model の値にする |
 
+### [mount.go](../../../runner/src/repository/mount.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `mountRow` | 構造体 | spec_mounts の行(runner だけが書く) |
+| `mountRow.TableName` | メソッド | GORM に、この構造体が spec_mounts テーブルの行であることを伝える |
+| `insertSpec` | 関数 | Spec の行と mounts の行を入れる |
+| `readMounts` | 関数 | Spec の版の mounts を path の順に読む |
+| `lockedVolumes` | 関数 | mounts が指す Volume の行を FOR UPDATE でロックする(同時に2つの Workload が、同じ専有のVolume を使わないようにするため) |
+| `checkMounts` | 関数 | Workload が mounts を持ってよいかを確かめる |
+
 ### [spec.go](../../../runner/src/repository/spec.go)
 
 | 名前 | 種類 | 何をするか |
@@ -866,6 +895,7 @@ runner が使う DB の操作を持つ
 | `runnerWriteColumns` | 関数 | runner が変える列を返す |
 | `saveWorkload` | 関数 | 変えた Workload を書く |
 | `WorkloadRepository.Update` | メソッド | 1つのトランザクションの中で、Tenant と Workload の行をロックして読み、change を適用して保存する |
+| `checkScale` | 関数 | 台数を 2 以上に変えるときに、今の版が専有の Volume を使っていないかを確かめる |
 | `readSpecRecord` | 関数 | Spec の1つの版の行を読む |
 | `WorkloadRepository.Deploy` | メソッド | ロックした Workload の今の版と一番大きい版を読んで plan に渡し、返された変更を、1つのトランザクションで保存する |
 | `specRowMissing` | 関数 | 今の版の Spec の行が無いこと(外部キーがあるので起きないはずの不整合)を、内部のエラーとして返す |

@@ -7,6 +7,7 @@
 | `dev-docs/reports/02-workload.md` | 段階 1 と 2(Tenant、Workload) | 完了(PR #8、#9、#10) |
 | `dev-docs/reports/03-deploy.md` | 段階 3(デプロイ、巻き戻し) | 完了(PR #11、#13) |
 | `dev-docs/reports/04-job.md` | 段階 4(job) | 完了 |
+| `dev-docs/reports/05-volume.md` | 段階 5(Volume) | 完了 |
 | `dev-docs/reports/07-logs.md` | 段階 7(ログ) | 完了(PR #15、#16、#17) |
 | `dev-docs/reports/tests.md` | テストの一覧(`task test:list` で作り直す) | 自動で作る |
 

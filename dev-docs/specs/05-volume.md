@@ -1,6 +1,6 @@
 # 段階 5: Volume
 
-- 状態: 承認済み(2026-12-23)
+- 状態: 完了(2026-12-23)
 - ブランチ: `runner/volume`(5a: API と DB)、`reconciler/volume`(5b: PVC の反映と状態)、`runner/mounts`(5c: Spec の mounts)
 - 元の計画: `dev-docs/plan.md` の段階 5
 
@@ -22,7 +22,9 @@ Workload を消しても、中身を差し替えても残るデータの入れ�
 | `job` の mounts | 使える(データの投入やマイグレーションのため)。専有の Volume の決まりは `long_running` と同じ。終わった job は数えない |
 | `path` の決まり | 絶対パス。`/` そのもの、`..`、同じ Spec の中の重なり(mounts どうし、files との重なり)は 400。個数は 10 まで |
 | 削除 | マウントしている Workload(今の版。終わった job を除く。削除中の Workload は数える)があれば 409 `volume_in_use`。PVC が消え終わったら行を消す |
-| 専有の Volume を使う Workload | `count` は 1 まで(409 `dedicated_volume_count`)、`strategy: Recreate` |
+| 専有の Volume を使う Workload | `count` は 1 まで(409 `dedicated_volume_count`)、`strategy: Recreate`。Volume を使う版から使わない版への置き換えも `Recreate` |
+| 「使っている」の範囲(レビューで足した) | 今の版か、反映し終わった版(`observed_spec_version`)が使っていれば使用中。切り替えた直後は、古い版の Instance がまだ書いているため |
+| 書き込みの権限(レビューで足した) | Volume を使う Pod に `fsGroup: 2000` を付ける(root でないイメージも書けるように)。Longhorn の環境で確かめる |
 
 ## 作るもの
 
@@ -36,16 +38,16 @@ Workload を消しても、中身を差し替えても残るデータの入れ�
 
 ## 受け入れ条件
 
-- [ ] (E2E)作ると `ready` になる
-- [ ] (E2E)マウントした Workload で書いたデータが、再起動と中身の差し替えの後も残る
-- [ ] (E2E)専有の Volume を2つ目の Workload でマウントすると 409、`count: 2` は 409
-- [ ] (E2E)専有の Volume を使う Workload の更新は、古い Pod が消えてから新しい Pod が起動する
-- [ ] (E2E)マウント中の削除は 409。終わった job がマウントしていただけなら削除できる
-- [ ] (E2E)無い Volume をマウントする Spec は 409。消した Volume を使う版への巻き戻しは 409 で、同じ name で作り直すと巻き戻せる
-- [ ] (E2E)容量を減らすと 400、合計が上限を超えると 409
-- [ ] (DB)2つの Workload が同時に専有の Volume をマウントしようとすると、片方が断られる。同時の作成で合計の上限を超えない
-- [ ] (単体)`path` の決まり、状態の判断、PVC の形
-- [ ] `task check` と `task e2e` が通る
+- [x] (E2E)作ると `ready` になる
+- [x] (E2E)マウントした Workload で書いたデータが、再起動と中身の差し替えの後も残る
+- [x] (E2E)専有の Volume を2つ目の Workload でマウントすると 409、`count: 2` は 409
+- [x] (E2E)専有の Volume を使う Workload の更新は、古い Pod が消えてから新しい Pod が起動する
+- [x] (E2E)マウント中の削除は 409。終わった job がマウントしていただけなら削除できる
+- [x] (E2E)無い Volume をマウントする Spec は 409。消した Volume を使う版への巻き戻しは 409 で、同じ name で作り直すと巻き戻せる
+- [x] (E2E)容量を減らすと 400、合計が上限を超えると 409
+- [x] (DB)2つの Workload が同時に専有の Volume をマウントしようとすると、片方が断られる。同時の作成で合計の上限を超えない
+- [x] (単体)`path` の決まり、状態の判断、PVC の形
+- [x] `task check` と `task e2e` が通る
 
 ## テストケース
 

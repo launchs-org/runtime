@@ -35,6 +35,7 @@ func (spec Spec) sameWith(other Spec, secrets bool) bool {
 		spec.resources == other.resources &&
 		spec.stopGraceSeconds == other.stopGraceSeconds && spec.deployTimeoutSeconds == other.deployTimeoutSeconds &&
 		samePorts(spec.ports, other.ports) && sameHealthCheck(spec, other) &&
+		sameMounts(spec.mounts, other.mounts) &&
 		sameEnv(spec.env, other.env, secrets) && sameFiles(spec.files, other.files, secrets)
 }
 

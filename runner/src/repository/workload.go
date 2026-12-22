@@ -47,10 +47,6 @@ func lockTenant(tx *gorm.DB, id sharedmodel.TenantID, strength string) (model.Te
 // workloads と specs は互いに外部キーを持つので、specs への外部キーはコミットのときに確かめられる。
 // status などの watcher の列は書かず、NULL のままにする。
 func (repo *WorkloadRepository) Create(ctx context.Context, workload model.Workload, spec model.SpecRecord) error {
-	specRow, err := newSpecRow(spec)
-	if err != nil {
-		return err
-	}
 	row := newWorkloadRow(workload)
 	return repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		tenant, err := lockTenant(tx, workload.TenantID(), clause.LockingStrengthUpdate)
@@ -65,13 +61,25 @@ func (repo *WorkloadRepository) Create(ctx context.Context, workload model.Workl
 		if err := tenant.AdmitWorkload(int(existing)); err != nil {
 			return err
 		}
+		// 名前の重複を、mounts の確認より先に断る。作成を送り直した PaaS に、volume_in_use ではなく name_taken を返すため
+		// (Tenant をロックしているので、この後で同じ name は増えない)
+		var sameName int64
+		if err := tx.Table("workloads").Where("tenant_id = ? AND name = ?", row.TenantID, row.Name).Count(&sameName).Error; err != nil {
+			return fmt.Errorf("workloads の name の確認: %w", err)
+		}
+		if sameName > 0 {
+			return model.ErrNameTaken
+		}
+		if err := lockedVolumes(tx, workload.TenantID(), spec.Mounts); err != nil {
+			return err
+		}
+		if err := checkMounts(tx, workload, spec.Mounts); err != nil {
+			return err
+		}
 		if err := tx.Create(&row).Error; err != nil {
 			return translateInsertError(err)
 		}
-		if err := tx.Create(&specRow).Error; err != nil {
-			return fmt.Errorf("specs の挿入: %w", err)
-		}
-		return nil
+		return insertSpec(tx, spec)
 	})
 }
 

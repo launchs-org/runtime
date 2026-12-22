@@ -211,7 +211,7 @@ func TestWorkloadController_CreateUnsupportedGiven(test *testing.T) {
 		field string
 		check func(input model.SpecInput) bool
 	}{
-		{"mounts", `"mounts":[{"volume":"data","path":"/data"}]`, func(input model.SpecInput) bool { return input.MountsGiven }},
+		{"mounts", `"mounts":[{"volume":"data","path":"/data"}]`, func(input model.SpecInput) bool { return len(input.Mounts) == 1 && input.Mounts[0].Volume == "data" }},
 		{"api_permissions", `"api_permissions":[{"action":"workload.read","workload":"*"}]`, func(input model.SpecInput) bool { return input.APIPermissionsGiven }},
 		{"image_pull_auth", `"image_pull_auth":{"username":"u","password":"p"}`, func(input model.SpecInput) bool { return input.ImagePullAuthGiven }},
 		{"retries", `"retries":3`, func(input model.SpecInput) bool { return input.Retries != nil }},

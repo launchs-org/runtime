@@ -16,7 +16,7 @@ import (
 )
 
 // Deploy は、今の版と一番大きい版を plan に渡し、返された変更を保存する(repository と同じ動き)。
-func (fake *memoryStore) Deploy(_ context.Context, id sharedmodel.WorkloadID, plan func(state model.DeployState) (*model.DeployChange, error)) (model.Workload, error) {
+func (fake *memoryStore) Deploy(_ context.Context, id sharedmodel.WorkloadID, _ []sharedmodel.MountRecord, plan func(state model.DeployState) (*model.DeployChange, error)) (model.Workload, error) {
 	for index, workload := range fake.workloads {
 		if workload.ID() != id {
 			continue
@@ -129,7 +129,7 @@ func TestAPI_DeploySecretsNeverLeak(test *testing.T) {
 		{"入力の不正(400)", stubImages{}, strings.Replace(deployBody("v"), `"image":"nginx:1.27"`, `"image":""`, 1), http.StatusBadRequest},
 		{"レジストリが使えない(502)", stubImages{err: model.ErrRegistryUnavailable}, deployBody("v"), http.StatusBadGateway},
 		{"イメージが無い(400)", stubImages{err: model.ErrImageNotFound}, deployBody("v"), http.StatusBadRequest},
-		{"まだ使えない項目(400)", stubImages{}, strings.Replace(deployBody("v"), `"image"`, `"mounts":[{"volume":"d","path":"/d"}],"image"`, 1), http.StatusBadRequest},
+		{"まだ使えない項目(400)", stubImages{}, strings.Replace(deployBody("v"), `"image"`, `"api_permissions":[{"action":"x"}],"image"`, 1), http.StatusBadRequest},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {

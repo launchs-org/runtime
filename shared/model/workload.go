@@ -95,3 +95,11 @@ func (id VolumeID) String() string {
 func (id VolumeID) OwnedBy(labels map[string]string) bool {
 	return labels[LabelManagedBy] == ManagedByValue && labels[LabelVolumeID] == id.String()
 }
+
+// MountRecord は、Spec の mounts の1項目(DB の spec_mounts の1行)。
+type MountRecord struct {
+	Volume   string `json:"volume"` // Volume の name
+	Path     string `json:"path"`
+	ReadOnly bool   `json:"read_only"`
+	Shared   bool   `json:"shared"` // 指している Volume が共有か(反映するときに、Volume の表から補う)
+}

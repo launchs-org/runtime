@@ -31,7 +31,7 @@ func (svc *WorkloadService) Deploy(ctx context.Context, id sharedmodel.WorkloadI
 	if err != nil {
 		return model.Workload{}, err
 	}
-	deployed, err := svc.store.Deploy(ctx, id, func(state model.DeployState) (*model.DeployChange, error) {
+	deployed, err := svc.store.Deploy(ctx, id, spec.MountRecords(), func(state model.DeployState) (*model.DeployChange, error) {
 		return svc.planDeploy(ctx, state, spec, digest)
 	})
 	if err != nil {

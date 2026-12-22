@@ -180,6 +180,12 @@ func writeSpecError(ctx context.Context, writer http.ResponseWriter, err error, 
 		writeError(writer, http.StatusConflict, codeDeleting, "Workload は削除中なので変えられません")
 	case errors.Is(err, model.ErrNotSupportedForJob):
 		writeError(writer, http.StatusConflict, codeNotSupportedForJob, "job にはできない操作です")
+	case errors.Is(err, model.ErrMountVolumeMissing):
+		writeError(writer, http.StatusConflict, codeVolumeNotFound, "マウントする Volume がありません(削除中も含みます)")
+	case errors.Is(err, model.ErrVolumeInUse):
+		writeError(writer, http.StatusConflict, codeVolumeInUse, "専有の Volume を他の Workload が使っています")
+	case errors.Is(err, model.ErrDedicatedVolumeCount):
+		writeError(writer, http.StatusConflict, codeDedicatedVolumeCount, "専有の Volume を使う Workload の count は 1 までです")
 	case errors.Is(err, model.ErrNameTaken):
 		writeError(writer, http.StatusConflict, codeNameTaken, "同じ name の Workload が Tenant の中にあります(削除中のものも含みます)")
 	case errors.Is(err, model.ErrQuotaExceeded):

@@ -27,7 +27,7 @@ func (fixture *workloadFixture) deployedTwice(test *testing.T) model.Workload {
 	test.Helper()
 	tenant := fixture.createTenant(test, 10)
 	workload := fixture.create(test, tenant.ID(), "api") // 版 1 はポートあり
-	if _, err := fixture.repo.Deploy(test.Context(), workload.ID(), fixture.deployPlan(test, "v2", nil)); err != nil {
+	if _, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, fixture.deployPlan(test, "v2", nil)); err != nil {
 		test.Fatal(err)
 	}
 	return workload
@@ -41,7 +41,7 @@ func TestWorkloadRepository_RollbackDuringDeploy(test *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	deployResult, rollbackResult := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), holdingPlan(fixture.deployPlan(test, "v3", nil), entered, release))
+		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, holdingPlan(fixture.deployPlan(test, "v3", nil), entered, release))
 		deployResult <- err
 	}()
 	<-entered
@@ -196,7 +196,7 @@ func TestWorkloadRepository_RollbackRefusals(test *testing.T) {
 		if err := fixture.db.Exec("UPDATE tenants SET delete_requested_at = now() WHERE id = ?", workload.Record().TenantID.String()).Error; err != nil {
 			test.Fatal(err)
 		}
-		if _, err := fixture.repo.Deploy(test.Context(), other.ID(), fixture.deployPlan(test, "x", nil)); !errors.Is(err, model.ErrTenantDeleting) {
+		if _, err := fixture.repo.Deploy(test.Context(), other.ID(), nil, fixture.deployPlan(test, "x", nil)); !errors.Is(err, model.ErrTenantDeleting) {
 			test.Fatalf("前提: Deploy も ErrTenantDeleting のはずが %v でした", err)
 		}
 		if _, err := fixture.rollbackTo(test, other.ID(), 1, nil); !errors.Is(err, model.ErrTenantDeleting) {

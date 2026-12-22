@@ -55,7 +55,7 @@ func TestWorkloadRepository_Deploy(test *testing.T) {
 	tenant := fixture.createTenant(test, 10)
 	workload := fixture.create(test, tenant.ID(), "api") // 版 1(ポートあり)
 
-	deployed, err := fixture.repo.Deploy(test.Context(), workload.ID(), fixture.deployPlan(test, "v2", nil))
+	deployed, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, fixture.deployPlan(test, "v2", nil))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestWorkloadRepository_Deploy(test *testing.T) {
 	}); err != nil {
 		test.Fatal(err)
 	}
-	again, err := fixture.repo.Deploy(test.Context(), workload.ID(), fixture.deployPlan(test, "v3", nil))
+	again, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, fixture.deployPlan(test, "v3", nil))
 	if err != nil || again.SpecVersion() != 3 {
 		test.Errorf("巻き戻した後でも、一番大きい版 2 の次の 3 のはずが %v、%v でした", again.SpecVersion(), err)
 	}
@@ -91,7 +91,7 @@ func TestWorkloadRepository_DeployNoWrite(test *testing.T) {
 	beforeRow, _ := fixture.repo.Get(test.Context(), workload.ID())
 
 	test.Run("plan が nil を返すと、何も書かない", func(test *testing.T) {
-		got, err := fixture.repo.Deploy(test.Context(), workload.ID(), func(model.DeployState) (*model.DeployChange, error) { return nil, nil })
+		got, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, func(model.DeployState) (*model.DeployChange, error) { return nil, nil })
 		if err != nil {
 			test.Fatal(err)
 		}
@@ -137,7 +137,7 @@ func TestWorkloadRepository_DeployRefusals(test *testing.T) {
 		}); err != nil {
 			test.Fatal(err)
 		}
-		if _, err := fixture.repo.Deploy(test.Context(), workload.ID(), plan); !errors.Is(err, model.ErrWorkloadDeleting) {
+		if _, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, plan); !errors.Is(err, model.ErrWorkloadDeleting) {
 			test.Errorf("ErrWorkloadDeleting のはずが %v でした", err)
 		}
 		if countRows(test, fixture.db, "specs", "workload_id = ?", workload.ID().String()) != 1 {
@@ -149,12 +149,12 @@ func TestWorkloadRepository_DeployRefusals(test *testing.T) {
 		if err := fixture.db.Exec("UPDATE tenants SET delete_requested_at = now() WHERE id = ?", tenant.ID().String()).Error; err != nil {
 			test.Fatal(err)
 		}
-		if _, err := fixture.repo.Deploy(test.Context(), other.ID(), plan); !errors.Is(err, model.ErrTenantDeleting) {
+		if _, err := fixture.repo.Deploy(test.Context(), other.ID(), nil, plan); !errors.Is(err, model.ErrTenantDeleting) {
 			test.Errorf("ErrTenantDeleting のはずが %v でした", err)
 		}
 	})
 	test.Run("Workload が無ければ ErrWorkloadNotFound", func(test *testing.T) {
-		if _, err := fixture.repo.Deploy(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", plan); !errors.Is(err, model.ErrWorkloadNotFound) {
+		if _, err := fixture.repo.Deploy(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", nil, plan); !errors.Is(err, model.ErrWorkloadNotFound) {
 			test.Errorf("ErrWorkloadNotFound のはずが %v でした", err)
 		}
 		if _, err := fixture.repo.Rollback(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", 1, nil); !errors.Is(err, model.ErrWorkloadNotFound) {
@@ -168,7 +168,7 @@ func TestWorkloadRepository_RollbackTarget(test *testing.T) {
 	fixture := newWorkloadFixture(test)
 	tenant := fixture.createTenant(test, 10)
 	workload := fixture.create(test, tenant.ID(), "api")
-	if _, err := fixture.repo.Deploy(test.Context(), workload.ID(), fixture.deployPlan(test, "v2", nil)); err != nil {
+	if _, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, fixture.deployPlan(test, "v2", nil)); err != nil {
 		test.Fatal(err)
 	}
 	var seen *model.SpecRecord

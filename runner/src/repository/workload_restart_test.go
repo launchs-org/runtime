@@ -18,7 +18,7 @@ func TestWorkloadRepository_RestartDuringDeploy(test *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	deployResult, restartResult := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), holdingPlan(fixture.deployPlan(test, "v2", nil), entered, release))
+		_, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, holdingPlan(fixture.deployPlan(test, "v2", nil), entered, release))
 		deployResult <- err
 	}()
 	<-entered

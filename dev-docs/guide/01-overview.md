@@ -71,6 +71,6 @@ Kubernetes の言葉は `cluster` パッケージの中だけで使う。全部�
 | 2 | Workload の作成、台数の変更、削除 | 済み |
 | 3 | デプロイ、巻き戻し、再起動、ヘルスチェック、失敗の判断 | 済み |
 | 7a | ログを集めて保存する | 済み(API で取るのは 7b) |
-| 5、6、8〜10 | Volume、Route、Workload の鍵、クラスタの中で動かす など | これから |
+| 6、8〜10 | Route、Workload の鍵、クラスタの中で動かす など | これから |
 
 [concepts.md](../concepts.md) は完成形を書いた文書なので、**まだ無い機能も載っている**。今のコードの形は [architecture.md](../architecture.md)、残りの順番は [plan.md](../plan.md) を見る。

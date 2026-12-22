@@ -69,7 +69,7 @@ func TestWorkloadRepository_CurrentSpecRowMissing(test *testing.T) {
 	if err := fixture.db.Exec("DELETE FROM specs WHERE workload_id = ?", workload.ID().String()).Error; err != nil {
 		test.Fatal(err)
 	}
-	_, err := fixture.repo.Deploy(test.Context(), workload.ID(), fixture.deployPlan(test, "v2", nil))
+	_, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, fixture.deployPlan(test, "v2", nil))
 	if err == nil || errors.Is(err, model.ErrSpecNotFound) {
 		test.Errorf("版が無い(404)ではなく内部のエラーのはずが %v でした", err)
 	}

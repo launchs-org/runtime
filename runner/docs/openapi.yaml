@@ -239,7 +239,7 @@ paths:
           `retries`(既定 3)回までやり直し、`timeout_seconds`(既定 3600。やり直し全部の合計)を超えたら止める。
           終わると `status` が `succeeded` か `failed` になり、`exit_code` と `finished_at` が入る。30 秒後に Instance を消す(ログは残る)。
 
-        **まだ使えない項目**: 空でない `spec.mounts`、空でない `spec.api_permissions`、
+        **まだ使えない項目**: 空でない `spec.api_permissions`、
         `spec.image_pull_auth`。黙って捨てずに、400(`invalid_request`、`details` に項目名)で「まだ使えません」と返す。空の配列は通す。
         `spec.retries` と `spec.timeout_seconds` は、`long_running` では常に 400。
 
@@ -248,7 +248,7 @@ paths:
         - 403: `api_permissions` を含む Spec を Workload の鍵で送った(権限を与えられるのは PaaS の鍵だけ)
         - 404: Tenant が無い
         - 409: Tenant が削除中(`deleting`)、同じ name が Tenant の中にある(削除中も含む。`name_taken`)、Workload の数が上限を超える(`quota_exceeded`。削除中のものも、消え終わるまで数える)、
-          マウントする Volume が無いか削除中、専有の Volume を他の Workload が使っている、専有の Volume を使うのに `count` が 2 以上(Volume は段階 5)
+          マウントする Volume が無いか削除中、専有の Volume を他の Workload が使っている、専有の Volume を使うのに `count` が 2 以上(`volume_not_found`、`volume_in_use`、`dedicated_volume_count`)
         - 502: レジストリに問い合わせられない(`registry_unavailable`)。許していない宛先(内部のアドレスなど)のレジストリも同じ。
           許す範囲は環境変数 `REGISTRY_ALLOWED_CIDRS` で足す
       operationId: createWorkload
@@ -346,7 +346,7 @@ paths:
       summary: 台数を変える
       description: |
         `long_running` だけ(`job` は 409)。0 で停止する。Spec は作らない。
-        専有の Volume を使う Workload は 1 まで(2 以上は 409。Volume は段階 5)。
+        専有の Volume を使う Workload は 1 まで(2 以上は 409 `dedicated_volume_count`)。
         台数がそろうまで `status` は `progressing`、そろうと `running`。`observed_spec_version` は変わらない。
         削除中の Workload と、削除中の Tenant の中の Workload は 409(`deleting`)。
 
@@ -447,7 +447,8 @@ paths:
         - 404: その版が無い(`version` が int32 を超えるときも 404)
         - 409(`deleting`): Workload か Tenant が削除中
         - 400: `version` が無いか、1 未満
-        - 今は未実装(段階 5 以降): Route が使っているポートが無い版(409)、マウントする Volume が無いか削除中(PaaS が同じ name の Volume を先に作れば巻き戻せる。データは戻らない。409)、専有の Volume を他の Workload が使っている(409)、権限(`api_permissions`)が今の版と変わる巻き戻しを Workload の鍵で行った(403)
+        - 409: マウントする Volume が無いか削除中(`volume_not_found`。PaaS が同じ name の Volume を先に作れば巻き戻せる。データは戻らない)、専有の Volume を他の Workload が使っている(`volume_in_use`)、専有の Volume を使う版に戻すのに `count` が 2 以上(`dedicated_volume_count`)
+        - 今は未実装: Route が使っているポートが無い版(409)、権限(`api_permissions`)が今の版と変わる巻き戻しを Workload の鍵で行った(403)
       operationId: rollbackWorkload
       requestBody:
         required: true
@@ -744,7 +745,7 @@ paths:
       tags: [volumes]
       summary: Volume を作る
       description: |
-        Workload へのマウントはまだ使えない(段階 5c)。最初にマウントする Instance ができるまでディスクを作らない
+        Workload は Spec の `mounts` に name を書いてマウントする。最初にマウントする Instance ができるまでディスクを作らない
         ストレージでは、その前でも `ready` になる。容量を増やせないストレージでは `resizing` のままで、`reason` に理由が入る。
         使えるようになると `status` が `ready` になる。
         409: 同じ name が Tenant の中にある(削除中も含む)、Volume の合計容量が上限を超える(`quota_exceeded`)。

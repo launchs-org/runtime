@@ -86,6 +86,9 @@ func (client *Client) ApplyWorkload(ctx context.Context, workload model.Workload
 		}
 		return configErr
 	}
+	if drift.hashChanged {
+		keepExclusive(existing, desired)
+	}
 	desired.ObjectMeta = withServing(withHash(desired.ObjectMeta, hash), plan)
 	return errors.Join(configErr, client.replaceIfWanted(ctx, workload.Ref(), decided, desired, stillWanted))
 }

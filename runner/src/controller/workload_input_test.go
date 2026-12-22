@@ -9,7 +9,7 @@ import (
 	"github.com/launchs-org/runner/model"
 )
 
-// TestWorkloadController_ListGiven は、まだ使えない一覧の項目(mounts、api_permissions)が、
+// TestWorkloadController_ListGiven は、まだ使えない一覧の項目(api_permissions)が、
 // 省略、null、空の配列なら「送られていない」、それ以外は「送られた」として model に渡ることを確かめる。
 func TestWorkloadController_ListGiven(test *testing.T) {
 	cases := []struct {
@@ -18,15 +18,15 @@ func TestWorkloadController_ListGiven(test *testing.T) {
 		given bool
 	}{
 		{"省略は送られていない", ``, false},
-		{"null は送られていない", `,"mounts":null,"api_permissions":null`, false},
-		{"空の配列は送られていない", `,"mounts":[],"api_permissions":[]`, false},
-		{"空白入りの空の配列も送られていない", `,"mounts":[ ],"api_permissions":[
+		{"null は送られていない", `,"api_permissions":null`, false},
+		{"空の配列は送られていない", `,"api_permissions":[]`, false},
+		{"空白入りの空の配列も送られていない", `,"api_permissions":[
 		]`, false},
-		{"中身のある配列は送られた", `,"mounts":[{"volume":"v"}],"api_permissions":[{"action":"x"}]`, true},
-		{"配列でない文字列は送られた", `,"mounts":"x","api_permissions":"y"`, true},
-		{"オブジェクトは送られた", `,"mounts":{},"api_permissions":{}`, true},
-		{"数は送られた", `,"mounts":1,"api_permissions":0`, true},
-		{"false は送られた", `,"mounts":false,"api_permissions":false`, true},
+		{"中身のある配列は送られた", `,"api_permissions":[{"action":"x"}]`, true},
+		{"配列でない文字列は送られた", `,"api_permissions":"y"`, true},
+		{"オブジェクトは送られた", `,"api_permissions":{}`, true},
+		{"数は送られた", `,"api_permissions":0`, true},
+		{"false は送られた", `,"api_permissions":false`, true},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -37,8 +37,8 @@ func TestWorkloadController_ListGiven(test *testing.T) {
 				test.Fatalf("受け取るはずが %d、%s でした", recorder.Code, recorder.Body.String())
 			}
 			spec := fake.createInput.Spec
-			if spec.MountsGiven != testCase.given || spec.APIPermissionsGiven != testCase.given {
-				test.Errorf("送られたかが %v のはずが mounts=%v、api_permissions=%v でした", testCase.given, spec.MountsGiven, spec.APIPermissionsGiven)
+			if spec.APIPermissionsGiven != testCase.given {
+				test.Errorf("送られたかが %v のはずが api_permissions=%v でした", testCase.given, spec.APIPermissionsGiven)
 			}
 		})
 	}
