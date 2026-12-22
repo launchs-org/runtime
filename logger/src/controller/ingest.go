@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/launchs-org/logger/model"
 	"github.com/launchs-org/shared/httpauth"
@@ -27,10 +28,19 @@ type Ingester interface {
 	Ingest(ctx context.Context, raws []model.RawEntry, malformed int) (model.IngestResult, error)
 }
 
-// maxConcurrentIngests は、同時に処理する本文の数。超えたら 503 で、送り直してもらう。
+// maxConcurrentIngests は、同時に処理する本文の数。超えたら順番を待たせ、待っても空かなければ 503 で、送り直してもらう。
 // logger が止まった後は、全ノードの Fluent Bit が一斉に送り直すので、DB の接続(wire.go の maxDatabaseConns)を使い切らず、
 // 本文を読んで溜めるメモリも増やしすぎないようにするため。
 const maxConcurrentIngests = 8
+
+// maxWaitingIngests は、順番を待たせる呼び出しの数。待っている間は本文を読まないので、使うのは接続の分だけ。
+const maxWaitingIngests = 64
+
+// ingestWait は、順番を待たせる時間の上限。サーバーが本文を読む期限(30 秒)より、十分に短くする。
+//
+// すぐに断ると、Fluent Bit は最大 10 秒たってから送り直すので、その間に空いた枠が使われず、運の悪い塊がいつまでも入らない
+// (logger を再開した後の一斉の送り直しで、7 割を断り、90 秒たっても入らない行があった)。
+const ingestWait = 5 * time.Second
 
 // maxIngestEntries は、1つの本文に入れてよい件数。正しい行は ID とラベルだけで 200 バイトを超えるので、16MiB でも届かない。
 // `{}` のような短い要素を並べた本文が、件数の分だけ大きな領域になって、logger のメモリが尽きるのを防ぐ。
@@ -41,18 +51,49 @@ type IngestController struct {
 	authenticator Authenticator
 	ingester      Ingester
 	slots         chan struct{} // 同時に処理する本文の数を数える
+	waiting       chan struct{} // 順番を待っている呼び出しの数を数える
+	wait          time.Duration // 順番を待たせる時間の上限
 	refusals      *RefusalWarner
 }
 
 // NewIngestController は IngestController を作る。
 func NewIngestController(authenticator Authenticator, ingester Ingester, refusals *RefusalWarner) *IngestController {
-	return &IngestController{authenticator: authenticator, ingester: ingester, refusals: refusals, slots: make(chan struct{}, maxConcurrentIngests)}
+	return &IngestController{
+		authenticator: authenticator, ingester: ingester, refusals: refusals,
+		slots: make(chan struct{}, maxConcurrentIngests), waiting: make(chan struct{}, maxWaitingIngests), wait: ingestWait,
+	}
+}
+
+// acquire は、本文を処理する枠を取る。空いていなければ、来た順に待つ。
+// 待つ数が多すぎるか、待っても空かないか、相手が切れば false。取れたら、終わった後に slots から1つ抜いて返す。
+func (ctrl *IngestController) acquire(ctx context.Context) bool {
+	select {
+	case ctrl.slots <- struct{}{}:
+		return true
+	default:
+	}
+	select {
+	case ctrl.waiting <- struct{}{}:
+		defer func() { <-ctrl.waiting }()
+	default:
+		return false
+	}
+	timer := time.NewTimer(ctrl.wait)
+	defer timer.Stop()
+	select {
+	case ctrl.slots <- struct{}{}:
+		return true
+	case <-timer.C:
+		return false
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // handle は本文を読んで書く。
 //
 //   - 鍵が無いか違えば 401(本文は読まない)
-//   - 同時に処理する数を超えていたら 503(本文は読まない)
+//   - 同時に処理する数を超えていて、少し待っても空かなければ 503(本文は読まない)
 //   - 本文の大きさか件数が上限を超えたら 413、JSON の書き方が正しくなければ 400(送り直しても直らないので、Fluent Bit が捨てる)
 //   - 本文の受信が途中で切れた、時間切れになった、DB に書けなければ 503(Fluent Bit が送り直す。直る可能性があるため)
 //
@@ -66,15 +107,13 @@ func (ctrl *IngestController) handle(writer http.ResponseWriter, request *http.R
 		ctrl.refusals.Refused(request.Context(), http.StatusUnauthorized)
 		return
 	}
-	select {
-	case ctrl.slots <- struct{}{}:
-		defer func() { <-ctrl.slots }()
-	default:
+	if !ctrl.acquire(request.Context()) {
 		writer.Header().Set("Retry-After", "1")
 		writeError(writer, http.StatusServiceUnavailable, codeBusy, "同時に処理できる数を超えています。送り直してください")
 		ctrl.refusals.Refused(request.Context(), http.StatusServiceUnavailable)
 		return
 	}
+	defer func() { <-ctrl.slots }()
 	raws, malformed, err := decodeEntries(http.MaxBytesReader(writer, request.Body, maxIngestBytes))
 	if err != nil {
 		status, code, message := classifyBodyError(err)
