@@ -40,6 +40,11 @@
 - 形だけ正しい偽の鍵でも、呼び出しのたびに DB へ問い合わせていた(回数の制限は認証の後)。鍵の値を先に確かめるようにした(`TestAuthService_AuthenticateWorkloadKey`)。
 - `Cipher` を出力すると、Workload の鍵を作るための鍵が見える形だった(出力している所は無い)。秘密の値の型で持つようにした(`TestCipher_APIToken`)。
 
+8b の `/code-review`(medium)は 2 件。どちらも直した。
+
+- 巻き戻しと、古い鍵を使えなくする処理が重なると、今の版に戻った鍵を使えなくした。Workload の行をロックしてから確かめるようにした(`TestAPIKeyRepository_Revoke`)。
+- `LAUNCHS_API_CIDRS` に広い範囲を書くと、塞いだはずのメタデータなどに届いた。メタデータを含む範囲と全部のアドレスは、起動時に断る(`TestAPIAccess_New`)。
+
 ## 確かめていないこと
 
 - 暗号化の鍵を変えたときの動き(単体テストだけ)。

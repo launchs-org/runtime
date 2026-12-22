@@ -23,9 +23,9 @@ func (fake *fakeKeys) ListStale(context.Context) ([]model.StaleKey, error) {
 }
 
 // Revoke は記録する。reused は、また今の版になっていたことにする。
-func (fake *fakeKeys) Revoke(_ context.Context, id string, _ time.Time) (bool, error) {
-	fake.revoked = append(fake.revoked, id)
-	return id != "reused", nil
+func (fake *fakeKeys) Revoke(_ context.Context, key model.StaleKey, _ time.Time) (bool, error) {
+	fake.revoked = append(fake.revoked, key.ID)
+	return key.ID != "reused", nil
 }
 
 // VersionRunning は、running は残っている、broken は読めないと答える。

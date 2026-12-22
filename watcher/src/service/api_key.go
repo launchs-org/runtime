@@ -15,7 +15,7 @@ type APIKeyStore interface {
 	// ListStale は、反映が終わった Workload の、今の版ではない版の、使えるままの鍵を返す。
 	ListStale(ctx context.Context) ([]model.StaleKey, error)
 	// Revoke は、鍵を使えなくする。その間に今の版に戻っていれば、何もせず false を返す。
-	Revoke(ctx context.Context, id string, now time.Time) (bool, error)
+	Revoke(ctx context.Context, key model.StaleKey, now time.Time) (bool, error)
 }
 
 // VersionObserver は、ある版の Instance が残っているかを読む(cluster が満たす)。
@@ -62,7 +62,7 @@ func (step *APIKeyStep) revoke(ctx context.Context, key model.StaleKey) error {
 	if err != nil || running {
 		return err
 	}
-	revoked, err := step.store.Revoke(ctx, key.ID, step.now())
+	revoked, err := step.store.Revoke(ctx, key, step.now())
 	if err != nil {
 		return err
 	}

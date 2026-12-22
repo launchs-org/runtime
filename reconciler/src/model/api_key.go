@@ -52,11 +52,16 @@ func NewAPIAccess(rawURL string, cidrs []string) (APIAccess, error) {
 	if len(cidrs) == 0 {
 		return APIAccess{}, errors.New("API への通信を許す範囲が1つもありません")
 	}
+	metadata := netip.MustParsePrefix(metadataCIDR)
 	access := APIAccess{url: rawURL, port: port}
 	for _, raw := range cidrs {
 		prefix, err := netip.ParsePrefix(raw)
 		if err != nil {
 			return APIAccess{}, fmt.Errorf("アドレスの範囲 %q が読めません: %w", raw, err)
+		}
+		// 許可は足し算なので、広い範囲を書くと、Tenant の決まりで塞いだ所(必ず塞ぐメタデータを含む)が開いてしまう
+		if prefix.Bits() == 0 || prefix.Contains(metadata.Addr()) {
+			return APIAccess{}, fmt.Errorf("API への通信を許す範囲 %q が広すぎます(API のアドレスだけにしてください)", raw)
 		}
 		access.cidrs = append(access.cidrs, prefix.Masked())
 	}

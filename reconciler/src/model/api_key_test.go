@@ -26,6 +26,9 @@ func TestAPIAccess_New(test *testing.T) {
 		{name: "http でない", url: "runner:8080", cidrs: []string{"10.0.0.1/32"}},
 		{name: "名前が無い", url: "http://:8080", cidrs: []string{"10.0.0.1/32"}},
 		{name: "範囲が無い", url: "http://runner"},
+		{name: "メタデータを含む範囲", url: "http://runner", cidrs: []string{"169.254.0.0/16"}},
+		{name: "全部のアドレス", url: "http://runner", cidrs: []string{"0.0.0.0/0"}},
+		{name: "IPv6 の全部のアドレス", url: "http://runner", cidrs: []string{"::/0"}},
 		{name: "範囲の形が違う", url: "http://runner", cidrs: []string{"10.0.0.1"}},
 	}
 	for _, testCase := range cases {
