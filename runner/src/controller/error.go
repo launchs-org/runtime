@@ -23,6 +23,7 @@ const (
 	codeSpecTooLarge         = "spec_too_large"
 	codeImageNotFound        = "image_not_found"
 	codeRegistryUnavailable  = "registry_unavailable"
+	codeRateLimited          = "rate_limited"
 )
 
 // errorBody はエラーの応答の形 {error: {code, message, details}}。

@@ -43,7 +43,8 @@ type LogEntry struct {
 	SpecVersion int
 	Stream      LogStream
 	Message     string
-	Partial     bool // 続きがある行(ランタイムが長い行を分けたもの)
+	Partial     bool   // 続きがある行(ランタイムが長い行を分けたもの)
+	Xid         uint64 // 書いたトランザクションの番号。追尾の順番に使う(一覧では 0)
 }
 
 // LogCursor は、ログの一覧の続きの位置。最後に返した行の時刻と id と、進む向きを持つ。
@@ -102,6 +103,7 @@ type LogQueryInput struct {
 	Cursor     string
 	Follow     string
 	Limit      int
+	LimitGiven bool // limit が指定されたか(追尾では指定できない)
 }
 
 // LogQuery は、検証を通ったログの一覧の条件。どの Tenant と Workload かは service が入れる。
@@ -166,9 +168,9 @@ func checkLogFilters(input LogQueryInput, query *LogQuery, problems *problemList
 		}
 		query.WorkloadID = sharedmodel.WorkloadID(id.String())
 	}
-	// 追尾はまだ無い。黙って一覧を返すと、追尾できていると誤解されるので断る
+	// true は controller が追尾に振り分けるので、ここに来るのは一覧だけ
 	if input.Follow != "" && input.Follow != "false" {
-		problems.add("follow", "まだ使えません。false か、省いてください")
+		problems.add("follow", "true か false にしてください")
 	}
 }
 

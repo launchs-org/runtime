@@ -216,3 +216,7 @@ Authorization: Bearer {{paasApiKey}}
 ### Tenant のログ(削除した Workload のものも取れる)
 GET {{baseUrl}}/api/v1/tenants/{{tenantId}}/logs?workload_id={{workloadId}}
 Authorization: Bearer {{paasApiKey}}
+
+### Workload のログの追尾(SSE)。切れたら Last-Event-ID に最後の id を付けて繋ぎ直す
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/logs?follow=true
+Authorization: Bearer {{paasApiKey}}

@@ -30,6 +30,9 @@ type Config struct {
 	// RegistryAllowedCIDRs は、レジストリへの接続を、公開のアドレスでなくても許す範囲(REGISTRY_ALLOWED_CIDRS)。
 	// 既定は空で、内部のアドレスには接続しない。
 	RegistryAllowedCIDRs []netip.Prefix
+
+	// MaxLogFollows は、この runner で同時にできるログの追尾の数(MAX_LOG_FOLLOWS)。
+	MaxLogFollows int
 }
 
 // Load は環境変数を読み込んで Config を返す。必須の値が無ければエラーを返す。
@@ -70,6 +73,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.RegistryAllowedCIDRs = allowed
+	follows, err := positiveInt("MAX_LOG_FOLLOWS", 200)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.MaxLogFollows = follows
 	return cfg, nil
 }
 
@@ -135,13 +143,9 @@ func loadLimits() (runnermodel.Limits, error) {
 		{"MAX_DEPLOY_TIMEOUT_SECONDS", 3600, &limits.MaxDeployTimeoutSeconds},
 	}
 	for _, item := range items {
-		value := item.fallback
-		if raw := os.Getenv(item.key); raw != "" {
-			parsed, err := strconv.Atoi(raw)
-			if err != nil || parsed < 1 || parsed > math.MaxInt32 {
-				return runnermodel.Limits{}, fmt.Errorf("%s は 1 以上 2147483647 以下の整数にしてください: %q", item.key, raw)
-			}
-			value = parsed
+		value, err := positiveInt(item.key, item.fallback)
+		if err != nil {
+			return runnermodel.Limits{}, err
 		}
 		*item.target = value
 	}
@@ -155,6 +159,19 @@ func loadLimits() (runnermodel.Limits, error) {
 			model.MinDeployTimeoutSeconds, limits.MaxDeployTimeoutSeconds)
 	}
 	return limits, nil
+}
+
+// positiveInt は、1 以上の整数の環境変数を読む。未設定なら fallback。
+func positiveInt(key string, fallback int) (int, error) {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed < 1 || parsed > math.MaxInt32 {
+		return 0, fmt.Errorf("%s は 1 以上 2147483647 以下の整数にしてください: %q", key, raw)
+	}
+	return parsed, nil
 }
 
 // getEnv は環境変数の値を返す。未設定または空の場合は fallback を返す。

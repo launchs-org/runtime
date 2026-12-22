@@ -102,7 +102,7 @@ func TestLogsAPI_ListAndAfterDelete(test *testing.T) {
 	if got := allLogs(test, path, url.Values{"until": {third}}, true); !slices.Equal(got, want[:2]) {
 		test.Errorf("until は含まないはずが %v でした", got)
 	}
-	expectError(test, send(test, request{method: http.MethodGet, path: path + "?follow=true"}), http.StatusBadRequest, "invalid_request")
+	expectError(test, send(test, request{method: http.MethodGet, path: path + "?follow=true&limit=1"}), http.StatusBadRequest, "invalid_request")
 
 	deleteWorkload(test, created.ID)
 	eventually(test, 3*time.Minute, "Workload が消えること", func() (bool, string, error) {

@@ -35,7 +35,7 @@ func TestLogQuery_New(test *testing.T) {
 		{name: "壊れた UTF-8 の instance", input: LogQueryInput{Instance: "\xff"}, field: "instance"},
 		{name: "長すぎる instance", input: LogQueryInput{Instance: strings.Repeat("a", 254)}, field: "instance"},
 		{name: "UUID でない workload_id", input: LogQueryInput{WorkloadID: "x"}, field: "workload_id"},
-		{name: "追尾はまだ使えない", input: LogQueryInput{Follow: "true"}, field: "follow"},
+		{name: "follow の知らない値", input: LogQueryInput{Follow: "yes"}, field: "follow"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -99,5 +99,38 @@ func TestLogPage_New(test *testing.T) {
 	}
 	if page = NewLogPage([]LogEntry{older}, false, false); page.NextCursor != "" {
 		test.Errorf("最後のページの続きは空のはずが %q でした", page.NextCursor)
+	}
+}
+
+// TestLogFollow_New は、追尾で使えない指定と、Last-Event-ID の形を確かめる。
+func TestLogFollow_New(test *testing.T) {
+	resume := LogPosition{Xid: 1<<63 + 5, ID: 7}
+	follow, err := NewLogFollow(LogQueryInput{Follow: "true", Stream: "stderr", Since: "2026-12-19T03:00:00Z"}, resume.Encode())
+	if err != nil || *follow.Resume != resume || follow.Query.Stream != LogStderr || follow.Query.Since == nil {
+		test.Fatalf("条件と位置が読めるはずが %+v、%v でした", follow, err)
+	}
+	if follow, err = NewLogFollow(LogQueryInput{}, ""); err != nil || follow.Resume != nil {
+		test.Fatalf("指定が無ければ位置は nil のはずが %+v、%v でした", follow, err)
+	}
+	cases := []struct {
+		name   string
+		input  LogQueryInput
+		lastID string
+		field  string
+	}{
+		{name: "until", input: LogQueryInput{Until: "2026-12-19T03:00:00Z"}, field: "until"},
+		{name: "cursor", input: LogQueryInput{Cursor: "x"}, field: "cursor"},
+		{name: "limit", input: LogQueryInput{LimitGiven: true}, field: "limit"},
+		{name: "一覧の cursor は Last-Event-ID にできない", lastID: LogCursor{ID: 1, Time: time.Unix(1, 0)}.Encode(), field: "Last-Event-ID"},
+		{name: "形の違う Last-Event-ID", lastID: "!!", field: "Last-Event-ID"},
+		{name: "絞り込みの不正", input: LogQueryInput{Stream: "x"}, field: "stream"},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			var inputErr *InputError
+			if _, err := NewLogFollow(testCase.input, testCase.lastID); !errors.As(err, &inputErr) || inputErr.Problems[0].Field != testCase.field {
+				test.Errorf("%s の不正のはずが %v でした", testCase.field, err)
+			}
+		})
 	}
 }

@@ -11,7 +11,7 @@
 | サービス | 役割 | 状態 |
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
-| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 7b(ログの一覧の API。追尾はまだ)。段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
+| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 7b(ログの一覧と追尾の API)。段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
 | reconciler | DB → Kubernetes(作る、変える、消す) | 段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
 | watcher | Kubernetes → DB(状態の書き戻し) | 段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | Fluent Bit からログを受け取って DB に書く(Kubernetes は使わない)。リーダーの1台が、パーティションの作成と古いログの片付けも行う | 段階 7a(受け取りと片付け。取得の API は 7b) |
@@ -163,6 +163,10 @@ dev-docs/             開発者向けドキュメント
 - 並びは `(time, id)`。`since` があれば新しい方へ、無ければ新しい方から古い方へ読み、cursor は向きを持つ。応答の1ページはいつも古い順。
 - `message` の合計 8MiB の切り取りは、SQL の中で数えて行う(大きい量を runner に運ばないため)。
 - Workload のログは行が消えると 404。その後は Tenant のログの API で `workload_id` を指定して読む。Tenant でも絞るので、別の Tenant の ID を指定しても何も返らない。
+- 追尾(`follow=true`、SSE)は、書いたトランザクションの番号 `xid` と `id` の順に、`xid < pg_snapshot_xmin` の行だけを返す(番号の境と行は1つの SQL 文で読む)。後から前の位置に行が現れないので、抜けも重複も無い。
+- 追尾の毎秒の読み込みは、専用の接続(10 本まで。DB の計測なし)で行う。runner の DB の接続は合計 40 本のまま。
+- 追尾の呼び出しは、区間と応答時間に入れない(`shared/httpobserve` の `WithLongLived`)。つながっている数と時間は別のメトリクス。
+- runner の停止では、`http.Server` の `RegisterOnShutdown` で追尾を閉じる。
 
 ## API の認証
 

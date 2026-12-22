@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -34,6 +35,16 @@ const instanceTimeout = 5 * time.Second
 // Workload の作成の要求を待たせたままにしないよう、短くする(dev-docs/specs/02-workload.md)。
 const registryTimeout = 10 * time.Second
 
+// followConns は、ログの追尾の全体で使う DB の接続の上限。runner の接続の合計(40)の内数にする。
+const followConns = 10
+
+// 追尾の間隔(dev-docs/specs/07-logs.md)。
+const (
+	followPoll      = time.Second
+	followKeepalive = 15 * time.Second
+	followLinger    = 10 * time.Second
+)
+
 // settings は、組み立ての間、部品に配る共通の入力。引数が増えすぎないよう、まとめて渡す。
 type settings struct {
 	cfg        config.Config
@@ -46,6 +57,7 @@ type settings struct {
 // application は、組み立てた部品一式。
 type application struct {
 	sqlDB     *sql.DB              // 閉じるために持つ
+	followDB  *sql.DB              // ログの追尾の専用の接続。閉じるために持つ
 	telemetry *telemetry.Telemetry // 止めるときに、溜まった監視のデータを送り切る
 	server    *http.Server         // 起動する HTTP サーバー
 }
@@ -79,7 +91,7 @@ func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*applic
 // 認証の間違いと、DB とクラスタの取り違えに、起動時に気づけるよう、組み立ての途中で確かめる。
 func wireWithTelemetry(ctx context.Context, input settings) (*application, error) {
 	// PostgreSQL に接続する(テーブルは事前に migrate が作成する)
-	db, err := database.Open(input.cfg.DatabaseURL, database.WithMaxOpenConns(40))
+	db, err := database.Open(input.cfg.DatabaseURL, database.WithMaxOpenConns(40-followConns))
 	if err != nil {
 		return nil, fmt.Errorf("データベース接続: %w", err)
 	}
@@ -96,9 +108,10 @@ func wireWithTelemetry(ctx context.Context, input settings) (*application, error
 	app.sqlDB = sqlDB
 
 	// 全部の API を計測で包む(/healthz は Wrap の中で外す)
-	observer, err := httpobserve.NewObserver("launchs.runner.api", input.monitoring.TracerProvider(), input.monitoring.MeterProvider(), input.now)
+	observer, err := httpobserve.NewObserver("launchs.runner.api", input.monitoring.TracerProvider(), input.monitoring.MeterProvider(), input.now,
+		httpobserve.WithLongLived(isFollow))
 	if err != nil {
-		_ = sqlDB.Close() // 同上
+		app.closeDatabases() // 同上
 		return nil, err
 	}
 	app.server.Handler = observer.Wrap(app.server.Handler)
@@ -142,6 +155,10 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 		NewID: model.NewWorkloadID, Now: input.now, Limits: cfg.Limits,
 	})
 	instanceService := service.NewInstanceService(workloadRepository, cluster.NewInstanceCluster(clusterClient), instanceTimeout)
+	logFollows, followDB, err := wireLogFollows(input, workloadRepository)
+	if err != nil {
+		return nil, err
+	}
 	router := controller.NewRouter(
 		controller.NewHealthController(databaseHealth, clusterClient),
 		service.NewAuthService(input.paasKey),
@@ -149,10 +166,43 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 			Tenants:   controller.NewTenantController(tenantService),
 			Workloads: controller.NewWorkloadController(workloadService),
 			Instances: controller.NewInstanceController(instanceService),
-			Logs:      controller.NewLogController(service.NewLogService(repository.NewLogRepository(db), workloadRepository, tenantRepository)),
+			Logs: controller.NewLogController(
+				service.NewLogService(repository.NewLogRepository(db), workloadRepository, tenantRepository), logFollows, input.now),
 		},
 	)
-	return &application{telemetry: monitoring, server: newServer(cfg.Addr, router)}, nil
+	server := newServer(cfg.Addr, router)
+	// Shutdown は処理中の要求が終わるのを待つだけなので、追尾はこちらから閉じる
+	server.RegisterOnShutdown(logFollows.Close)
+	return &application{telemetry: monitoring, server: server, followDB: followDB}, nil
+}
+
+// wireLogFollows は、ログの追尾を組み立てる。接続は専用にし、毎秒の読み込みをトレースの区間にしないよう、
+// DB の計測を付けない。
+func wireLogFollows(input settings, workloads service.LogWorkloadReader) (*service.LogFollowService, *sql.DB, error) {
+	metrics, err := service.NewFollowMetrics(input.monitoring.MeterProvider().Meter("launchs.runner.api"))
+	if err != nil {
+		return nil, nil, err
+	}
+	db, err := database.Open(input.cfg.DatabaseURL, database.WithMaxOpenConns(followConns))
+	if err != nil {
+		return nil, nil, fmt.Errorf("ログの追尾のデータベース接続: %w", err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, nil, fmt.Errorf("コネクションプールの取得: %w", err)
+	}
+	follows := service.NewLogFollowService(service.LogFollowSettings{
+		Tail: repository.NewLogTailRepository(db), Workloads: workloads, Metrics: metrics,
+		Timing: service.FollowTiming{Poll: followPoll, Keepalive: followKeepalive, Linger: followLinger},
+		Max:    input.cfg.MaxLogFollows, Now: input.now,
+	})
+	return follows, sqlDB, nil
+}
+
+// isFollow は、ログの追尾の呼び出しかを返す。長くつなぎ続けるので、計測の扱いを分けるために使う。
+func isFollow(request *http.Request) bool {
+	return request.Method == http.MethodGet && strings.HasPrefix(request.URL.Path, "/api/v1/workloads/") &&
+		strings.HasSuffix(request.URL.Path, "/logs") && request.URL.Query().Get("follow") == "true"
 }
 
 // newServer は、タイムアウトを設定した HTTP サーバーを作る。遅いクライアントに接続を占有されないようにするため。
@@ -170,6 +220,12 @@ func newServer(addr string, handler http.Handler) *http.Server {
 // close は、組み立てた部品が持つ接続を閉じる。
 // 接続を閉じてから、監視のデータを送り切る。
 func (app *application) close() {
-	_ = app.sqlDB.Close() // 終了時の後片付けで、失敗しても打つ手が無い
+	app.closeDatabases()
 	app.telemetry.Close()
+}
+
+// closeDatabases は、DB の接続を閉じる。
+func (app *application) closeDatabases() {
+	_ = app.sqlDB.Close()    // 終了時の後片付けで、失敗しても打つ手が無い
+	_ = app.followDB.Close() // 同上
 }
