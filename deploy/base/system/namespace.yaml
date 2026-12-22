@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: launchs-system
+  labels:
+    # 実行基盤のサービスは restricted を満たす。Fluent Bit だけがノードのログを読む(hostPath)ので、強制はせず、知らせるだけにする
+    pod-security.kubernetes.io/warn: restricted

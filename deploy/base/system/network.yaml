@@ -1,0 +1,53 @@
+# launchs-system に入る通信。全部塞いだ上で、要るものだけを許す(NetworkPolicy は足し算)。
+# PaaS から runner への通信は、PaaS の置き場所で違うので、環境ごとの上書きで足す
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-ingress
+  namespace: launchs-system
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+# api_permissions を持つ Workload からだけ、API を呼べる
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: runner-from-workloads
+  namespace: launchs-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: runner
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: runner
+          podSelector:
+            matchLabels:
+              launchs.org/api-access: "true"
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+# 偽のログを書き込まれないよう、Fluent Bit からだけ受ける
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: logger-from-fluent-bit
+  namespace: launchs-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: logger
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: fluent-bit
+      ports:
+        - port: 8080
+          protocol: TCP

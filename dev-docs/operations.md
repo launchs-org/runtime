@@ -37,6 +37,8 @@ NetworkPolicy だけでは、利用者のコンテナを閉じ込めきれない
    - 終わらなかった Workload は `degraded`(`migration_failed`)になり、ログに `workload_id` が出る。その後、watcher が実際の様子から状態を判断し直すので、ログを見て対応する。
 4. runner、reconciler、watcher、logger を起動する。
 
+クラスタの中では、台数を 0 にする → Job `migrate` と `migrate-manifests` を、前のものを消してから順に適用し、それぞれ成功を待つ → `services` を適用する。見本は `deploy/k3s/apply.sh`。
+
 ## 秘密の値を `secret: false` で送ってしまったとき
 
 PaaS が秘密の値を `secret: false`(か省略)で送ると、その版は、値を ConfigMap と DB に平文で持ち、`GET /workloads/{id}/specs/{version}` でも読めてしまう。直し方:

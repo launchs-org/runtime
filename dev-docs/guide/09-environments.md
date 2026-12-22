@@ -16,7 +16,8 @@
 |---|---|---|---|
 | 起動 | `task k3s:up` | `task up` | 自動 |
 | つながるクラスタ | 使い捨ての k3s | **手元の kubeconfig の current-context** | 使い捨ての k3s |
-| 設定 | `compose.yaml` + `compose.k3s.yaml` | `compose.yaml` + `.env` | 検証環境と同じ |
+| 実行基盤が動く所 | k3s の中(`launchs-system`) | Docker のコンテナ | k3s の中 |
+| 設定 | `deploy/k3s/config` | `compose.yaml` + `.env` | 検証環境と同じ |
 | API | `127.0.0.1:18080` | `127.0.0.1:8080` | - |
 | logger | `127.0.0.1:18081` | `127.0.0.1:8081` | - |
 | PostgreSQL | `127.0.0.1:15433` | `127.0.0.1:5433` | - |
@@ -111,7 +112,7 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | `SPEC_HISTORY_LIMIT` | `10` | Workload ごとに残す Spec の版の数 |
 | `MANIFEST_MIGRATION_PARALLEL` | `5` | 作り方の移行で、一度に置き換える Workload の数 |
 | `LAUNCHS_API_URL` | 必須 | Workload から見た、実行基盤の API の URL(`http://名前:番号`) |
-| `LAUNCHS_API_CIDRS` | 必須 | 上の URL のアドレスの範囲。カンマ区切り。`api_permissions` のある Workload だけが届く |
+| `LAUNCHS_API_NAMESPACE` / `LAUNCHS_API_CIDRS` | どちらか1つが必須 | API の宛先。実行基盤がクラスタの中にあるなら namespace、外にあるならアドレスの範囲(カンマ区切り)。`api_permissions` のある Workload だけが届く |
 | `EGRESS_BLOCKED_CIDRS` | 必須 | 利用者のコンテナから塞ぐ範囲。カンマ区切り |
 | `INGRESS_NAMESPACE` | 必須 | Ingress コントローラーの namespace |
 | `RUNTIME_CLASS_NAME` | 空(隔離しない。警告が出る) | 隔離したランタイムの名前 |

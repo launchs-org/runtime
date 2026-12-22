@@ -64,7 +64,7 @@ func TestObservability_RunnerTraceReachesCollector(test *testing.T) {
 
 	eventually(test, observabilityTimeout, "runner のログに、同じトレースの ID が入ること",
 		func() (bool, string, error) {
-			return strings.Contains(containerLogs(test, env.runner), `"trace_id":"`+traceID+`"`), "ログに無い", nil
+			return strings.Contains(serviceLogs(test, "runner"), `"trace_id":"`+traceID+`"`), "ログに無い", nil
 		})
 }
 

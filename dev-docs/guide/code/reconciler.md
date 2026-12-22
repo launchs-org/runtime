@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-23 05:23 JST
+最終更新: 2026-12-23 05:38 JST
 
 [← コードの索引](README.md)
 
@@ -57,6 +57,7 @@ reconciler が使う Kubernetes の操作を持つ
 | `apiKeyManifest` | 関数 | 鍵の Secret を組み立てる |
 | `addAPIAccess` | 関数 | api_permissions のある版の Pod に、鍵と URL の環境変数と、通信を許すラベルを付ける |
 | `apiPolicyManifest` | 関数 | ラベルの付いた Pod にだけ、実行基盤の API への通信を許す NetworkPolicy を組み立てる |
+| `apiPeers` | 関数 | API の宛先を返す |
 | `cidrPeers` | 関数 | アドレスの範囲を、NetworkPolicy の宛先にする |
 
 ### [cleanup.go](../../../reconciler/src/cluster/cleanup.go)
@@ -291,6 +292,7 @@ reconciler が使う Kubernetes の操作を持つ
 | `Load` | 関数 | 環境変数を読み込んで Config を返す |
 | `loadCleanup` | 関数 | 片付けの間隔と、残す版の数を環境変数から読む |
 | `loadNetworkRules` | 関数 | 通信の制限の決まりを環境変数から読む |
+| `loadAPIAccess` | 関数 | Workload から実行基盤の API への行き方を環境変数から読む |
 | `splitList` | 関数 | カンマ区切りの一覧を読む |
 | `getEnv` | 関数 | 環境変数の値を返す |
 
@@ -305,9 +307,12 @@ reconciler が使うモデルを持つ(反映するべき Tenant の姿と、通
 | `APIKey` | 構造体 | Workload に渡す、実行基盤の API の鍵 |
 | `APIKeyRecord` | 構造体 | DB の workload_api_keys の、使える鍵の1行 |
 | `APIAccess` | 構造体 | Workload から実行基盤の API への行き方 |
-| `NewAPIAccess` | 関数 | URL と、通信を許す宛先の範囲を確かめて作る |
+| `apiPort` | 関数 | API の URL の形を確かめて、ポートを返す |
+| `NewClusterAPIAccess` | 関数 | 実行基盤が同じクラスタの中(namespace)にあるときの行き方を作る |
+| `NewAPIAccess` | 関数 | 実行基盤がクラスタの外にあるときの行き方を、URL と、通信を許す宛先の範囲を確かめて作る |
 | `APIAccess.URL` | メソッド | Workload に渡す API の URL を返す |
 | `APIAccess.Port` | メソッド | API のポートを返す |
+| `APIAccess.Namespace` | メソッド | 実行基盤が同じクラスタの中にあるときの namespace を返す |
 | `APIAccess.CIDRs` | メソッド | API への通信を許す宛先の範囲を返す |
 
 ### [cleanup.go](../../../reconciler/src/model/cleanup.go)

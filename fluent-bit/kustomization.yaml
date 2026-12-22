@@ -1,0 +1,10 @@
+# 設定を ConfigMap にする。名前に中身の指紋が付くので、設定を変えて適用すると、Fluent Bit も作り直される
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: launchs-system
+resources:
+  - manifest.yaml
+configMapGenerator:
+  - name: fluent-bit-config
+    files:
+      - fluent-bit.yaml

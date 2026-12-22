@@ -1,0 +1,45 @@
+# Job は後から変えられないので、更新のときは、前のものを消してから適用する(dev-docs/operations.md)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: launchs-system
+  labels:
+    app.kubernetes.io/name: migrate
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      serviceAccountName: migrate
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: launchs/migrate
+          envFrom:
+            - configMapRef:
+                name: launchs-common
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: launchs-secrets
+                  key: DATABASE_URL
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 512Mi

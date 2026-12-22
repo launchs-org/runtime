@@ -69,8 +69,9 @@ def register(root, name):
     anchor = "      WATCH_INTERVAL: ${WATCH_INTERVAL:-3s}\n"
     write(path, insert_after(text, anchor, block))
 
-    path = os.path.join(root, "compose.k3s.yaml")
-    write(path, insert_after(read(path), "      WATCH_INTERVAL: 1s\n", f"\n  {name}: *k3s-platform\n"))
+    path = os.path.join(root, "deploy", "base", "system", "service-accounts.yaml")
+    account = f"---\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: {name}\n  namespace: launchs-system\n"
+    write(path, read(path).rstrip("\n") + "\n" + account)
 
     path = os.path.join(root, "Taskfile.yml")
     text = read(path)
@@ -104,6 +105,7 @@ def main(argv):
     register(root, name)
     print(f"{name} を作りました。次を済ませてください:")
     print(f"  - {name}/src/main.go、wire.go、config の説明と、compose.yaml の TODO、architecture.md の TODO を書く")
+    print(f"  - deploy/base/services に {name} の Deployment を、dev-docs/rbac.md と deploy/base/system/rbac.yaml に権限を書く")
     print("  - 仕様書(dev-docs/specs/)を書いて承認を受ける")
     print("  - task check を通す")
     return 0

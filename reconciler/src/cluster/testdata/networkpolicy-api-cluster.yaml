@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: runner
+    launchs.org/tenant-id: 0190a1b2-0000-7000-8000-000000000001
+  name: launchs-api
+  namespace: t-0190a1b2-0000-7000-8000-000000000001
+spec:
+  egress:
+  - ports:
+    - port: 8080
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: launchs-system
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: runner
+  podSelector:
+    matchLabels:
+      launchs.org/api-access: "true"
+  policyTypes:
+  - Egress

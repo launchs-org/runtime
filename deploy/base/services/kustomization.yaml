@@ -1,0 +1,10 @@
+# 動かし続けるサービスと、各ノードの Fluent Bit。2つの Job が終わってから適用する。
+# 設定は、環境ごとの上書きが ConfigMap(launchs-common と launchs-<サービス>)で渡す。秘密の値は Secret launchs-secrets(運用する人が作る)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - runner.yaml
+  - reconciler.yaml
+  - watcher.yaml
+  - logger.yaml
+  - ../../../fluent-bit

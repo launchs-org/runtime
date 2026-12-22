@@ -112,6 +112,8 @@ services:
       # api_permissions のある Workload から見た、実行基盤の API の URL と、そのアドレスの範囲。これもクラスタごとに違うので、既定値を持たせない
       LAUNCHS_API_URL: ${LAUNCHS_API_URL:-}
       LAUNCHS_API_CIDRS: ${LAUNCHS_API_CIDRS:-}
+      # 実行基盤がクラスタの中にあるときは、範囲の代わりに namespace で指定する(どちらか1つだけ)
+      LAUNCHS_API_NAMESPACE: ${LAUNCHS_API_NAMESPACE:-}
       # 秘密の値を復号する鍵。runner と同じ値にする。秘密の値なので既定値を持たせない(.env に書かないと起動しない)
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
       # 利用者のコンテナを隔離するための RuntimeClass(gVisor など)の名前。空なら隔離せずに動かす(起動時に警告を出す)

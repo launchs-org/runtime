@@ -28,13 +28,17 @@ vars:
   K3S_LOGGER_PORT: '{{if eq .K3S_SLOT_ID "1"}}18083{{else}}18081{{end}}'
   # Ingress コントローラーの HTTP の入口(Route を確かめるため)
   K3S_HTTP_PORT: '{{if eq .K3S_SLOT_ID "1"}}18085{{else}}18084{{end}}'
+  K3S_NETWORK: '{{if eq .K3S_SLOT_ID "1"}}172.30{{else}}172.28{{end}}'
+  # 検証用の k3s に入れるイメージ
+  PLATFORM_IMAGES: migrate runner reconciler watcher logger
   K3S_SUBNET: '{{if eq .K3S_SLOT_ID "1"}}172.30.0.0/16{{else}}172.28.0.0/16{{end}}'
-  K3S_LOGGER_IP: '{{if eq .K3S_SLOT_ID "1"}}172.30.0.50{{else}}172.28.0.50{{end}}'
-  K3S_RUNNER_IP: '{{if eq .K3S_SLOT_ID "1"}}172.30.0.60{{else}}172.28.0.60{{end}}'
+  # k3s の中の Pod からつなぐ、Docker のコンテナのアドレス
+  K3S_POSTGRES_IP: '{{if eq .K3S_SLOT_ID "1"}}172.30.0.40{{else}}172.28.0.40{{end}}'
+  K3S_COLLECTOR_IP: '{{if eq .K3S_SLOT_ID "1"}}172.30.0.41{{else}}172.28.0.41{{end}}'
   K3S_COMPOSE: >-
     HOST_UID={{.HOST_UID}} K3S_PROJECT={{.K3S_PROJECT}} K3S_API_PORT={{.K3S_API_PORT}} K3S_DB_PORT={{.K3S_DB_PORT}}
-    K3S_RUNNER_PORT={{.K3S_RUNNER_PORT}} K3S_LOGGER_PORT={{.K3S_LOGGER_PORT}} K3S_HTTP_PORT={{.K3S_HTTP_PORT}} K3S_SUBNET={{.K3S_SUBNET}} K3S_LOGGER_IP={{.K3S_LOGGER_IP}} K3S_RUNNER_IP={{.K3S_RUNNER_IP}}
-    LOGGER_INGEST_KEY="$(cat .k3s/logger-ingest-key 2>/dev/null)" docker compose -f compose.yaml -f compose.k3s.yaml
+    K3S_RUNNER_PORT={{.K3S_RUNNER_PORT}} K3S_LOGGER_PORT={{.K3S_LOGGER_PORT}} K3S_HTTP_PORT={{.K3S_HTTP_PORT}} K3S_SUBNET={{.K3S_SUBNET}} K3S_POSTGRES_IP={{.K3S_POSTGRES_IP}} K3S_COLLECTOR_IP={{.K3S_COLLECTOR_IP}}
+    docker compose -f compose.yaml -f compose.k3s.yaml
   # Go のモジュール(テストと vet の対象)。モジュールを足したらここにも足す
   GO_MODULES: shared migrate/migration migrate/src runner/src reconciler/src watcher/src logger/src tools/checks
   # lint の対象(テストを動かさない E2E も含む)
@@ -287,62 +291,53 @@ tasks:
       - go run .
 
   k3s:up:
-    desc: 検証用の k3s と PostgreSQL と実行基盤をまとめて起動
+    desc: 検証用の k3s と PostgreSQL を起動し、k3s の中で実行基盤を動かす
     cmds:
       # 先にクラスタと DB を起動して、使える状態になるまで待つ
-      - "{{.K3S_COMPOSE}} up -d --wait k3s postgres"
+      - "{{.K3S_COMPOSE}} up -d --wait k3s postgres otel-collector"
       # IPv6 の通信を、ノードで塞ぐ(下の k3s:ip6tables)。Pod が動く前に済ませる
       - task: k3s:ip6tables
       - mkdir -p .k3s
-      # 実行基盤のコンテナ用: 接続先を、コンテナから届くホスト名 k3s にする
-      - "{{.K3S_COMPOSE}} exec -T k3s cat /etc/rancher/k3s/k3s.yaml | sed 's#https://127.0.0.1:6443#https://k3s:6443#' > .k3s/kubeconfig"
-      # ホスト(E2E テスト)用: 接続先を、ホストに公開したポートにする
+      # ホスト(E2E テスト)用の kubeconfig: 接続先を、ホストに公開したポートにする。管理者の権限なので、先に、利用者だけが
+      # 読める(600)空のファイルを作ってから書く(書いた後に chmod すると、その間は他の人にも読める)
+      - install -m 600 /dev/null .k3s/kubeconfig.host
       - "{{.K3S_COMPOSE}} exec -T k3s cat /etc/rancher/k3s/k3s.yaml | sed 's#https://127.0.0.1:6443#https://127.0.0.1:{{.K3S_API_PORT}}#' > .k3s/kubeconfig.host"
-      - chmod 600 .k3s/kubeconfig .k3s/kubeconfig.host
-      # logger の受け取りの鍵を、起動のたびに作り直す。logger には環境変数で、Fluent Bit には Secret で渡し、
-      # どちらのファイルにも書かない(.k3s は git に入らない)
-      # 先に、利用者だけが読める(600)空のファイルを作ってから書く。書いた後に chmod すると、その間は他の人にも読める
-      - rm -f .k3s/logger-ingest-key
+      # logger の受け取りの鍵を、起動のたびに作り直す(E2E もこのファイルを読む。.k3s は git に入らない)
       - install -m 600 /dev/null .k3s/logger-ingest-key
       - printf '%s' "$(openssl rand -hex 24)" > .k3s/logger-ingest-key
-      # Fluent Bit(各ノードでログを集める)を置く。イメージの取得に時間がかかるので、実行基盤のビルドと並べて進め、
-      # 準備ができるまでの待ちは、ビルドの後(下の rollout status)にする
-      - task: k3s:fluent-bit
-      # イメージは、1つ先にビルドしてから残りをビルドする。4つとも同じ依存(client-go など)をコンパイルするので、
-      # 同時に始めると、キャッシュが溜まる前に4つが同じものをコンパイルして遅くなる(冷えた状態で 347 秒 → 約 170 秒)
+      # イメージは、1つ先にビルドしてから残りをビルドする。どれも同じ依存(client-go など)をコンパイルするので、
+      # 同時に始めると、キャッシュが溜まる前に同じものをコンパイルして遅くなる(冷えた状態で 347 秒 → 約 170 秒)
       - "{{.K3S_COMPOSE}} build runner"
       - "{{.K3S_COMPOSE}} build"
-      # クラスタを作り直すと証明書と kube-system の UID が変わるので、実行基盤は必ず作り直す。
-      # migrate と migrate-manifests が先に終わってから、他のサービスが起動する。古い reconciler は、作り方の移行と取り合わないよう先に止める
-      - "{{.K3S_COMPOSE}} stop runner reconciler watcher"
-      - "{{.K3S_COMPOSE}} up -d --force-recreate otel-collector migrate migrate-manifests runner reconciler watcher logger"
-      # API が応答するまで待つ
+      - task: k3s:apply
+      # ホストから API が応答するまで待つ
       - curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors --fail http://127.0.0.1:{{.K3S_RUNNER_PORT}}/healthz
       - curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors --fail http://127.0.0.1:{{.K3S_LOGGER_PORT}}/healthz
-      # Fluent Bit の準備ができるまで待つ(ログを集められる状態になってから、E2E を始めるため)
-      - "{{.K3S_COMPOSE}} exec -T k3s kubectl rollout status daemonset/fluent-bit -n launchs-system --timeout=240s"
       # Ingress コントローラーは、k3s が起動の後に Helm で入れる。入り終わって動くまで待つ(Deployment ができる前は rollout status が失敗するので、先に待つ)
       - "{{.K3S_COMPOSE}} exec -T k3s sh -c 'for attempt in $(seq 120); do kubectl get deployment traefik -n kube-system >/dev/null 2>&1 && exit 0; sleep 2; done; echo Traefik が入りません >&2; exit 1'"
       - "{{.K3S_COMPOSE}} exec -T k3s kubectl rollout status deployment/traefik -n kube-system --timeout=240s"
       - echo "起動しました http://127.0.0.1:{{.K3S_RUNNER_PORT}}(リクエストは runner/docs/api.http)"
 
-  k3s:fluent-bit:
-    desc: 検証用の k3s に、Fluent Bit(各ノードでログを集める)を置く。設定は ./fluent-bit を k3s のコンテナから読む
+  k3s:apply:
+    desc: ビルドしたイメージと manifest(deploy/)で、検証用の k3s の中の実行基盤を入れ替える
     cmds:
-      - "{{.K3S_COMPOSE}} exec -T k3s sh -c 'sed \"s/172.28.0.50/{{.K3S_LOGGER_IP}}/\" /fluent-bit-src/manifest.yaml | kubectl apply -f -'"
-      # 設定は ConfigMap にする。ファイルをそのまま使うので、設定を直せばそのまま反映される
-      - >-
-        {{.K3S_COMPOSE}} exec -T k3s sh -c
-        'kubectl create configmap fluent-bit-config -n launchs-system
-        --from-file=fluent-bit.yaml=/fluent-bit-src/fluent-bit.yaml
-        --dry-run=client -o yaml | kubectl apply -f -'
-      # 鍵は標準入力で渡す(コマンドの引数に書くと、プロセスの一覧から見える)
-      - >-
-        {{.K3S_COMPOSE}} exec -T k3s sh -c
-        'kubectl create secret generic fluent-bit-ingest -n launchs-system --from-file=key=/dev/stdin
-        --dry-run=client -o yaml | kubectl apply -f -' < .k3s/logger-ingest-key
-      # 鍵と設定は、起動済みの Fluent Bit には反映されない(環境変数は起動時に決まり、設定も起動時に読む)ので、作り直す
-      - "{{.K3S_COMPOSE}} exec -T k3s kubectl rollout restart daemonset/fluent-bit -n launchs-system"
+      # レジストリを立てずに、イメージを k3s の中へ入れる。manifest の名前(launchs.local/<サービス>:dev)は、スロットによらず同じにする
+      - for: { var: PLATFORM_IMAGES }
+        cmd: docker tag {{.K3S_PROJECT}}-{{.ITEM}} launchs.local/{{.ITEM}}:dev-{{.K3S_SLOT_ID}}
+      - docker save {{range splitList " " .PLATFORM_IMAGES}}launchs.local/{{.}}:dev-{{$.K3S_SLOT_ID}} {{end}} | {{.K3S_COMPOSE}} exec -T k3s ctr -n k8s.io images import -
+      - for: { var: PLATFORM_IMAGES }
+        cmd: "{{.K3S_COMPOSE}} exec -T k3s ctr -n k8s.io images tag --force launchs.local/{{.ITEM}}:dev-{{.K3S_SLOT_ID}} launchs.local/{{.ITEM}}:dev"
+      - "{{.K3S_COMPOSE}} exec -T k3s sh -c 'kubectl kustomize /platform/deploy/k3s/system | sed \"s/172\\.28\\./{{.K3S_NETWORK}}./g\" | kubectl apply -f -'"
+      # 秘密の値は標準入力で渡す(コマンドの引数に書くと、プロセスの一覧から見える)。
+      # PAAS_API_KEY と SECRET_ENCRYPTION_KEY は、検証用の環境だけで使う値(後ろのものは、文字の 0 を 32 個並べて base64 にしただけ)
+      - |
+        {
+          echo "DATABASE_URL=postgres://runner:runner@{{.K3S_POSTGRES_IP}}:5432/runner?sslmode=disable"
+          echo "PAAS_API_KEY=e2e-paas-api-key-00000000000000000000"
+          echo "SECRET_ENCRYPTION_KEY=MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+          echo "LOGGER_INGEST_KEY=$(cat .k3s/logger-ingest-key)"
+        } | {{.K3S_COMPOSE}} exec -T k3s sh -c 'kubectl create secret generic launchs-secrets -n launchs-system --from-env-file=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -'
+      - "{{.K3S_COMPOSE}} exec -T k3s sh /platform/deploy/k3s/apply.sh {{.K3S_NETWORK}}"
 
   k3s:ip6tables:
     desc: 検証用の k3s のノードで、Pod のブリッジ(cni0)からの IPv6 を塞ぐ(何度実行しても、規則は1つずつ)
@@ -378,7 +373,7 @@ tasks:
   k3s:logs:
     desc: 検証用の実行基盤のログを表示し続ける
     cmds:
-      - "{{.K3S_COMPOSE}} logs -f migrate migrate-manifests runner reconciler watcher logger"
+      - "{{.K3S_COMPOSE}} exec -T k3s kubectl logs -n launchs-system -l 'app.kubernetes.io/name in (runner,reconciler,watcher,logger)' --prefix --tail=50 -f"
 
   e2e:
     desc: 検証用の環境を起動して E2E テストを実行する
@@ -391,24 +386,18 @@ tasks:
     dir: e2e
     env:
       E2E_RUNNER_URL: http://127.0.0.1:{{.K3S_RUNNER_PORT}}
-      # compose.k3s.yaml の runner と同じ鍵
+      # task k3s:apply が Secret に入れるものと同じ鍵
       E2E_PAAS_API_KEY: e2e-paas-api-key-00000000000000000000
       E2E_KUBECONFIG: "{{.ROOT_DIR}}/.k3s/kubeconfig.host"
       E2E_DATABASE_URL: postgres://runner:runner@127.0.0.1:{{.K3S_DB_PORT}}/runner?sslmode=disable
       # 監視のデータを読むための、コンテナの名前(compose のプロジェクトのもの。スロットで変わる)
       E2E_COLLECTOR_CONTAINER: "{{.K3S_PROJECT}}-otel-collector-1"
-      E2E_RUNNER_CONTAINER: "{{.K3S_PROJECT}}-runner-1"
-      # logger の受け取りと、止めて起動し直すコンテナ。鍵は task k3s:up が作ったもの
+      # logger の受け取り。鍵は task k3s:up が作ったもの
       E2E_LOGGER_URL: http://127.0.0.1:{{.K3S_LOGGER_PORT}}
       # Route の入口(Ingress コントローラー)
       E2E_INGRESS_ADDRESS: 127.0.0.1:{{.K3S_HTTP_PORT}}
       E2E_LOGGER_INGEST_KEY:
         sh: cat "{{.ROOT_DIR}}/.k3s/logger-ingest-key"
-      E2E_LOGGER_CONTAINER: "{{.K3S_PROJECT}}-logger-1"
-      # 止めている間に変わったものに追いつくことと、作り方の移行を確かめる
-      E2E_RECONCILER_CONTAINER: "{{.K3S_PROJECT}}-reconciler-1"
-      E2E_WATCHER_CONTAINER: "{{.K3S_PROJECT}}-watcher-1"
-      E2E_MIGRATION_CONTAINER: "{{.K3S_PROJECT}}-migrate-manifests-1"
       # Docker のネットワークの範囲(Tenant の NetworkPolicy が塞ぐはずの範囲)
       E2E_DOCKER_CIDR: "{{.K3S_SUBNET}}"
     cmds:

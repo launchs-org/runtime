@@ -83,7 +83,7 @@ manifest が変わると、**すでに動いている Workload がローリン�
 ## 環境変数を足す
 
 1. そのサービスの `src/config/config.go`。秘密の値には既定値を持たせず、無ければ起動を止める
-2. `compose.yaml`(検証環境で値が違うなら `compose.k3s.yaml` も)
+2. `compose.yaml`(検証環境で値が違うなら `deploy/k3s/config` も。秘密の値なら `deploy/base/services` と `Taskfile.yml` の `k3s:apply` も)
 3. [環境と設定](09-environments.md#環境変数)の表と、ルートの `README.md` の表
 
 ## 定期の仕事を足す

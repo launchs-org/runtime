@@ -25,7 +25,7 @@ func fullRepository(test *testing.T) string {
 	root := test.TempDir()
 	writeFile(test, root, "services.txt", "# 一覧\nalpha\n")
 	writeFile(test, root, "compose.yaml", "services:\n  alpha:\n    build: .\n")
-	writeFile(test, root, "compose.k3s.yaml", "services:\n  alpha: *platform\n")
+	writeFile(test, root, "deploy/base/system/service-accounts.yaml", "metadata:\n  name: alpha\n")
 	writeFile(test, root, "Taskfile.yml", "vars:\n  GO_MODULES: shared alpha/src\ntasks:\n  alpha:run:\n    cmds: []\n  scan:\n    cmds:\n      - for: [alpha, beta]\n")
 	writeFile(test, root, "dev-docs/architecture.md", "| サービス | 役割 |\n|---|---|\n| alpha | 例 |\n")
 	writeFile(test, root, "dev-docs/database.md", "# DB\n")
@@ -59,7 +59,7 @@ func TestCheckRegistrations_Missing(test *testing.T) {
 	}{
 		{name: "全部の場所に足されていれば通る"},
 		{name: "compose.yaml に無ければ指摘する", file: "compose.yaml", content: "services:\n  beta:\n", wantPart: "compose.yaml"},
-		{name: "compose.k3s.yaml に無ければ指摘する", file: "compose.k3s.yaml", content: "services:\n", wantPart: "compose.k3s.yaml"},
+		{name: "ServiceAccount が無ければ指摘する", file: "deploy/base/system/service-accounts.yaml", content: "metadata:\n", wantPart: "service-accounts.yaml"},
 		{name: "run のタスクが無ければ指摘する", file: "Taskfile.yml", content: "vars:\n  GO_MODULES: shared alpha/src\n  scan: for: [alpha]\n", wantPart: "<サービス>:run"},
 		{name: "GO_MODULES に無ければ指摘する", file: "Taskfile.yml", content: "vars:\n  GO_MODULES: shared\ntasks:\n  alpha:run:\n  - for: [alpha]\n", wantPart: "GO_MODULES"},
 		{name: "image:scan の for に無ければ指摘する", file: "Taskfile.yml", content: "vars:\n  GO_MODULES: alpha/src\ntasks:\n  alpha:run:\n  - for: [beta]\n", wantPart: "image:scan"},

@@ -1,0 +1,31 @@
+# 検証用の環境の設定(秘密の値は、task k3s:up が作る Secret)
+# スロット 1(K3S_SLOT=1)では、task k3s:apply が 172.28. を 172.30. に置き換える
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: launchs-system
+configMapGenerator:
+  - name: launchs-common
+    literals:
+      # 監視のデータを、Docker のコンテナの Collector に送る。既定の 60 秒だと E2E が待つので、短くする
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://172.28.0.41:4318
+      - OTEL_METRIC_EXPORT_INTERVAL=1000
+  # 既定値のまま動かす(値の上限などを変えるときは、ここに書く)
+  - name: launchs-runner
+  - name: launchs-reconciler
+    literals:
+      # E2E が待つ時間を短くする
+      - RECONCILE_INTERVAL=1s
+      - CLEANUP_INTERVAL=5s
+      - SPEC_HISTORY_LIMIT=5
+      # Tenant から出る通信で塞ぐ範囲: k3s の Pod と Service、Docker のネットワーク
+      - EGRESS_BLOCKED_CIDRS=10.42.0.0/16,10.43.0.0/16,172.28.0.0/16
+      # 検証用の k3s は Traefik を kube-system に置く
+      - INGRESS_NAMESPACE=kube-system
+      - LAUNCHS_API_URL=http://runner.launchs-system.svc.cluster.local:8080
+      - LAUNCHS_API_NAMESPACE=launchs-system
+  - name: launchs-watcher
+    literals:
+      - WATCH_INTERVAL=1s
+  - name: launchs-logger
+    literals:
+      - LOGGER_MAINTENANCE_INTERVAL=5s

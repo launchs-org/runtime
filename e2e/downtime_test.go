@@ -19,13 +19,6 @@ func getDeployment(test *testing.T, tenantID, name string) *appsv1.Deployment {
 	return deployment
 }
 
-// stopUntilCleanup は、サービスを止める。どこで失敗しても、テストの終わりに戻す(ほかのテストに影響させないため)。
-func stopUntilCleanup(test *testing.T, container string) {
-	test.Helper()
-	test.Cleanup(func() { dockerRun(test, "start", container) })
-	dockerRun(test, "stop", container)
-}
-
 // TestDowntime_CatchesUp は、reconciler と watcher を止めている間に変わったものに、再開した後で追いつくことを確かめる。
 // 実行基盤を止めるので、並べて動かさない。
 func TestDowntime_CatchesUp(test *testing.T) {
@@ -33,13 +26,13 @@ func TestDowntime_CatchesUp(test *testing.T) {
 	existing := createWorkload(test, owner.ID, workloadBody("existing", 1, nil))
 	waitRunning(test, existing.ID, 1)
 
-	stopUntilCleanup(test, env.reconciler)
+	stopUntilCleanup(test, "reconciler")
 	created := createWorkload(test, owner.ID, workloadBody("created", 1, nil))
 	if _, err := env.kube.AppsV1().Deployments("t-"+owner.ID).Get(test.Context(), "created", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		test.Errorf("reconciler が止まっている間は作られないはずが %v でした", err)
 	}
-	stopUntilCleanup(test, env.watcher)
-	dockerRun(test, "start", env.reconciler)
+	stopUntilCleanup(test, "watcher")
+	scaleService(test, "reconciler", 1)
 	eventually(test, 90*time.Second, "再開した reconciler が Workload を作ること", func() (bool, string, error) {
 		deployment, err := env.kube.AppsV1().Deployments("t-"+owner.ID).Get(test.Context(), "created", metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
@@ -50,7 +43,7 @@ func TestDowntime_CatchesUp(test *testing.T) {
 	if current := getWorkload(test, created.ID); current.Status == "running" {
 		test.Error("watcher が止まっている間は、状態が running にならないはずです")
 	}
-	dockerRun(test, "start", env.watcher)
+	scaleService(test, "watcher", 1)
 	waitRunning(test, created.ID, 1)
 	waitRunning(test, existing.ID, 1)
 }
@@ -65,8 +58,8 @@ func TestDowntime_ManifestMigration(test *testing.T) {
 	waitRunning(test, current.ID, 1)
 	const hashKey, extraKey = "launchs.org/manifest-hash", "example.com/old-manifest"
 
-	stopUntilCleanup(test, env.reconciler)
-	stopUntilCleanup(test, env.watcher)
+	stopUntilCleanup(test, "reconciler")
+	stopUntilCleanup(test, "watcher")
 	before := getDeployment(test, owner.ID, "outdated")
 	hash, untouched := before.Annotations[hashKey], getDeployment(test, owner.ID, "current").Generation
 	// 前の作り方で作られたことにする(ハッシュが違い、Pod のひな形に、今は付けない注釈がある)
@@ -75,8 +68,7 @@ func TestDowntime_ManifestMigration(test *testing.T) {
 	if _, err := env.kube.AppsV1().Deployments("t-"+owner.ID).Update(test.Context(), before, metav1.UpdateOptions{}); err != nil {
 		test.Fatal(err)
 	}
-	// 終わったコンテナをもう一度動かし、終わるまで待つ。失敗(終了コードが 0 でない)なら dockerRun が止める
-	dockerRun(test, "start", "--attach", env.migration)
+	rerunJob(test, "migrate-manifests")
 
 	after := getDeployment(test, owner.ID, "outdated")
 	if _, left := after.Spec.Template.Annotations[extraKey]; left || after.Annotations[hashKey] != hash {

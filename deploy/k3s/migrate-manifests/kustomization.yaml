@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: launchs-system
+resources:
+  - ../config
+  - ../../base/migrate-manifests
+images:
+  - name: launchs/migrate
+    newName: launchs.local/migrate
+    newTag: dev
+  - name: launchs/runner
+    newName: launchs.local/runner
+    newTag: dev
+  - name: launchs/reconciler
+    newName: launchs.local/reconciler
+    newTag: dev
+  - name: launchs/watcher
+    newName: launchs.local/watcher
+    newTag: dev
+  - name: launchs/logger
+    newName: launchs.local/logger
+    newTag: dev

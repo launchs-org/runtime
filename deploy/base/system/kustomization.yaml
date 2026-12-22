@@ -1,0 +1,8 @@
+# 実行基盤の置き場所と権限。何度適用してもよく、サービスより先に適用する
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - service-accounts.yaml
+  - rbac.yaml
+  - network.yaml

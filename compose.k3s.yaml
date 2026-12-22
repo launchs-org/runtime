@@ -1,4 +1,5 @@
 # 検証用の構成。compose.yaml に重ねて使う(task k3s:up で起動する)。
+# 実行基盤は k3s の中で動く(deploy/)。ここで動かすのは k3s、PostgreSQL、OTel Collector だけで、実行基盤のサービスはビルドにだけ使う。
 # 手元の Docker 上の使い捨て k3s にだけ接続し、実クラスタには触れない。
 
 # 普段の環境と DB やコンテナが混ざらないように、別のプロジェクトにする
@@ -6,47 +7,28 @@
 # Taskfile を通さないときは、スロット 0 の値で動く
 name: ${K3S_PROJECT:-launchs-k3s}
 
-# 実行基盤のサービスで共通の上書き
-x-k3s-platform: &k3s-platform
-  # kubeconfig はホストの利用者だけが読める(600)ので、ホストの利用者と同じ UID で動かす。
-  # kubeconfig を誰でも読めるようにしないため(検証用のクラスタでも管理者の権限なので)。
-  user: "${HOST_UID:?task k3s:up で起動してください}"
-  depends_on:
-    k3s:
-      condition: service_healthy
-    # 起動直後のログとトレースも受け取れるよう、Collector を先に起動する
-    otel-collector:
-      condition: service_started
-  environment: &k3s-environment
-    # .env の設定に影響されないように固定する
-    KUBE_CONTEXT: ""
-    # 監視のデータを、検証用の Collector に送る(OTel の標準の環境変数)
-    OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-    # 既定の 60 秒だと E2E が待つので、短くする
-    OTEL_METRIC_EXPORT_INTERVAL: "1000"
-  volumes:
-    # ホストの kubeconfig の代わりに k3s の kubeconfig を渡す(同じ場所なので置き換わる)
-    - ./.k3s/kubeconfig:/kube/config:ro
-
 services:
   # 1ノードの Kubernetes クラスタ
   k3s:
     image: rancher/k3s:v1.34.1-k3s1
-    # --tls-san k3s は実行基盤のコンテナが https://k3s:6443 で接続するために必要
-    command: server --tls-san k3s --disable metrics-server
+    command: server --disable metrics-server
     # コンテナの中でコンテナを動かすために必要
     privileged: true
     volumes:
       # カーネルモジュールを読み込めるようにする。k3s の起動時と、task k3s:ip6tables の modprobe br_netfilter が使う
       # (読み込まれていないと、同じノードの Pod どうしの通信に NetworkPolicy が効かないおそれがある)
       - /lib/modules:/lib/modules:ro
-      # Fluent Bit の設定と manifest を、kubectl で適用するために読む(task k3s:fluent-bit)
-      - ./fluent-bit:/fluent-bit-src:ro
+      # 実行基盤の manifest を、kubectl で適用するために読む(task k3s:apply)。互いの相対パスが、リポジトリと同じになるように置く
+      - ./deploy:/platform/deploy:ro
+      - ./fluent-bit:/platform/fluent-bit:ro
     ports:
       # E2E テストがホストから接続するため(ホストからのみ)
       - "127.0.0.1:${K3S_API_PORT:-16443}:6443"
       # Ingress コントローラー(k3s 付属の Traefik)の HTTP の入口。Route を確かめるため
       - "127.0.0.1:${K3S_HTTP_PORT:-18084}:80"
+      # runner と logger(deploy/k3s/services の NodePort)
+      - "127.0.0.1:${K3S_RUNNER_PORT:-18080}:30080"
+      - "127.0.0.1:${K3S_LOGGER_PORT:-18081}:30081"
     # default の ServiceAccount ができるまで待つ(Pod を作れる状態になった目印)
     healthcheck:
       test: ["CMD-SHELL", "kubectl get serviceaccount default"]
@@ -60,78 +42,19 @@ services:
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./otel/collector.yaml:/etc/otelcol/config.yaml:ro
+    # k3s の中の Pod から届くよう、アドレスを固定する(deploy/k3s/config)
+    networks:
+      default:
+        ipv4_address: ${K3S_COLLECTOR_IP:-172.28.0.41}
 
   postgres:
     # !override で compose.yaml のポート設定を置き換える
     ports: !override
       - "127.0.0.1:${K3S_DB_PORT:-15433}:5432"
-
-  migrate: *k3s-platform
-
-  runner:
-    <<: *k3s-platform
-    environment:
-      <<: *k3s-environment
-      # E2E テストと同じ鍵にする(検証用の環境だけで使う値)
-      PAAS_API_KEY: e2e-paas-api-key-00000000000000000000
-      # 検証用の環境だけで使う鍵(base64 で 32 バイト。中身は文字の 0 を 32 個並べただけの値で、本番では使わない)
-      SECRET_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
-    # Workload から API を呼べるよう、アドレスを固定する(reconciler の LAUNCHS_API_URL)
+    # k3s の中の Pod から届くよう、アドレスを固定する(DATABASE_URL は task k3s:up が作る Secret に入る)
     networks:
       default:
-        ipv4_address: ${K3S_RUNNER_IP:-172.28.0.60}
-    ports: !override
-      - "127.0.0.1:${K3S_RUNNER_PORT:-18080}:8080"
-
-  reconciler:
-    <<: *k3s-platform
-    environment: &k3s-reconciler-environment
-      <<: *k3s-environment
-      # E2E が待つ時間を短くする
-      RECONCILE_INTERVAL: 1s
-      # Tenant から出る通信で塞ぐ範囲: k3s の Pod(10.42.0.0/16)と Service(10.43.0.0/16)、下で固定した Docker のネットワーク
-      EGRESS_BLOCKED_CIDRS: 10.42.0.0/16,10.43.0.0/16,${K3S_SUBNET:-172.28.0.0/16}
-      # 検証用の k3s は Traefik を kube-system に置くので、Ingress コントローラーの namespace はそこ
-      INGRESS_NAMESPACE: kube-system
-      # Workload から見た runner(上で固定したアドレス)
-      LAUNCHS_API_URL: http://${K3S_RUNNER_IP:-172.28.0.60}:8080
-      LAUNCHS_API_CIDRS: ${K3S_RUNNER_IP:-172.28.0.60}/32
-      # runner と同じ鍵(検証用の環境だけで使う値)
-      SECRET_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
-      # E2E が待つ時間と、版を作る回数を減らす
-      CLEANUP_INTERVAL: 5s
-      SPEC_HISTORY_LIMIT: "5"
-      # 検証用の k3s には gVisor が無いので、空にして普通のランタイムで動かす
-      RUNTIME_CLASS_NAME: ""
-
-  migrate-manifests:
-    <<: *k3s-platform
-    environment: *k3s-reconciler-environment
-
-  watcher:
-    <<: *k3s-platform
-    environment:
-      <<: *k3s-environment
-      # E2E が待つ時間を短くする
-      WATCH_INTERVAL: 1s
-
-  # Fluent Bit(k3s の中の Pod)からは、Docker のネットワークの固定のアドレスで届く(下の networks で範囲を固定している)。
-  # Kubernetes は使わないので、kubeconfig は渡さない
-  logger:
-    depends_on:
-      otel-collector:
-        condition: service_started
-    environment:
-      <<: *k3s-environment
-      # 受け取りの鍵は、task k3s:up が起動のたびに作り(.k3s/logger-ingest-key)、Fluent Bit の Secret にも同じ値を渡す
-      LOGGER_INGEST_KEY: ${LOGGER_INGEST_KEY:-}
-      # E2E が待つ時間を短くする(消した Tenant のログの片付けなど)
-      LOGGER_MAINTENANCE_INTERVAL: 5s
-    networks:
-      default:
-        ipv4_address: ${K3S_LOGGER_IP:-172.28.0.50}
-    ports: !override
-      - "127.0.0.1:${K3S_LOGGER_PORT:-18081}:8080"
+        ipv4_address: ${K3S_POSTGRES_IP:-172.28.0.40}
 
 # 塞ぐ範囲(EGRESS_BLOCKED_CIDRS)に Docker のネットワークを含めるため、範囲を固定する
 networks:

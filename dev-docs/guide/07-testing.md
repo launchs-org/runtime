@@ -113,12 +113,12 @@ task k3s:down                                # 全部消す(DB のデータも)
 
 検証環境は 2 つまで同時に立てられる(作業ツリーを 2 つ使うとき)。`K3S_SLOT=1` を `task k3s:up`、`task e2e`、`task k3s:down` のどれにも付ける。スロット 1 のポートは、API が 18082、logger が 18083、Route の入口が 18085、PostgreSQL が 15434、Kubernetes が 16444。下の `docker compose` のコマンドには `K3S_PROJECT=launchs-k3s-1` も付ける。
 
-正しく起動すると、ログに migrate の「DB とクラスタの組み合わせを確かめました」と、reconciler と watcher の「リーダーになりました」が出る。
+実行基盤のサービスは、k3s の中の `launchs-system` namespace で動く(manifest は `deploy/`)。正しく起動すると、ログに migrate の「DB とクラスタの組み合わせを確かめました」と、reconciler と watcher の「リーダーになりました」が出る。
 
 リーダーの交代を見たいときは、reconciler を 2 台にする。リーダーは 1 台だけになる。
 
 ```sh
-HOST_UID=$(id -u) docker compose -f compose.yaml -f compose.k3s.yaml up -d --no-recreate --scale reconciler=2 reconciler
+task k3s:kubectl -- scale deployment/reconciler -n launchs-system --replicas=2
 ```
 
 DB を見る:

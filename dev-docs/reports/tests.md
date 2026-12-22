@@ -2,10 +2,10 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 716 本。うち E2E(検証用の k3s)が 62 本、本物の PostgreSQL を使うものが 126 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 718 本。うち E2E(検証用の k3s)が 63 本、本物の PostgreSQL を使うものが 126 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
-## e2e(62 本)
+## e2e(63 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -44,13 +44,14 @@ Go のテストの関数は 716 本。うち E2E(検証用の k3s)が 62 本、�
 | `TestLogs_SurvivesLoggerDowntime` | logger を止めている間に出たログが、再開した後に、1行も欠けずに入ることを確かめる。 logger を止めるので、並べて動かさない(ほかのログのテストは、並列の組なので、これが終わってから動く)。 |  |
 | `TestLogs_IgnoresPodsWithoutPlatformLabels` | 実在する Tenant と Workload の ID のラベルを持っていても、 実行基盤の印(managed-by=runner)が無い Pod、ID の形が違う Pod のログは入らず、同じ Tenant の実行基盤の Workload のログは入ることを確かめる。 |  |
 | `TestLogs_IngestAuth` | 鍵なし、違う鍵で logger に送ると 401、正しい鍵なら 200、読めない本文は 400 になることを確かめる。 |  |
-| `TestLogs_FluentBitPermissions` | Fluent Bit の ServiceAccount の権限が、dev-docs/rbac.md の表のとおり (pods と namespaces を読むだけ)であることを、kubectl auth can-i と同じ SubjectAccessReview で確かめる。 |  |
-| `TestLogs_DeletedTenantLogsAreRemoved` | Tenant を消すと、その Tenant のログが消え、残っている Tenant のログは残ることを確かめる。 片付けの間隔は、検証用の環境では 5 秒(compose.k3s.yaml)。 |  |
+| `TestLogs_DeletedTenantLogsAreRemoved` | Tenant を消すと、その Tenant のログが消え、残っている Tenant のログは残ることを確かめる。 片付けの間隔は、検証用の環境では 5 秒(deploy/k3s/config)。 |  |
 | `TestNetwork_ControlWithoutPolicy` | 制限の無い namespace の Pod を対照にして、Tenant の制限が効いていることを確かめる。 同じスクリプトで、制限の無い Pod からは、kube-dns のメトリクスと API サーバーに届く(だから、Tenant の中から届かないのは、 制限のためだと分かる)。インターネットにも届く。一方で、制限の無い Pod からも、Tenant の Workload には届かない (受ける側の制限。Ingress コントローラーの namespace 以外からの通信は受けない)。 |  |
 | `TestNetwork_IPv6LinkLocal` | 別の Tenant の Pod に、IPv6 のリンクローカルのアドレスで届かないことを確かめる。 k3s 付属の NetworkPolicy は IPv4 だけを制限するので、何もしなければ、同じノードの Pod どうしは、IPv6 で届いてしまう (dev-docs/operations.md の「クラスタに求めること」)。検証用のクラスタでは、task k3s:ip6tables が、ノードで IPv6 を落とす。 |  |
 | `TestNetwork_TenantIsolation` | 通信の制限(段階 1 から持ち越し)を確かめる。 同じ Tenant の中には name だけで届き、クラスタの DNS で名前を引ける。 他の Tenant、kube-system、Kubernetes の API サーバーには届かず、インターネットには届く。  メタデータ(169.254.169.254)は、検証用のクラスタ(Docker の中の k3s)には、そもそも応答する相手が無いので、 「塞いでいるから届かない」と「相手がいないから届かない」を区別できない。ここの metadata の確認は、塞ぐ規則が 入ったことの確認にはならず、塞ぎ方(EGRESS_BLOCKED_CIDRS に常に入れる)は manifest のテストで確かめている。 本物のメタデータがあるクラウドでの確認は、運用で行う(dev-docs/operations.md)。 |  |
 | `TestObservability_RunnerTraceReachesCollector` | runner の API を呼ぶと、Collector にトレースとメトリクスが届き、runner のログに同じトレースの ID が入る。 |  |
 | `TestObservability_LeaderGaugeReachesCollector` | reconciler と watcher が、リーダーかどうかの gauge を Collector に送っている。 |  |
+| `TestPlatform_Network` | 実行基盤のサービスに、許したものからだけ届くことを確かめる。 ほかのテストがサービスを止める(Pod の IP が変わる)間に動かないよう、並べて動かさない。 |  |
+| `TestRBAC_ExactlyTheTable` | 各 ServiceAccount にできることが、dev-docs/rbac.md の表とちょうど同じ(多くも少なくもない)ことを確かめる。 |  |
 | `TestRoute_Traffic` | host と path で振り分け、付け替え、停止で 503、削除で届かなくなることを、外からの通信で確かめる。 |  |
 | `TestRoute_Conflicts` | 断るべき作成、向け先の削除、ポートを無くすデプロイと巻き戻しと、Tenant の削除で全部消えることを確かめる。 |  |
 | `TestRoute_WebSocket` | Route を通して WebSocket の握手ができ、その後に両方向に流れることを確かめる。 |  |
@@ -299,7 +300,7 @@ Go のテストの関数は 716 本。うち E2E(検証用の k3s)が 62 本、�
 | `TestClient_ApplyWorkloadService` | Service の中身が違えば update で直し、Kubernetes が埋める項目では更新しないことを確かめる。 |  |
 | `TestClient_DeleteWorkload` | Foreground で、UID を条件に消すことと、無ければ何もしないこと、持ち主が違えば消さないことを確かめる。 |  |
 
-## reconciler/src/config(6 本)
+## reconciler/src/config(7 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -308,6 +309,7 @@ Go のテストの関数は 716 本。うち E2E(検証用の k3s)が 62 本、�
 | `TestConfig_LoadSecretAndRuntime` | 秘密の値の鍵が必須で既定値が無いことと、RuntimeClass は空でもよいことを確かめる。 鍵が無いまま動くと、秘密の値を復号できず、Workload が作れないため(conventions.md の「設定」)。 |  |
 | `TestConfig_MaxPodsPerTenant` | Tenant の Pod の数の上限が、既定 50 で、環境変数で変えられ、不正な値は断ることを確かめる。 |  |
 | `TestConfig_LoadAPIAccess` | Workload から API への行き方が必須で、形が正しいことを確かめる。 |  |
+| `TestConfig_LoadAPINamespace` | API の宛先を、namespace か範囲の、ちょうど1つで指定することを確かめる。 |  |
 | `TestConfig_LoadCleanup` | 片付けの既定値と、不正な値を断ることを確かめる。 |  |
 
 ## reconciler/src/model(16 本)
