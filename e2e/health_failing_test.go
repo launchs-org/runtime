@@ -15,8 +15,9 @@ func TestHealth_CrashLoopKeepsOldVersion(test *testing.T) {
 	waitDeployed(test, created.ID, 1, 1)
 	oldPods := podIdentities(test, tenantRow.ID, created.ID)
 
+	// すぐに終わらせる。数秒動いて落ちる中身は、負荷で kubelet が遅れると、準備できて 10 秒たったと見えることがあり、確かめが不安定になる
 	deploySpec(test, created.ID, map[string]any{
-		"deploy_timeout_seconds": 60, "command": []string{"sh"}, "args": []string{"-c", "echo UP; sleep 3; exit 1"},
+		"deploy_timeout_seconds": 60, "command": []string{"sh"}, "args": []string{"-c", "echo UP; exit 1"},
 	})
 	waitReason(test, created.ID, "crash_loop", 90*time.Second)
 	degraded := waitDegraded(test, created.ID, "deploy_timeout", 120*time.Second)
