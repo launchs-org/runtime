@@ -136,7 +136,12 @@ func TestWorkloadObservation_JudgeRestart(test *testing.T) {
 	if state := observation.Judge(workload, now); state.Status != WorkloadProgressing || state.SettledGeneration == nil || *state.SettledGeneration != 4 {
 		test.Errorf("古い注釈の間は progressing のはずが %+v でした", state)
 	}
-	observation.TemplateRestartGeneration, observation.UpdatedReplicas = 3, 2
+	// 数がすべて合っていても、ひな形の注釈が古ければ(Deployment の status が追いつく前など)running にしない
+	observation.UpdatedReplicas = 2
+	if state := observation.Judge(workload, now); state.Status != WorkloadProgressing {
+		test.Errorf("ひな形の注釈が古ければ progressing のはずが %+v でした", state)
+	}
+	observation.TemplateRestartGeneration = 3
 	state := observation.Judge(workload, now)
 	if state.Status != WorkloadRunning || *state.SettledGeneration != 5 || state.UnreadySince != nil {
 		test.Errorf("入れ替えが終われば running で settled_generation が進むはずが %+v でした", state)

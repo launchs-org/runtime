@@ -100,8 +100,10 @@ func TestWorkloadObservation_JudgeRollout(test *testing.T) {
 		{"Tenant が ready になるまでは、時間を測り始めない", withTenantReady(rolloutWorkload(nil), false), rollingObservation(now), WorkloadProgressing, []string{}, nil},
 		{"測り始めが NULL の途中の行(列を足す前から)は、今の時刻を入れる", rolloutWorkload(nil), rollingObservation(now), WorkloadProgressing, []string{}, &now},
 		{"generation が変わったのを初めて見たら、測り始めを今に入れ直す", withObserved(rolloutWorkload(&since), 4), rollingObservation(now), WorkloadProgressing, []string{}, &now},
-		{"deploy_timeout_seconds が下限(30)より短い前の版は 30 秒とみなす", withTimeout(rolloutWorkload(timePointer(now.Add(-30*time.Second))), 5), rollingObservation(now), WorkloadDegraded,
+		{"deploy_timeout_seconds が下限(30)より短い前の版は 30 秒とみなす(30 秒ちょうどで失敗)", withTimeout(rolloutWorkload(timePointer(now.Add(-30*time.Second))), 5), rollingObservation(now), WorkloadDegraded,
 			[]string{sharedmodel.ReasonDeployTimeout}, nil},
+		{"下限より短い前の版は、30 秒の 1 秒前では失敗にしない", withTimeout(rolloutWorkload(timePointer(now.Add(-29*time.Second))), 5), rollingObservation(now), WorkloadProgressing,
+			[]string{}, timePointer(now.Add(-29 * time.Second))},
 		{"上限超過(Deployment の条件)は、reasons に入る", rolloutWorkload(&since), withDeploymentProblem(rollingObservation(now), sharedmodel.ReasonQuotaExceeded), WorkloadProgressing,
 			[]string{sharedmodel.ReasonQuotaExceeded}, &since},
 		{"degraded の間に、この回は理由が見つからなくても、前の理由を引き継ぐ", withDegraded(rolloutWorkload(&since), sharedmodel.ReasonCrashLoop), rollingObservation(now), WorkloadProgressing,
@@ -172,4 +174,19 @@ func withDegraded(workload Workload, code string) Workload {
 	workload.Status = &status
 	workload.Reasons = []Reason{{Code: code, Message: "m"}}
 	return workload
+}
+
+// TestWorkloadObservation_JudgeTenantNotReady は、Tenant が ready になるまで、時間を測り始めないことを確かめる。
+func TestWorkloadObservation_JudgeTenantNotReady(test *testing.T) {
+	now := testNow()
+	workload := withTenantReady(rolloutWorkload(nil), false)
+	state := rollingObservation(now).Judge(workload, now)
+	if state.UnreadySince != nil || state.Status != WorkloadProgressing || state.NeedsFailedPods {
+		test.Errorf("測り始めず、progressing のはずが %+v でした", state)
+	}
+	stale := now.Add(-time.Hour)
+	timedOut := withTenantReady(rolloutWorkload(&stale), false)
+	if got := rollingObservation(now).Judge(timedOut, now); got.Status != WorkloadProgressing || got.UnreadySince != nil {
+		test.Errorf("Tenant が ready でない間は、昔の値があっても失敗にしないはずが %+v でした", got)
+	}
 }
