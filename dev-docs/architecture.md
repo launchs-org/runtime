@@ -9,8 +9,8 @@
 | サービス | 役割 | 状態 |
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
-| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 2(Workload の API。long_running で、Spec は v1 だけ。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
-| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
+| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
+| reconciler | DB → Kubernetes(作る、変える、消す) | 段階 3a(ポートの無い版で自分の Service を消す。コンテナのポートに短い名前)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
 | watcher | Kubernetes → DB(状態の書き戻し) | 段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | ログを受け取って DB に書く | 段階 7 で作る |
 | backend | PaaS | 未着手 |
@@ -96,7 +96,7 @@ dev-docs/             開発者向けドキュメント
 
 ## Workload の API(段階 2)
 
-- runner は Workload と Spec(v1)を DB に書くだけで、クラスタには何も作らない。反映は reconciler(下の「Workload の反映(段階 2b)」)、状態の書き戻しは watcher。
+- runner は Workload と Spec を DB に書くだけで、クラスタには何も作らない。反映は reconciler(下の「Workload の反映(段階 2b)」)、状態の書き戻しは watcher。
 - 作成は、入力の確認(model)→ Tenant の確認 → レジストリでイメージを digest に固定(`runner/src/registry`。DB のトランザクションの外)→ 秘密の値の暗号化 → 保存(Tenant を `FOR UPDATE` でロックして Workload の数を数え、Workload と Spec を1つのトランザクションで書く)の順。台数の変更と削除は Tenant を `FOR SHARE`、Workload を `FOR UPDATE` でロックする(順番は Tenant → Workload)。
 - 秘密の値(`secret: true` の env と files)は `shared/secret` の `Value` で持ち、出力(文字列、JSON、ログ)に値が出ない。DB には AES-GCM の暗号文と鍵の ID だけが入る。鍵は環境変数 `SECRET_ENCRYPTION_KEY`。
 - Instance の一覧は DB に持たず、runner が Kubernetes の Pod を読む(`runner/src/cluster`)。読めなければ 503。
@@ -104,6 +104,14 @@ dev-docs/             開発者向けドキュメント
 - 暗号文は置き場所(Workload の ID、版、env か file、名前)に結び付ける(AES-GCM の追加認証データ。`shared/secret` の `Slot`)。DB に書ける人が、暗号文を別の場所に写しても復号できない。
 - `workloads.generation`(runner。台数を変えるたびに +1)と `observed_generation`(watcher)が違う間、API は `progressing` を返す(変えた直後に古い `running` が返らない)。同じ台数への変更は増やさない。
 - Instance の問い合わせには 5 秒の上限がある。`last_error` は、失敗とみなす待ちの理由と、一番新しい終了だけを入れる。
+
+## デプロイと巻き戻し(段階 3a)
+
+- `POST /workloads/{id}/specs`(デプロイ)と `POST /workloads/{id}/rollback`。本文は Spec そのもので、入力の誤りの場所に `spec.` が付かない。
+- デプロイの手順は、入力の確認(model)→ Workload が変えられるかの確認(無いか削除中なら、レジストリに問い合わせる前に断る)→ digest への固定(トランザクションの外)→ 保存。保存は Tenant を `FOR SHARE`、Workload を `FOR UPDATE` でロックし、その後に別の文で今の版と一番大きい版を読む(1つの文の JOIN と FOR UPDATE だと、ロックを待った後に古い版の行が見えることがあるため。台数の変更と削除も同じ手順で、応答の `internal_address` が新しい版のものになる)。
+- 比較は `model.Spec.SameContent`(env、files、ports は並び順を無視、command と args は順番も見る、`secret` の印と値は定数時間で比べる)。今の版の秘密の値は service が渡す関数(`model.Opener`)で復号して比べる。復号できなければ違う中身とみなし、警告をログに出す(値、鍵、暗号文は出さない)。
+- 新しい版の番号は一番大きい版 + 1。秘密の値の暗号化は版が決まってから行う(暗号文は版に結び付くため)。同じ中身のデプロイ、今の版への巻き戻し、同じ台数への変更は、何も書かない(`updated_at` と `generation` も)。
+- reconciler は、コンテナのポートに `p` + ポートの name の SHA-256 の先頭 12 桁の名前を付け、Service の `targetPort` をその名前にする。ポートの無い版になったら、この Workload の Service を UID の条件付きで消す。
 
 ## Workload の反映(段階 2b)
 

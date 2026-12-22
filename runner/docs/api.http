@@ -127,6 +127,32 @@ Authorization: Bearer {{paasApiKey}}
 GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs?limit=10
 Authorization: Bearer {{paasApiKey}}
 
+### 新しい Spec を送る(デプロイ。202)。本文は Spec そのもの。中身が今の版と違うときだけ、一番大きい版 + 1 の版ができる。
+### 同じ中身(並び順だけ違うものを含む)なら、何も書かずに今の版のまま 202 を返す
+POST {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{
+  "image": "nginx:1.28-alpine",
+  "ports": [{ "name": "http", "port": 80, "protocol": "http" }],
+  "env": [{ "name": "MODE", "value": "blue" }]
+}
+
+### 古い版に戻す(202)。新しい版は作らない。今の版を指したときは何もしない。版が無ければ 404
+POST {{baseUrl}}/api/v1/workloads/{{workloadId}}/rollback
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "version": 1 }
+
+### デプロイの誤りは、spec. を付けない場所で 400(ここでは ports[0].port)
+POST {{baseUrl}}/api/v1/workloads/{{workloadId}}/specs
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{ "image": "nginx", "ports": [{ "name": "a", "port": 0, "protocol": "http" }] }
+
 ### 動いている Instance の一覧(Kubernetes から読む)
 GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/instances
 Authorization: Bearer {{paasApiKey}}
