@@ -206,15 +206,17 @@ tasks:
   check:
     desc: PR の前に確かめること全部(lint、テストとカバレッジ、hooks のテスト、脆弱性、秘密の値)。E2E は task e2e
     cmds:
-      # lint を先に終える(hooks:test も golangci-lint を使い、同時には動けないため)。残りは並べて動かす
+      # lint と test は、hooks:test より先に終える。hooks:test は、golangci-lint を使い、モジュールの中に一時的な Go の
+      # ファイルを作るので、同時に動かすと、互いに失敗させることがある。残りは並べて動かす
       - task: lint
+      - task: test
       - task: check:rest
       # 全部通った印。Stop hook が、変えた Go のファイルがこの印より新しいかを見る
       - touch .tools/last-check-ok
 
   check:rest:
     internal: true
-    deps: [test, hooks:test, vuln, secrets]
+    deps: [hooks:test, vuln, secrets]
 
   hooks:test:
     desc: 品質の仕組み(Claude Code の hooks と git の hooks)のテスト。テストケースは dev-docs/testing.md

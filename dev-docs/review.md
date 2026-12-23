@@ -45,7 +45,7 @@
 
 ### task check の中身
 
-lint、テスト、脆弱性の確認は、モジュールごとに並べて動かす(`tools/each_module.sh`。同時に 4 つまで。環境変数 `CHECK_PARALLEL` で変えられる)。lint が終わった後の、テスト、hooks のテスト、脆弱性、秘密の値も並べて動かす。
+lint、テスト、脆弱性の確認は、モジュールごとに並べて動かす(`tools/each_module.sh`。同時に 4 つまで。環境変数 `CHECK_PARALLEL` で変えられる)。lint とテストが終わった後の、hooks のテスト、脆弱性、秘密の値も並べて動かす。
 
 | タスク | 中身 |
 |---|---|
