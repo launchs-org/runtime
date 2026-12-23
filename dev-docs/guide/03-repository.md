@@ -1,6 +1,6 @@
 # 3. ファイルの場所
 
-最終更新: 2026-12-22 18:48 JST
+最終更新: 2026-12-23 23:37 JST
 
 [← 環境を作る](02-setup.md) | [目次](README.md) | [次: アーキテクチャ →](04-architecture.md)
 
@@ -92,7 +92,7 @@ runner/
 | API の入力の形(JSON) | `runner/src/controller/spec_body.go`、`runner/src/controller/workload_body.go` |
 | 入力の検証(範囲、長さ、形) | `runner/src/model/` の、その値のファイル(`runner/src/model/port.go` など) |
 | API のエラーの `code` | `runner/src/base/web/error.go` |
-| API の認証 | `runner/src/controller/auth.go`、`runner/src/model/principal.go` |
+| API の認証 | `runner/src/controller/auth.go`、`runner/src/api_key/model/key.go` |
 | 「同じ中身か」の比較 | `runner/src/model/spec_compare.go` |
 | Pod の作り方 | `reconciler/src/cluster/workload_manifest.go` |
 | 反映の順番 | `reconciler/src/cluster/workload.go`、`reconciler/src/cluster/workload_create.go`、`reconciler/src/cluster/workload_replace.go` |

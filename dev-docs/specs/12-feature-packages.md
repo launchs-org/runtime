@@ -84,3 +84,5 @@
 | Route | 済み | 「Workload が無い、削除中」は 2 つ以上の機能で起きるので `base/rule` に置く。Workload の削除とポートの確認は、Workload の側に残す |
 | 履歴 | 済み | 機能の API の一覧に権限(`Action`)を書けるようにした。Workload があるかは、Workload の機能を使わず、`base/table` の小さな問い合わせで確かめる |
 | ログ | 済み | つなぎ続ける API の印(`Follow`)を一覧に足し、鍵ごとの追尾の制限は今までどおり `runner/src/controller/access.go` でかける |
+| API の鍵 | 済み | 呼び出し元と権限の値は、Spec と、どの機能の controller も使うので `base/auth` に置く。鍵の確かめ方と回数の制限だけが `runner/src/api_key` |
+| job | 移さない | 独立した機能ではなく、Workload の種類の 1 つ(Spec、台数、版の規則の中にある)。Workload と一緒に移す |

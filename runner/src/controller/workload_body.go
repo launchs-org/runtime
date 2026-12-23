@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/runner/model"
 	"github.com/launchs-org/shared/secret"
 )
@@ -124,7 +125,7 @@ func (body specRequest) input() model.SpecInput {
 		}
 	}
 	for _, permission := range body.APIPermissions {
-		input.APIPermissions = append(input.APIPermissions, model.PermissionInput{Action: permission.Action, Workload: permission.Workload})
+		input.APIPermissions = append(input.APIPermissions, auth.PermissionInput{Action: permission.Action, Workload: permission.Workload})
 	}
 	for _, mount := range body.Mounts {
 		input.Mounts = append(input.Mounts, model.MountInput{Volume: mount.Volume, Path: mount.Path, ReadOnly: mount.ReadOnly})

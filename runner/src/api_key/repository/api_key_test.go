@@ -5,23 +5,58 @@ package repository
 import (
 	"errors"
 	"testing"
-	"time"
 
+	"gorm.io/gorm"
+
+	"github.com/launchs-org/migration/testdb"
+	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/shared/database"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
 const testAPIKeyID = "0190a1b2-0000-7000-8000-0000000000e1"
 
+// testTenantID は、鍵を持つ Workload の Tenant。
+const testTenantID = sharedmodel.TenantID("0190a1b2-0000-7000-8000-0000000000c1")
+
+// newWorkloadRow は、使い捨てのデータベースに、name が api の Workload を1つ作る。ほかの機能を使わずに、行を直接入れる。
+func newWorkloadRow(test *testing.T) (*gorm.DB, sharedmodel.WorkloadID) {
+	test.Helper()
+	db, err := database.Open(testdb.Create(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	const id = "0190a1b2-0000-7000-8000-0000000000d1"
+	err = db.Transaction(func(tx *gorm.DB) error {
+		for _, statement := range []string{
+			`INSERT INTO tenants (id, name, namespace, quota_cpu_millis, quota_memory_mib, quota_ephemeral_storage_mib, quota_volume_gib, quota_workloads, created_at, updated_at)
+				VALUES ('` + testTenantID.String() + `', 'tenant', 't-aa', 1, 1, 1, 1, 1, now(), now())`,
+			`INSERT INTO workloads (id, tenant_id, name, type, count, spec_version, restart_generation, generation, created_at, updated_at)
+				VALUES ('` + id + `', '` + testTenantID.String() + `', 'api', 'long_running', 1, 1, 0, 1, now(), now())`,
+			`INSERT INTO specs (workload_id, version, image, image_digest, env, files, ports, cpu_millis, memory_mib, ephemeral_storage_mib, stop_grace_seconds, deploy_timeout_seconds, created_at)
+				VALUES ('` + id + `', 1, 'nginx:1.27', 'sha256:aaa', '[]', '[]', '[]', 1, 1, 1, 1, 600, now())`,
+		} {
+			if err := tx.Exec(statement).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	return db, id
+}
+
 // insertAPIKey は、reconciler の代わりに、版 1 の権限と鍵の行を入れる。
-func insertAPIKey(test *testing.T, fixture *workloadFixture, id sharedmodel.WorkloadID) {
+func insertAPIKey(test *testing.T, db *gorm.DB, id sharedmodel.WorkloadID) {
 	test.Helper()
 	for _, statement := range []string{
 		`UPDATE specs SET api_permissions = '[{"action":"workload.scale","workload":"api"}]' WHERE workload_id = ?`,
 		`INSERT INTO workload_api_keys (id, workload_id, spec_version, token_hash, created_at) VALUES ('` + testAPIKeyID + `', ?, 1, '\x01', now())`,
 	} {
-		if err := fixture.db.Exec(statement, id.String()).Error; err != nil {
+		if err := db.Exec(statement, id.String()).Error; err != nil {
 			test.Fatal(err)
 		}
 	}
@@ -42,22 +77,21 @@ func TestAPIKeyRepository_Find(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			fixture := newWorkloadFixture(test)
-			tenant := fixture.createTenant(test, 5)
-			insertAPIKey(test, fixture, fixture.create(test, tenant.ID(), "scaler").ID())
+			db, workloadID := newWorkloadRow(test)
+			insertAPIKey(test, db, workloadID)
 			if testCase.change != "" {
-				if err := fixture.db.Exec(testCase.change).Error; err != nil {
+				if err := db.Exec(testCase.change).Error; err != nil {
 					test.Fatal(err)
 				}
 			}
-			record, err := NewAPIKeyRepository(fixture.db).Find(test.Context(), testAPIKeyID)
+			record, err := NewAPIKeyRepository(db).Find(test.Context(), testAPIKeyID)
 			if testCase.change != "" {
-				if !errors.Is(err, model.ErrUnauthorized) {
+				if !errors.Is(err, auth.ErrUnauthorized) {
 					test.Errorf("ErrUnauthorized のはずが %v でした", err)
 				}
 				return
 			}
-			if err != nil || record.ID != testAPIKeyID || record.TenantID != tenant.ID() || len(record.TokenHash) != 1 ||
+			if err != nil || record.ID != testAPIKeyID || record.TenantID != testTenantID || len(record.TokenHash) != 1 ||
 				len(record.Permissions) != 1 || record.Permissions[0] != (sharedmodel.PermissionRecord{Action: "workload.scale", Workload: "api"}) {
 				test.Errorf("鍵の中身が違います: %+v、%v", record, err)
 			}
@@ -67,11 +101,9 @@ func TestAPIKeyRepository_Find(test *testing.T) {
 
 // TestAPIKeyRepository_Target は、対象の Tenant と name を返し、無ければ ErrWorkloadNotFound になることを確かめる。
 func TestAPIKeyRepository_Target(test *testing.T) {
-	fixture := newWorkloadFixture(test)
-	tenant := fixture.createTenant(test, 5)
-	workload := fixture.create(test, tenant.ID(), "api")
-	repo := NewAPIKeyRepository(fixture.db)
-	if tenantID, name, err := repo.Target(test.Context(), workload.ID()); err != nil || tenantID != tenant.ID() || name != "api" {
+	db, workloadID := newWorkloadRow(test)
+	repo := NewAPIKeyRepository(db)
+	if tenantID, name, err := repo.Target(test.Context(), workloadID); err != nil || tenantID != testTenantID || name != "api" {
 		test.Errorf("Tenant と name のはずが %s、%s、%v でした", tenantID, name, err)
 	}
 	if _, _, err := repo.Target(test.Context(), "00000000-0000-7000-8000-000000000000"); !errors.Is(err, rule.ErrWorkloadNotFound) {
@@ -81,40 +113,18 @@ func TestAPIKeyRepository_Target(test *testing.T) {
 
 // TestAPIKeyRepository_ActiveUnique は、使える鍵が版ごとに1つしか作れず、使えなくした後は作れることを確かめる。
 func TestAPIKeyRepository_ActiveUnique(test *testing.T) {
-	fixture := newWorkloadFixture(test)
-	workload := fixture.create(test, fixture.createTenant(test, 5).ID(), "scaler")
-	insertAPIKey(test, fixture, workload.ID())
+	db, workloadID := newWorkloadRow(test)
+	insertAPIKey(test, db, workloadID)
 	insert := func() error {
-		return fixture.db.Exec(`INSERT INTO workload_api_keys (id, workload_id, spec_version, token_hash, created_at) VALUES (gen_random_uuid(), ?, 1, '\x02', now())`, workload.ID().String()).Error
+		return db.Exec(`INSERT INTO workload_api_keys (id, workload_id, spec_version, token_hash, created_at) VALUES (gen_random_uuid(), ?, 1, '\x02', now())`, workloadID.String()).Error
 	}
 	if err := insert(); err == nil {
 		test.Error("使える鍵は、版ごとに1つのはずです")
 	}
-	if err := fixture.db.Exec("UPDATE workload_api_keys SET revoked_at = now()").Error; err != nil {
+	if err := db.Exec("UPDATE workload_api_keys SET revoked_at = now()").Error; err != nil {
 		test.Fatal(err)
 	}
 	if err := insert(); err != nil {
 		test.Errorf("使えなくした後は作れるはずが %v でした", err)
-	}
-}
-
-// TestWorkloadRepository_ListNames は、一覧を name で絞り、cursor と組み合わせても、続きが正しいことを確かめる。
-func TestWorkloadRepository_ListNames(test *testing.T) {
-	fixture := newWorkloadFixture(test)
-	tenant := fixture.createTenant(test, 5)
-	for index, name := range []string{"api", "db", "web"} {
-		workload, record := fixture.build(test, tenant.ID(), name, time.Date(2026, 12, 23, 0, 0, index, 0, time.UTC))
-		if err := fixture.repo.Create(test.Context(), workload, record); err != nil {
-			test.Fatal(err)
-		}
-	}
-	names := []string{"api", "web", "nothing"}
-	first, err := fixture.repo.List(test.Context(), tenant.ID(), nil, 1, names)
-	if err != nil || len(first) != 1 || first[0].Name() != "api" {
-		test.Fatalf("api のはずが %v、%v でした", first, err)
-	}
-	cursor := first[0].Cursor()
-	if rest, err := fixture.repo.List(test.Context(), tenant.ID(), &cursor, 5, names); err != nil || len(rest) != 1 || rest[0].Name() != "web" {
-		test.Errorf("続きは web だけのはずが %v、%v でした", rest, err)
 	}
 }

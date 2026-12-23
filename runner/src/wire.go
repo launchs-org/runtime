@@ -12,6 +12,9 @@ import (
 
 	"gorm.io/gorm"
 
+	apikeymodel "github.com/launchs-org/runner/api_key/model"
+	apikeyrepository "github.com/launchs-org/runner/api_key/repository"
+	apikeyservice "github.com/launchs-org/runner/api_key/service"
 	"github.com/launchs-org/runner/cluster"
 	"github.com/launchs-org/runner/config"
 	"github.com/launchs-org/runner/controller"
@@ -62,7 +65,7 @@ const (
 // settings は、組み立ての間、部品に配る共通の入力。引数が増えすぎないよう、まとめて渡す。
 type settings struct {
 	cfg        config.Config
-	paasKey    model.PaaSKey
+	paasKey    apikeymodel.PaaSKey
 	cipher     *secret.Cipher // 秘密の値の暗号化(鍵の形は、起動時に確かめる)
 	monitoring *telemetry.Telemetry
 	now        func() time.Time // 時計(テストで決められるよう外から受け取る)
@@ -79,7 +82,7 @@ type application struct {
 // wire は、設定から部品を下の層から順に組み立てる。
 // 監視を最初に作り、以降のログにトレースの ID が付くようにする。
 func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*application, error) {
-	paasKey, err := model.NewPaaSKey(cfg.PaaSAPIKey)
+	paasKey, err := apikeymodel.NewPaaSKey(cfg.PaaSAPIKey)
 	if err != nil {
 		return nil, err
 	}
@@ -173,12 +176,12 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	if err != nil {
 		return nil, err
 	}
-	authService := service.NewAuthService(input.paasKey, repository.NewAPIKeyRepository(db), input.cipher.APIToken)
+	authService := apikeyservice.NewAuthService(input.paasKey, apikeyrepository.NewAPIKeyRepository(db), input.cipher.APIToken)
 	router := controller.NewRouter(
 		controller.NewHealthController(databaseHealth, clusterClient),
 		controller.Access{
 			Authenticator: authService, Authorizer: authService,
-			Limiter: service.NewKeyLimiter(cfg.WorkloadKeyRate, cfg.WorkloadKeyBurst, input.now),
+			Limiter: apikeyservice.NewKeyLimiter(cfg.WorkloadKeyRate, cfg.WorkloadKeyBurst, input.now),
 		},
 		controller.Controllers{
 			Features:  []controller.Feature{wireVolumes(db, input), wireRoutes(db, input), wireHistory(db), logs},

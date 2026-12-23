@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
@@ -20,7 +21,7 @@ const workloadToken = "lk_test"
 
 // fakeAccess は、認証、権限、回数の制限の偽物。
 type fakeAccess struct {
-	principal    model.Principal
+	principal    auth.Principal
 	authErr      error
 	denied       bool // 権限の確認で断る
 	limited      bool // 回数の制限で断る
@@ -30,24 +31,24 @@ type fakeAccess struct {
 }
 
 // Authenticate は、workloadToken なら Workload の鍵、testToken なら PaaS の鍵とする。
-func (fake *fakeAccess) Authenticate(_ context.Context, token string) (model.Principal, error) {
+func (fake *fakeAccess) Authenticate(_ context.Context, token string) (auth.Principal, error) {
 	switch {
 	case fake.authErr != nil:
-		return model.Principal{}, fake.authErr
+		return auth.Principal{}, fake.authErr
 	case token == workloadToken:
 		return fake.principal, nil
 	case token == testToken:
-		return model.NewPaaSPrincipal(), nil
+		return auth.NewPaaSPrincipal(), nil
 	default:
-		return model.Principal{}, model.ErrUnauthorized
+		return auth.Principal{}, auth.ErrUnauthorized
 	}
 }
 
 // Authorize は、確かめた操作を記録する。
-func (fake *fakeAccess) Authorize(_ context.Context, _ model.Principal, action rule.Action, _ sharedmodel.WorkloadID) error {
+func (fake *fakeAccess) Authorize(_ context.Context, _ auth.Principal, action rule.Action, _ sharedmodel.WorkloadID) error {
 	fake.actions = append(fake.actions, action)
 	if fake.denied {
-		return model.ErrForbidden
+		return auth.ErrForbidden
 	}
 	return nil
 }
@@ -101,8 +102,8 @@ func callWithKey(test *testing.T, access *fakeAccess, workloads *fakeWorkloadSer
 }
 
 // newWorkloadPrincipal は、validTenantID の、権限を持つ呼び出し元を作る。
-func newWorkloadPrincipal(permissions ...sharedmodel.PermissionRecord) model.Principal {
-	return model.NewWorkloadPrincipal(model.APIKeyRecord{ID: "key-1", TenantID: validTenantID, Permissions: permissions})
+func newWorkloadPrincipal(permissions ...sharedmodel.PermissionRecord) auth.Principal {
+	return auth.NewWorkloadPrincipal("key-1", validTenantID, permissions)
 }
 
 // TestAccess_WorkloadKeyRoutes は、Workload の鍵で使える API が決めたものだけで、それぞれ正しい操作の権限を確かめることを見る。

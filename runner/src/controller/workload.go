@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -165,7 +166,7 @@ func writeSpecError(ctx context.Context, writer http.ResponseWriter, err error, 
 		return
 	}
 	switch {
-	case errors.Is(err, model.ErrForbidden):
+	case errors.Is(err, auth.ErrForbidden):
 		web.WriteError(writer, http.StatusForbidden, web.CodeForbidden, "この操作の権限がありません")
 	case errors.Is(err, model.ErrSpecNotFound):
 		web.WriteError(writer, http.StatusNotFound, web.CodeNotFound, "Spec の版が見つかりません")

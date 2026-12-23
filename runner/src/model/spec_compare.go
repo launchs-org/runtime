@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"slices"
 
+	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/shared/secret"
 )
 
@@ -35,7 +36,7 @@ func (spec Spec) sameWith(other Spec, secrets bool) bool {
 		spec.resources == other.resources &&
 		spec.stopGraceSeconds == other.stopGraceSeconds && spec.deployTimeoutSeconds == other.deployTimeoutSeconds &&
 		samePorts(spec.ports, other.ports) && sameHealthCheck(spec, other) &&
-		sameMounts(spec.mounts, other.mounts) && samePermissions(spec.permissions, other.permissions) &&
+		sameMounts(spec.mounts, other.mounts) && auth.SamePermissions(spec.permissions, other.permissions) &&
 		sameEnv(spec.env, other.env, secrets) && sameFiles(spec.files, other.files, secrets)
 }
 

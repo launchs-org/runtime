@@ -1,4 +1,4 @@
-package model
+package auth
 
 import (
 	"slices"
@@ -7,17 +7,9 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// APIKeyRecord は、DB から読んだ、使える Workload の鍵と、その版の権限。
-type APIKeyRecord struct {
-	ID          string
-	TokenHash   []byte
-	TenantID    sharedmodel.TenantID
-	Permissions []sharedmodel.PermissionRecord
-}
-
-// NewWorkloadPrincipal は、Workload の鍵で認証を通った呼び出し元を作る。ハッシュは、呼ぶ前に確かめておく。
-func NewWorkloadPrincipal(record APIKeyRecord) Principal {
-	return Principal{Kind: PrincipalWorkload, keyID: record.ID, tenantID: record.TenantID, permissions: RestorePermissions(record.Permissions)}
+// NewWorkloadPrincipal は、Workload の鍵で認証を通った呼び出し元を作る。鍵は、呼ぶ前に確かめておく。
+func NewWorkloadPrincipal(keyID string, tenantID sharedmodel.TenantID, permissions []sharedmodel.PermissionRecord) Principal {
+	return Principal{Kind: PrincipalWorkload, keyID: keyID, tenantID: tenantID, permissions: RestorePermissions(permissions)}
 }
 
 // KeyID は、Workload の鍵の ID を返す。PaaS の鍵なら空。

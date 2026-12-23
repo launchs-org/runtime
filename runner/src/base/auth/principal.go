@@ -1,5 +1,6 @@
-// Package model は runner だけが使うモデルを持つ。複数のサービスで使うものは shared/model に置く。
-package model
+// Package auth は、API を呼んだのが誰で、何をしてよいか(呼び出し元と権限)の値を持つ。
+// 鍵をどう確かめるか(api_key)は知らない。どの機能の controller も使うので、base に置く。
+package auth
 
 import (
 	"errors"
@@ -37,24 +38,4 @@ func NewPaaSPrincipal() Principal {
 // IsPaaS は PaaS の鍵で呼ばれたかを返す。
 func (principal Principal) IsPaaS() bool {
 	return principal.Kind == PrincipalPaaS
-}
-
-// PaaSKey は PaaS の鍵。環境変数で1つ設定する。
-// 鍵の決まり(長さ、ハッシュ、一定時間の比較)は logger の鍵と同じなので、shared/model の SharedKey に任せる。
-type PaaSKey struct {
-	key model.SharedKey
-}
-
-// NewPaaSKey は PaaS の鍵を作る。短すぎる鍵は、当てられやすいので断る。
-func NewPaaSKey(value string) (PaaSKey, error) {
-	key, err := model.NewSharedKey("PAAS_API_KEY", value)
-	if err != nil {
-		return PaaSKey{}, err
-	}
-	return PaaSKey{key: key}, nil
-}
-
-// Matches は送られた鍵が PaaS の鍵と同じかを返す。空の鍵は常に一致しない。
-func (key PaaSKey) Matches(token string) bool {
-	return key.key.Matches(token)
 }
