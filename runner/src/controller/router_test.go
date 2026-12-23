@@ -22,7 +22,7 @@ type fakeAuthenticator struct {
 
 func (fake fakeAuthenticator) Authenticate(_ context.Context, token string) (auth.Principal, error) {
 	if token == fake.validToken {
-		return auth.Principal{Kind: auth.PrincipalPaaS}, nil
+		return auth.NewPaaSPrincipal(), nil
 	}
 	return auth.Principal{}, auth.ErrUnauthorized
 }

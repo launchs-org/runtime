@@ -91,7 +91,7 @@ func TestAuthService_AuthenticateWorkloadKey(test *testing.T) {
 				token = testCase.change(token)
 			}
 			principal, err := svc.Authenticate(test.Context(), token)
-			if !errors.Is(err, testCase.want) || principal.Kind != "" || testCase.store.found != testCase.found {
+			if !errors.Is(err, testCase.want) || principal.IsPaaS() || principal.KeyID() != "" || testCase.store.found != testCase.found {
 				test.Errorf("%v のはずが %v でした(DB を %d 回)", testCase.want, err, testCase.store.found)
 			}
 			if err != nil && strings.Contains(err.Error(), token) {
