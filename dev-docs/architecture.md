@@ -188,7 +188,9 @@ dev-docs/             開発者向けドキュメント
 
 - `GET /workloads/{id}/events`(状態の履歴)と `GET /workloads/{id}/instance-exits`(終わった Instance)。runner は読むだけで、書くのは watcher。
 - 状態の履歴は、`Workload.EventOf` と `Job.EventOf` が、利用者から見て変わったかを決め、状態の更新と同じトランザクションで足す。
-- 終わった Instance は、watcher の `cluster.ExitCollector` が、watch の通知(`shared/kube` の `HandlePods`)から集め、Step `instance_exit` が書く。止められた Pod は終了コードが付いた直後に消えるので、数秒ごとの読み直しでは見られないため。リーダーになるたびに今ある Pod が全部届くので、watcher が止まっている間に再起動したものも拾う。その間に消えた Pod は残らない。
+- 終わった Instance は、watcher の `cluster.ExitCollector` が、watch の通知(`shared/kube` の `HandlePods`)から実行基盤の言葉に直して `service.ExitQueue` に入れ、`InstanceExitStep` が書く。止められた Pod は終了コードが付いた直後に消えるので、数秒ごとの読み直しでは見られないため。
+- この記録だけは、リーダーでない台も行う。リーダーが止まってから次が決まるまでに消えた Pod も残すため。同じ終了は DB で1行になる(終了コードの分からないものは、時刻が台ごとにずれるので、起動の時刻で見分ける)。起動したときに今ある Pod が全部届くので、全台が止まっている間に再起動したものも拾う。その間に消えた Pod は残らない。
+- 基盤の都合で消されたもの(ノードの不調、ノードの入れ替え、優先度の高い Pod への明け渡し。Pod の条件 `DisruptionTarget`)は、`stopped` ではなく `evicted` にする。
 - Step `history_cleanup` が、10 分ごとに古い履歴を消す。
 
 ## Route(段階 6)
@@ -216,8 +218,11 @@ dev-docs/             開発者向けドキュメント
 
 ## 読み方(段階 9c)
 
-- reconciler と watcher は、リーダーの間だけ、印の付いたものを watch で受け取り、手元に写しを持つ(`shared/kube` の `StartCache`)。ConfigMap と Secret は対象にしない。
-- watcher は、写しが変わると、間隔(`WATCH_INTERVAL`)を待たずに判断する(`Loop.WakeOn`。変化は 0.3 秒まとめる)。合図は「何かが変わった」だけで、`Loop` と Step は、どの基盤の変化かを知らない。間隔ごとの判断も続ける(DB の変化と、時間切れの判断には、合図が無いため)。
+- reconciler はリーダーの間だけ、watcher は全台が、印の付いたものを watch で受け取り、手元に写しを持つ(`shared/kube` の `StartCache`)。ConfigMap と Secret は対象にしない。
+- watcher は、変わったものを `Queue`(`shared/service`)に積み、間隔(`WATCH_INTERVAL`)を待たずに、その1つだけを見直す(`Loop.Watch`、Step の `RunFor`)。
+  - 積むのは `model.Change`(実行基盤の種類と ID)だけで、何が起きたかは積まない。待っている間に同じものがまた届けば1つにまとめる。
+  - Kubernetes の変化を実行基盤の言葉に直すのは `shared/kube` の `changes.go` と、watcher の `cluster` の `ExitCollector` だけ。別の基盤で動かすときは、ここと `cluster` を替え、キューから先はそのまま使う。
+  - キューはメモリの中だけに持つ。リーダーになるたびに全部を見直すので、消えても今の状態に追いつく。間隔ごとの全部の見直しも続ける(DB の変化、時間がたつだけで変わる判断、失敗したもの、取りこぼしのため)。
 - 1つずつの仕事は `shared/model` の `CachedFirst` で動かす。まず写しを読んで判断し、書く必要があったとき(`ErrNeedLive`)だけ、API を読んで最初からやり直す。写しは「何もしなくてよい」と判断するためだけに使うので、古くても反映が遅れるだけになる。
 - 写しを読んだ判断のまま Kubernetes に書くことは、HTTP の通信の直前(`readOnlyTransport`)で断る。DB に書く所は、直前で `RequireLive` を呼ぶ(watcher の状態の書き込みと行の削除、鍵の失効、job を始めた記録)。**watcher に書く所を足すときは、必ず呼ぶ。**
 - 写しに無いもの、写しができる前、写しで答えられない条件の一覧は、API を読む。

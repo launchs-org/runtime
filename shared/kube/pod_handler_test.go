@@ -72,13 +72,6 @@ func TestClient_HandlePods(test *testing.T) {
 	}
 	handler.waitCall(test, "消えた one")
 
-	// 変化があったことだけが、中身なしで届く
-	select {
-	case <-client.Changes():
-	default:
-		test.Error("写しが変わった合図が届くはずです")
-	}
-
 	// watch が切れている間に消えたものは、包まれて届く
 	podEvents(handler).OnDelete(cache.DeletedFinalStateUnknown{Obj: &corev1.Pod{ObjectMeta: managed("missed", "w-1")}})
 	handler.waitCall(test, "消えた missed")

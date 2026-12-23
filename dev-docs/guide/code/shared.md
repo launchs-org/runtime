@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-23 15:34 JST
+最終更新: 2026-12-23 16:11 JST
 
 [← コードの索引](README.md)
 
@@ -140,13 +140,7 @@ Kubernetes への接続を担当する
 |---|---|---|
 | `Resource` | 型 | 手元に写しを持つ種類 |
 | `objectCache` | 構造体 | watch で受け取った、実行基盤の印の付いたものの写し |
-| `Client.Changes` | メソッド | 写しのどれかが変わるたびに合図が届く通路を返す |
-| `objectCache.notify` | メソッド | 変わったことを知らせる |
-| `PodHandler` | interface | Pod の変化を1つずつ受け取る相手 |
-| `Client.HandlePods` | メソッド | StartCache で Pods の写しを作る間、変化を handler にも渡すようにする |
 | `Client.StartCache` | メソッド | resources の写しを作り始める |
-| `subscribe` | 関数 | informer の通知を受け取り始める |
-| `podEvents` | 関数 | informer の通知を PodHandler の形にする |
 | `withoutManagedFields` | 関数 | 使わない管理用の情報(どの項目を誰が書いたか)を捨てる |
 | `informerOf` | 関数 | 種類ごとの informer を返す |
 | `objectCache.ready` | メソッド | 写しを読んでよいとき(ctx に印があり、最初の一覧を読み終わっている)だけ、その種類の写しを返す |
@@ -200,6 +194,21 @@ Kubernetes への接続を担当する
 | `cachedPods.List` | メソッド | Pod の一覧を読む |
 | `cachedIngresses.List` | メソッド | Ingress の一覧を読む |
 
+### [changes.go](../../../shared/kube/changes.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ChangeSink` | interface | 見直すものを受け取る相手(shared/service の Queue) |
+| `PodHandler` | interface | Pod の変化を1つずつ受け取る相手 |
+| `Client.NotifyChanges` | メソッド | StartCache で写しを作る間、変わったものが実行基盤のどれのものかを、sink にも渡すようにする |
+| `Client.HandlePods` | メソッド | StartCache で Pods の写しを作る間、変化を handler にも渡すようにする |
+| `objectCache.subscribeAll` | メソッド | 頼まれた相手に、変化の通知を渡し始める |
+| `subscribe` | 関数 | informer の通知を受け取り始める |
+| `lastSeen` | 関数 | 消えた通知の中身を返す |
+| `changeEvents` | 関数 | informer の通知を、見直すものにして sink に渡す |
+| `changeOf` | 関数 | ラベルから、実行基盤のどれのものかを返す |
+| `podEvents` | 関数 | informer の通知を PodHandler の形にする |
+
 ### [client.go](../../../shared/kube/client.go)
 
 | 名前 | 種類 | 何をするか |
@@ -219,6 +228,13 @@ Kubernetes への接続を担当する
 ### [api_access.go](../../../shared/model/api_access.go)
 
 型と関数は無い(定数、変数、パッケージの説明だけ)。
+
+### [change.go](../../../shared/model/change.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ChangeKind` | 型 | 変わったものの種類(実行基盤の用語。Kubernetes の種類ではない) |
+| `Change` | 構造体 | 「これを見直して」という印 |
 
 ### [cluster.go](../../../shared/model/cluster.go)
 
@@ -360,15 +376,30 @@ reconciler と watcher が共通で使う、リーダーの間の仕事の繰り
 | `ClusterIdentifier` | interface | つないでいるクラスタの ID を返す |
 | `ClusterVerifier` | interface | DB に記録したクラスタと、今のクラスタが同じかを確かめる |
 | `Step` | interface | 1回分の仕事(例: Tenant を反映する、DB に無いものを消す) |
-| `Loop` | 構造体 | リーダーの間、決まった間隔で Step を順に動かす |
+| `ChangeStep` | interface | 変わった1つだけを見直せる Step |
+| `Loop` | 構造体 | 決まった間隔で Step を順に動かす |
 | `NewLoop` | 関数 | Loop を作る |
-| `Loop.WakeOn` | メソッド | 合図が届いたら、間隔を待たずに仕事をするようにする |
+| `Loop.Watch` | メソッド | queue に積まれたものを、間隔を待たずに1つずつ見直すようにする |
 | `Loop.Instrument` | メソッド | 仕事1回ごとの区間を記録する提供者を設定する |
 | `Loop.Run` | メソッド | リーダーになったときに呼ばれ、leaderCtx が終わるまで仕事を繰り返す |
-| `waitFor` | 関数 | delay だけ待つ |
+| `Loop.runFor` | メソッド | 変わった1つだけを、見直せる Step に順に渡す |
 | `Loop.verifyCluster` | メソッド | DB とクラスタの組み合わせを確かめる |
 | `Loop.runSteps` | メソッド | Step を順に1回ずつ動かす |
-| `Loop.runStep` | メソッド | Step を1回動かし、1回ごとに区間を作る |
+| `Loop.runStep` | メソッド | 名前が name の仕事 run を1回動かし、1回ごとに区間を作る |
+
+### [queue.go](../../../shared/service/queue.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Queue` | 構造体 | 見直すものを、届いた順に1つずつ渡す |
+| `NewQueue` | 関数 | Queue を作る |
+| `Queue.Open` | メソッド | 空にして受け取り始める |
+| `Queue.Close` | メソッド | 受け取るのをやめて、残りを捨てる |
+| `Queue.reset` | メソッド | 中身を空にして、受け取るかどうかを決める |
+| `Queue.Add` | メソッド | 見直すものを足す |
+| `Queue.Take` | メソッド | 次に見直すものを1つ取り出す |
+| `Queue.Ready` | メソッド | 取り出せるものがあるときに合図が届く通路を返す |
+| `Queue.signal` | メソッド | 取り出せるものがあることを知らせる |
 
 ## shared/telemetry
 

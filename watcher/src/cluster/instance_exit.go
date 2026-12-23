@@ -1,9 +1,7 @@
 package cluster
 
 import (
-	"log/slog"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,22 +11,24 @@ import (
 	"github.com/launchs-org/watcher/model"
 )
 
-// maxPendingExits は、DB に書けない間に溜めておく終了の数の上限。超えた分は捨てる(メモリを使い切らないため)。
-const maxPendingExits = 10000
+// ExitSink は、終わった Instance を受け取る相手(service の ExitQueue)。すぐに戻ること。
+type ExitSink interface {
+	Add(exit model.InstanceExit)
+}
 
-// ExitCollector は、watch で受け取った Pod の変化から、コンテナの終了を集める(shared/kube の PodHandler)。
+// ExitCollector は、watch で受け取った Pod の変化を、終わった Instance に直して sink に渡す(shared/kube の PodHandler)。
+// Kubernetes の言葉はここまでで、先には実行基盤の言葉だけが流れる。
 //
 // 数秒ごとの読み直しではなく変化の通知から集めるのは、止められた Pod は、終了コードが付いた直後に消えるので、
 // 読み直しではほとんど見られないため。同じ終了を何度渡しても、DB で1行になる。
 type ExitCollector struct {
-	now     func() time.Time // 終わった時刻が分からないまま消えたときに使う
-	mutex   sync.Mutex
-	pending map[model.InstanceExitKey]model.InstanceExit
+	now  func() time.Time // 終わった時刻が分からないまま消えたときに使う
+	sink ExitSink
 }
 
 // NewExitCollector は ExitCollector を作る。
-func NewExitCollector(now func() time.Time) *ExitCollector {
-	return &ExitCollector{now: now, pending: map[model.InstanceExitKey]model.InstanceExit{}}
+func NewExitCollector(now func() time.Time, sink ExitSink) *ExitCollector {
+	return &ExitCollector{now: now, sink: sink}
 }
 
 // PodChanged は、Pod が増えたか変わったときに呼ばれる。増えたときの before は nil。前には無かった終了だけを足す。
@@ -85,39 +85,11 @@ func runningSince(pod *corev1.Pod) *time.Time {
 	return nil
 }
 
-// add は、終了を1つ溜める。Workload の ID が読めないものは、どの Workload のものか分からないので捨てる。
+// add は、終了を1つ渡す。Workload の ID が読めないものは、どの Workload のものか分からないので捨てる。
 func (collector *ExitCollector) add(exit model.InstanceExit) {
-	if _, err := uuid.Parse(exit.WorkloadID.String()); err != nil {
-		return
+	if _, err := uuid.Parse(exit.WorkloadID.String()); err == nil {
+		collector.sink.Add(exit)
 	}
-	collector.mutex.Lock()
-	defer collector.mutex.Unlock()
-	if len(collector.pending) >= maxPendingExits {
-		slog.Warn("終わった Instance の記録が溜まりすぎたので捨てます", "workload_id", exit.WorkloadID.String(), "instance", exit.Instance)
-		return
-	}
-	collector.pending[exit.Key()] = exit
-}
-
-// Pending は、まだ DB に書いていない終了を、limit 件まで返す。書けたものは Done で除く。
-func (collector *ExitCollector) Pending(limit int) []model.InstanceExit {
-	collector.mutex.Lock()
-	defer collector.mutex.Unlock()
-	exits := make([]model.InstanceExit, 0, min(limit, len(collector.pending)))
-	for _, exit := range collector.pending {
-		if len(exits) == limit {
-			break
-		}
-		exits = append(exits, exit)
-	}
-	return exits
-}
-
-// Done は、DB に書けた終了を除く。
-func (collector *ExitCollector) Done(exit model.InstanceExit) {
-	collector.mutex.Lock()
-	defer collector.mutex.Unlock()
-	delete(collector.pending, exit.Key())
 }
 
 // containerExits は、Pod に残っている、前回と今のコンテナの終了を返す。終わった時刻の無いものは、見分けられないので入れない。
@@ -144,7 +116,7 @@ func exitReason(pod *corev1.Pod, containerName string, terminated *corev1.Contai
 	case terminated.Reason == "OOMKilled",
 		terminated.ExitCode == 137 && terminated.Reason == "Error" && killedMeansOOM(pod, containerName):
 		return model.ExitOOMKilled
-	case evicted(pod):
+	case evicted(pod), disruptedBefore(pod, terminated.FinishedAt.Time):
 		return model.ExitEvicted
 	case stoppedBy(pod, terminated.FinishedAt.Time):
 		return model.ExitStopped
@@ -159,7 +131,7 @@ func exitReason(pod *corev1.Pod, containerName string, terminated *corev1.Contai
 func exitWithoutCode(pod *corev1.Pod, finishedAt time.Time) model.InstanceExit {
 	reason := model.ExitUnknown
 	switch {
-	case evicted(pod):
+	case evicted(pod), disruption(pod) != nil:
 		reason = model.ExitEvicted
 	case pod.DeletionTimestamp != nil:
 		reason = model.ExitStopped
@@ -189,6 +161,23 @@ func evicted(pod *corev1.Pod) bool {
 	default:
 		return false
 	}
+}
+
+// disruption は、基盤の都合で消されることを表す条件を返す(ノードの不調、ノードの入れ替え、優先度の高い Pod への明け渡しなど)。
+// これが無いと、普通に止めたものと同じ「削除を求められた Pod」にしか見えない。無ければ nil。
+func disruption(pod *corev1.Pod) *corev1.PodCondition {
+	for index := range pod.Status.Conditions {
+		if condition := &pod.Status.Conditions[index]; condition.Type == corev1.DisruptionTarget && condition.Status == corev1.ConditionTrue {
+			return condition
+		}
+	}
+	return nil
+}
+
+// disruptedBefore は、finishedAt の終了が、基盤の都合で消されることが決まった後のものかを返す。前に落ちた終了と取り違えないため。
+func disruptedBefore(pod *corev1.Pod, finishedAt time.Time) bool {
+	condition := disruption(pod)
+	return condition != nil && !finishedAt.Before(condition.LastTransitionTime.Time)
 }
 
 // stoppedBy は、finishedAt の終了が、Pod の削除を求められた後のものかを返す。

@@ -29,13 +29,14 @@ type jobView struct {
 }
 
 // ListJobs は、DB にあるすべての job の Workload を、作った順に返す。
-func (repo *WorkloadRepository) ListJobs(ctx context.Context) ([]model.Job, error) {
+// only があれば、その ID のものだけ。
+func (repo *WorkloadRepository) ListJobs(ctx context.Context, only ...sharedmodel.WorkloadID) ([]model.Job, error) {
 	var views []jobView
 	err := repo.db.WithContext(ctx).Table(workloadsTable+" AS w").
 		Select("w.id, w.tenant_id, w.name, w.generation, w.delete_requested_at, w.job_started_at, w.finished_at, w.status, w.reasons, "+
 			"w.observed_generation, w.ready_count, (t.delete_requested_at IS NOT NULL) AS tenant_deleting").
 		Joins("JOIN tenants t ON t.id = w.tenant_id").
-		Where("w.type = ?", string(sharedmodel.WorkloadTypeJob)).Order("w.created_at, w.id").Find(&views).Error
+		Where("w.type = ?", string(sharedmodel.WorkloadTypeJob)).Scopes(onlyIDs("w.id", only)).Order("w.created_at, w.id").Find(&views).Error
 	if err != nil {
 		return nil, fmt.Errorf("job の読み込み: %w", err)
 	}

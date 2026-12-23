@@ -2,7 +2,7 @@
 //
 // watcher は Kubernetes の状態を読んで DB に書き戻すサービス(Kubernetes → DB)。
 // 状態の判断(running、degraded など)、job の結果の記録、削除の完了の確認を行う。Kubernetes の権限は読むだけ。
-// 複数台で動かしてよいが、PostgreSQL のロックで選んだリーダーの1台だけが仕事をする。
+// 複数台で動かしてよいが、状態を書き戻すのは PostgreSQL のロックで選んだリーダーの1台だけ(終わった Instance の記録は、全台が行う)。
 // このファイルは起動と停止だけを行い、部品の組み立ては wire.go、業務ロジックは持たない。
 package main
 
@@ -53,5 +53,5 @@ func run(args []string) error {
 		return nil
 	}
 	slog.InfoContext(ctx, "watcher を起動しました。リーダーになるのを待ちます", "interval", cfg.Interval)
-	return app.leader.Run(ctx, app.lead)
+	return app.run(ctx)
 }

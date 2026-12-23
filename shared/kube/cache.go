@@ -2,11 +2,9 @@ package kube
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"sync"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
@@ -38,38 +36,10 @@ type objectCache struct {
 	mutex      sync.RWMutex
 	informers  map[Resource]cache.SharedIndexInformer
 	podHandler PodHandler
-	changed    chan struct{} // 写しのどれかが変わった合図。1つ溜まっていれば、それ以上は溜めない
+	changeSink ChangeSink
 }
 
-// Changes は、写しのどれかが変わるたびに合図が届く通路を返す。続けて変われば、1つにまとまることがある。
-func (client *Client) Changes() <-chan struct{} {
-	return client.cache.changed
-}
-
-// notify は、変わったことを知らせる。受け取る側が前の合図をまだ見ていなければ、何もしない(watch を待たせないため)。
-func (store *objectCache) notify() {
-	select {
-	case store.changed <- struct{}{}:
-	default:
-	}
-}
-
-// PodHandler は、Pod の変化を1つずつ受け取る相手。渡された Pod は写しと共有しているので、変えてはならない。
-type PodHandler interface {
-	// PodChanged は、Pod が増えたか変わったときに呼ばれる。増えたとき(写しを作り始めたときの、今ある Pod も)は before が nil。
-	PodChanged(before, after *corev1.Pod)
-	// PodGone は、Pod が消えたときに、最後に見た姿を渡す。
-	PodGone(pod *corev1.Pod)
-}
-
-// HandlePods は、StartCache で Pods の写しを作る間、変化を handler にも渡すようにする。StartCache の前に呼ぶ。
-func (client *Client) HandlePods(handler PodHandler) {
-	client.cache.mutex.Lock()
-	defer client.cache.mutex.Unlock()
-	client.cache.podHandler = handler
-}
-
-// StartCache は、resources の写しを作り始める。ctx が終わると止まる。リーダーになるたびに呼び、前の写しは捨てる。
+// StartCache は、resources の写しを作り始める。ctx が終わると止まる。もう一度呼ぶと、前の写しは捨てる。
 //
 // 最初の一覧を読み終わるまで待たない。それまでは、model.CachedFirst の中でも API を読む。watch の権限が無いなどで
 // 写しを作れなくても、仕事は止まらず、API を読む回数が増えるだけにするため。
@@ -86,57 +56,11 @@ func (client *Client) StartCache(ctx context.Context, resources ...Resource) {
 			started[resource] = informer
 		}
 	}
-	client.cache.mutex.RLock()
-	handler := client.cache.podHandler
-	client.cache.mutex.RUnlock()
-	if informer := started[Pods]; informer != nil && handler != nil {
-		subscribe(ctx, Pods, informer, podEvents(handler))
-	}
-	for resource, informer := range started {
-		subscribe(ctx, resource, informer, cache.ResourceEventHandlerFuncs{
-			AddFunc:    func(any) { client.cache.notify() },
-			UpdateFunc: func(any, any) { client.cache.notify() },
-			DeleteFunc: func(any) { client.cache.notify() },
-		})
-	}
+	client.cache.subscribeAll(ctx, started)
 	factory.Start(ctx.Done())
 	client.cache.mutex.Lock()
 	defer client.cache.mutex.Unlock()
 	client.cache.informers = started
-}
-
-// subscribe は、informer の通知を受け取り始める。受け取れなくても、間隔ごとの仕事は動くので、警告だけにする。
-func subscribe(ctx context.Context, resource Resource, informer cache.SharedIndexInformer, handler cache.ResourceEventHandler) {
-	if _, err := informer.AddEventHandler(handler); err != nil {
-		slog.WarnContext(ctx, "変化の通知を受け取れません", "resource", string(resource), "error", err)
-	}
-}
-
-// podEvents は、informer の通知を PodHandler の形にする。
-func podEvents(handler PodHandler) cache.ResourceEventHandler {
-	return cache.ResourceEventHandlerFuncs{
-		AddFunc: func(item any) {
-			if pod, ok := item.(*corev1.Pod); ok {
-				handler.PodChanged(nil, pod)
-			}
-		},
-		UpdateFunc: func(before, after any) {
-			old, oldOK := before.(*corev1.Pod)
-			pod, ok := after.(*corev1.Pod)
-			if oldOK && ok {
-				handler.PodChanged(old, pod)
-			}
-		},
-		DeleteFunc: func(item any) {
-			// watch が切れている間に消えたものは、最後に見た姿がこの型に包まれて届く
-			if missed, ok := item.(cache.DeletedFinalStateUnknown); ok {
-				item = missed.Obj
-			}
-			if pod, ok := item.(*corev1.Pod); ok {
-				handler.PodGone(pod)
-			}
-		},
-	}
 }
 
 // withoutManagedFields は、使わない管理用の情報(どの項目を誰が書いたか)を捨てる。大きいので、写しのメモリを減らすため。

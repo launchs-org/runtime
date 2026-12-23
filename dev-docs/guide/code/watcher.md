@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-23 15:43 JST
+最終更新: 2026-12-23 16:11 JST
 
 [← コードの索引](README.md)
 
@@ -40,7 +40,7 @@ watcher のエントリーポイント
 | `wireWithTelemetry` | 関数 | 監視ができた後の部品を組み立てる |
 | `wireWithDatabase` | 関数 | DB に接続した後の部品(クラスタの接続、リーダー、仕事の繰り返し)を組み立てる |
 | `verifyCluster` | 関数 | DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる |
-| `application.lead` | メソッド | リーダーの間の仕事 |
+| `application.run` | メソッド | ctx が終わるまで仕事をする |
 | `application.close` | メソッド | 組み立てた部品が持つ接続を閉じる |
 
 ## watcher/src/cluster
@@ -64,20 +64,21 @@ watcher が使う Kubernetes の操作を持つ
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
-| `ExitCollector` | 構造体 | watch で受け取った Pod の変化から、コンテナの終了を集める(shared/kube の PodHandler) |
+| `ExitSink` | interface | 終わった Instance を受け取る相手(service の ExitQueue) |
+| `ExitCollector` | 構造体 | watch で受け取った Pod の変化を、終わった Instance に直して sink に渡す(shared/kube の PodHandler) |
 | `NewExitCollector` | 関数 | ExitCollector を作る |
 | `ExitCollector.PodChanged` | メソッド | Pod が増えたか変わったときに呼ばれる |
 | `ExitCollector.PodGone` | メソッド | Pod が消えたときに、最後に見た姿を受け取る |
 | `currentExitKnown` | 関数 | 今のコンテナ(前回のものではない)の終わりが、時刻つきで記録されているかを返す |
 | `runningSince` | 関数 | 動いていると記録されているコンテナの、始まりの時刻を返す |
-| `ExitCollector.add` | メソッド | 終了を1つ溜める |
-| `ExitCollector.Pending` | メソッド | まだ DB に書いていない終了を、limit 件まで返す |
-| `ExitCollector.Done` | メソッド | DB に書けた終了を除く |
+| `ExitCollector.add` | メソッド | 終了を1つ渡す |
 | `containerExits` | 関数 | Pod に残っている、前回と今のコンテナの終了を返す |
 | `exitReason` | 関数 | コンテナが終わった理由を決める |
 | `exitWithoutCode` | 関数 | 終了コードが分からない終了を作る |
 | `newExit` | 関数 | Pod のラベルから、どの Workload のどの版かを入れた終了を作る |
 | `evicted` | 関数 | ノードから追い出されたか、ノードの停止で終わった Pod かを返す |
+| `disruption` | 関数 | 基盤の都合で消されることを表す条件を返す(ノードの不調、ノードの入れ替え、優先度の高い Pod への明け渡しなど) |
+| `disruptedBefore` | 関数 | finishedAt の終了が、基盤の都合で消されることが決まった後のものかを返す |
 | `stoppedBy` | 関数 | finishedAt の終了が、Pod の削除を求められた後のものかを返す |
 | `knownTime` | 関数 | 分かっている時刻だけをポインターにする |
 
@@ -322,6 +323,12 @@ watcher が使う DB の操作を持つ
 | `WorkloadRepository.ListJobs` | メソッド | DB にあるすべての job の Workload を、作った順に返す |
 | `WorkloadRepository.UpdateJobState` | メソッド | job の状態と結果を1回の更新で書く |
 
+### [only.go](../../../watcher/src/repository/only.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `onlyIDs` | 関数 | column が ids のどれかの行だけに絞る |
+
 ### [route.go](../../../watcher/src/repository/route.go)
 
 | 名前 | 種類 | 何をするか |
@@ -384,6 +391,17 @@ watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
 | `APIKeyStep.Run` | メソッド | 古い版の鍵を1つずつ確かめる |
 | `APIKeyStep.revoke` | メソッド | その版の Instance が残っていなければ、鍵を使えなくする |
 
+### [exit_queue.go](../../../watcher/src/service/exit_queue.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ChangeSink` | interface | 見直すものを受け取る相手(shared/service の Queue) |
+| `ExitQueue` | 構造体 | 終わった Instance を、DB に書けるまで持つ |
+| `NewExitQueue` | 関数 | ExitQueue を作る |
+| `ExitQueue.Add` | メソッド | 終了を1つ足す |
+| `ExitQueue.Pending` | メソッド | まだ DB に書いていない終了を、limit 件まで返す |
+| `ExitQueue.Done` | メソッド | DB に書けた終了を除く |
+
 ### [history_cleanup.go](../../../watcher/src/service/history_cleanup.go)
 
 | 名前 | 種類 | 何をするか |
@@ -404,6 +422,7 @@ watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
 | `NewInstanceExitStep` | 関数 | InstanceExitStep を作る |
 | `InstanceExitStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `InstanceExitStep.Run` | メソッド | 集まっている終了を書く |
+| `InstanceExitStep.RunFor` | メソッド | 終了が集まったらすぐに書く |
 
 ### [job.go](../../../watcher/src/service/job.go)
 
@@ -415,6 +434,8 @@ watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
 | `NewJobStep` | 関数 | JobStep を作る |
 | `JobStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `JobStep.Run` | メソッド | すべての job の状態を確かめて書き戻す |
+| `JobStep.RunFor` | メソッド | 変わった1つだけを確かめて書き戻す |
+| `JobStep.observeAll` | メソッド | only のもの(無ければ全部)を1つずつ確かめる |
 | `JobStep.observe` | メソッド | 1つの job の様子を見て、必要なら DB に書く |
 
 ### [route.go](../../../watcher/src/service/route.go)
@@ -427,6 +448,8 @@ watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
 | `NewRouteStep` | 関数 | RouteStep を作る |
 | `RouteStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `RouteStep.Run` | メソッド | すべての Route の状態を確かめて書き戻す |
+| `RouteStep.RunFor` | メソッド | 変わった1つだけを確かめて書き戻す |
+| `RouteStep.observeAll` | メソッド | only のもの(無ければ全部)を1つずつ確かめる |
 | `RouteStep.observe` | メソッド | 1つの Route の様子を見て、必要なら DB に書く |
 
 ### [tenant.go](../../../watcher/src/service/tenant.go)
@@ -439,6 +462,8 @@ watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
 | `NewTenantStep` | 関数 | TenantStep を作る |
 | `TenantStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `TenantStep.Run` | メソッド | すべての Tenant の状態を確かめて書き戻す |
+| `TenantStep.RunFor` | メソッド | 変わった1つだけを確かめて書き戻す |
+| `TenantStep.observeAll` | メソッド | only のもの(無ければ全部)を1つずつ確かめる |
 | `TenantStep.observe` | メソッド | 1つの Tenant の様子を見て、必要なら DB に書く |
 
 ### [volume.go](../../../watcher/src/service/volume.go)
@@ -451,6 +476,8 @@ watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
 | `NewVolumeStep` | 関数 | VolumeStep を作る |
 | `VolumeStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `VolumeStep.Run` | メソッド | すべての Volume の状態を確かめて書き戻す |
+| `VolumeStep.RunFor` | メソッド | 変わった1つだけを確かめて書き戻す |
+| `VolumeStep.observeAll` | メソッド | only のもの(無ければ全部)を1つずつ確かめる |
 | `VolumeStep.observe` | メソッド | 1つの Volume の様子を見て、必要なら DB に書く |
 
 ### [workload.go](../../../watcher/src/service/workload.go)
@@ -463,4 +490,6 @@ watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
 | `NewWorkloadStep` | 関数 | WorkloadStep を作る |
 | `WorkloadStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `WorkloadStep.Run` | メソッド | すべての Workload の状態を確かめて書き戻す |
+| `WorkloadStep.RunFor` | メソッド | 変わった1つだけを確かめて書き戻す |
+| `WorkloadStep.observeAll` | メソッド | only のもの(無ければ全部)を1つずつ確かめる |
 | `WorkloadStep.observe` | メソッド | 1つの Workload の様子を見て、必要なら DB に書く |

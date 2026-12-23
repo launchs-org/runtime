@@ -12,7 +12,7 @@ import (
 
 // VolumeStore は、Volume の読み書き(repository が満たす)。
 type VolumeStore interface {
-	List(ctx context.Context) ([]model.Volume, error)
+	List(ctx context.Context, only ...sharedmodel.VolumeID) ([]model.Volume, error)
 	UpdateState(ctx context.Context, id sharedmodel.VolumeID, state model.VolumeState) error
 	Delete(ctx context.Context, id sharedmodel.VolumeID) error
 }
@@ -40,7 +40,20 @@ func (step *VolumeStep) Name() string {
 
 // Run は、すべての Volume の状態を確かめて書き戻す。1つの失敗で、他を止めない。
 func (step *VolumeStep) Run(ctx context.Context) error {
-	volumes, err := step.store.List(ctx)
+	return step.observeAll(ctx)
+}
+
+// RunFor は、変わった1つだけを確かめて書き戻す。
+func (step *VolumeStep) RunFor(ctx context.Context, change sharedmodel.Change) error {
+	if change.Kind != sharedmodel.ChangeVolume {
+		return nil
+	}
+	return step.observeAll(ctx, sharedmodel.VolumeID(change.ID))
+}
+
+// observeAll は、only のもの(無ければ全部)を1つずつ確かめる。
+func (step *VolumeStep) observeAll(ctx context.Context, only ...sharedmodel.VolumeID) error {
+	volumes, err := step.store.List(ctx, only...)
 	if err != nil {
 		return fmt.Errorf("Volume の一覧の読み込み: %w", err)
 	}

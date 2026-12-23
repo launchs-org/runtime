@@ -13,8 +13,8 @@ import (
 
 // TenantStore は、Tenant の読み書き(repository が満たす)。watcher が書くのは状態の列と、消え終わった行の削除だけ。
 type TenantStore interface {
-	// List は、DB にあるすべての Tenant を返す。
-	List(ctx context.Context) ([]model.Tenant, error)
+	// List は、DB にあるすべての Tenant を返す。only があれば、その ID のものだけ。
+	List(ctx context.Context, only ...sharedmodel.TenantID) ([]model.Tenant, error)
 	// UpdateStatus は、状態と理由を書く。
 	UpdateStatus(ctx context.Context, id sharedmodel.TenantID, state model.TenantState) error
 	// Delete は、消え終わった Tenant の行を消す。
@@ -45,7 +45,20 @@ func (step *TenantStep) Name() string {
 // Run は、すべての Tenant の状態を確かめて書き戻す。
 // 1つの Tenant の失敗で、他の Tenant を止めない。失敗は集めて返し、次の回でやり直す。
 func (step *TenantStep) Run(ctx context.Context) error {
-	tenants, err := step.store.List(ctx)
+	return step.observeAll(ctx)
+}
+
+// RunFor は、変わった1つだけを確かめて書き戻す。
+func (step *TenantStep) RunFor(ctx context.Context, change sharedmodel.Change) error {
+	if change.Kind != sharedmodel.ChangeTenant {
+		return nil
+	}
+	return step.observeAll(ctx, sharedmodel.TenantID(change.ID))
+}
+
+// observeAll は、only のもの(無ければ全部)を1つずつ確かめる。
+func (step *TenantStep) observeAll(ctx context.Context, only ...sharedmodel.TenantID) error {
+	tenants, err := step.store.List(ctx, only...)
 	if err != nil {
 		return fmt.Errorf("Tenant の一覧の読み込み: %w", err)
 	}

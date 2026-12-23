@@ -2,10 +2,10 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 744 本。うち E2E(検証用の k3s)が 66 本、本物の PostgreSQL を使うものが 131 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 750 本。うち E2E(検証用の k3s)が 67 本、本物の PostgreSQL を使うものが 131 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
-## e2e(66 本)
+## e2e(67 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -34,6 +34,7 @@ Go のテストの関数は 744 本。うち E2E(検証用の k3s)が 66 本、�
 | `TestHistory_InstanceGone` | Instance が1つ消えて直るまでが履歴に残り、消えた Instance の終わり方とログを後から読めることを確かめる。 |  |
 | `TestHistory_Crash` | 同じ Instance の中で落ちて再起動するたびに、終了コードが残ることを確かめる。 |  |
 | `TestHistory_Job` | 終わった job の履歴と終了が、Pod を消した後も残ることを確かめる。 |  |
+| `TestDowntime_WatcherKilled` | リーダーの watcher が仕事の途中で落ちても、もう1台が続け、その間に消えた Instance も残ることを確かめる。 実行基盤を止めるので、並べて動かさない。 |  |
 | `TestJob_Succeeds` | env と秘密の値が届き、成功が記録され、後で Job と Pod が消えてもログが取れて、 終わった job が数の上限に数えられないことを確かめる。 |  |
 | `TestJob_Fails` | 0 以外で終わる job が retries 回やり直してから failed になることを確かめる。 |  |
 | `TestJob_TimeoutAndDelete` | 時間の上限を超えた job が failed になることと、実行中の job を消せることを確かめる。 |  |
@@ -764,7 +765,7 @@ Go のテストの関数は 744 本。うち E2E(検証用の k3s)が 66 本、�
 | `TestObserver_Log` | (コメント無し。名前のとおり) |  |
 | `TestObserver_LongLived` | 長くつなぎ続ける呼び出しを、区間と応答時間に入れず、数には入れることを確かめる。 |  |
 
-## shared/kube(7 本)
+## shared/kube(9 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -772,6 +773,8 @@ Go のテストの関数は 744 本。うち E2E(検証用の k3s)が 66 本、�
 | `TestCache_List` | ラベル、項目、件数で絞ることと、写しで答えられない条件では API を読むことを確かめる。 |  |
 | `TestCache_NotStarted` | 写しを作る前は、API を読むことを確かめる。 |  |
 | `TestCache_RefusesWrites` | 写しを読んだ判断のままでは、どの書き込みも API サーバーに届かず、やり直しで届くことを確かめる。 |  |
+| `TestClient_NotifyChanges` | 今あるもの、変わったもの、消えたものが、Kubernetes の種類ではなく実行基盤の種類と ID で届くことを確かめる。 |  |
+| `TestClient_NotifyChangesLabels` | ラベルから一番細かい種類を選び、ID の読めないものを捨てることを確かめる。 |  |
 | `TestClient_Tracing` | Kubernetes への呼び出しが区間になり、認証の値が入らないことを確かめる。 |  |
 | `TestClient_HandlePods` | Pod の変化(今あるもの、変わったもの、消えたもの)が、順に渡ることを確かめる。 |  |
 | `TestClient_TuneRateLimit` | 呼び出し回数の制限が client-go の既定(5 QPS、バースト 10)より上がることを確かめる。 |  |
@@ -808,7 +811,7 @@ Go のテストの関数は 744 本。うち E2E(検証用の k3s)が 66 本、�
 | `TestValue_ZeroValue` | ゼロ値の Reveal が空で、出力にも値が出ないことを確かめる。 |  |
 | `TestValue_UnmarshalJSON` | JSON の文字列から読めることと、文字列でないものを型の違いとして断ることを確かめる。 要求の本文をこの型で受ければ、丸ごとログに出しても値が漏れない。 |  |
 
-## shared/service(6 本)
+## shared/service(7 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -817,7 +820,8 @@ Go のテストの関数は 744 本。うち E2E(検証用の k3s)が 66 本、�
 | `TestLoop_RunStopsWhenClusterIDIsUnavailable` | クラスタの ID が取れないときに、仕事をせずにエラーを返すことを確かめる。 |  |
 | `TestLoop_RunRepeatsStepsAndContinuesAfterFailure` | 仕事を間隔ごとに繰り返し、1つが失敗しても残りを続け、止めたら nil で戻ることを確かめる。 |  |
 | `TestLoop_RunSkipsClusterCheckWithoutIdentifier` | クラスタの確認が無い(nil)なら、確認せずに仕事を1回以上することを確かめる。 |  |
-| `TestLoop_WakeOn` | 間隔を待たずに合図で動き、待っている間でも止められることを確かめる。 |  |
+| `TestQueue_Take` | 届いた順に渡し、待っている間の同じものを1つにまとめ、取り出した後のものはもう一度積むことを確かめる。 |  |
+| `TestLoop_Watch` | 始めに全部を見直し、その後は変わった1つだけを間隔を待たずに見直し、 見直している間の変化を落とさず、途中で止めて始め直しても、また全部の見直しから始まることを確かめる。 |  |
 
 ## shared/telemetry(7 本)
 
@@ -945,7 +949,7 @@ Go のテストの関数は 744 本。うち E2E(検証用の k3s)が 66 本、�
 | `TestWorkloadRepository_UpdateStateStale` | 新しい generation の判断が書かれた後は、古い generation の判断で上書きしないことを確かめる。 | 使う |
 | `TestWorkloadRepository_ListScope` | job を読まないことと、Tenant が削除中の行を、そう分かる形で読むことを確かめる。 | 使う |
 
-## watcher/src/service(14 本)
+## watcher/src/service(16 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -955,6 +959,8 @@ Go のテストの関数は 744 本。うち E2E(検証用の k3s)が 66 本、�
 | `TestWorkloadStep_Event` | 状態を書くときに、履歴の1件も一緒に渡すことを確かめる。 |  |
 | `TestJobStep_Run` | 記録、行の削除(Job も Pod も無いときだけ)、読めないときに残すことを確かめる。 |  |
 | `TestRouteStep_Run` | 記録と、Ingress が無くなってから行を消すこと、読めなければ残すことを確かめる。 |  |
+| `TestStep_RunFor` | 変わった1つだけを読み、関係の無い種類では何も読まないことを確かめる。 |  |
+| `TestExitQueue_Pending` | 足すと知らせが届き、同じ終了を1つにまとめ、書けたものだけが除かれることを確かめる。 |  |
 | `TestWorkloadStep_StaleCache` | 写しが古くても、API を読み直してから書くことと、変わりが無ければ API を読まないことを確かめる。 |  |
 | `TestTenantStep_Run` | 状態の書き戻しと、行の削除の手順を確かめる。 |  |
 | `TestTenantStep_RunFailures` | 失敗しても他の Tenant を止めないことを確かめる。 |  |

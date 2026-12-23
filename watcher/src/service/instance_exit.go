@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/watcher/model"
 )
 
@@ -39,6 +40,7 @@ func (step *InstanceExitStep) Name() string {
 }
 
 // Run は、集まっている終了を書く。書けなかったものは残り、次の回でやり直す。
+// リーダーでない台も動かす。1台が止まっている間に消えた Instance を、もう1台が残せるようにするため(同じ終了は、DB で1行になる)。
 // 終わった事実を足すだけで、写しが古くても間違いにならないので、API を読み直さない(RequireLive は要らない)。
 func (step *InstanceExitStep) Run(ctx context.Context) error {
 	var failures []error
@@ -50,4 +52,9 @@ func (step *InstanceExitStep) Run(ctx context.Context) error {
 		step.source.Done(exit)
 	}
 	return errors.Join(failures...)
+}
+
+// RunFor は、終了が集まったらすぐに書く。どの Workload のものでも、集まっている分をまとめて書く。
+func (step *InstanceExitStep) RunFor(ctx context.Context, _ sharedmodel.Change) error {
+	return step.Run(ctx)
 }

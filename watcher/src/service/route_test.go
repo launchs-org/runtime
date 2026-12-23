@@ -19,7 +19,9 @@ type fakeRouteStore struct {
 }
 
 // List は決めた一覧を返す。
-func (fake *fakeRouteStore) List(context.Context) ([]model.Route, error) { return fake.routes, nil }
+func (fake *fakeRouteStore) List(context.Context, ...sharedmodel.RouteID) ([]model.Route, error) {
+	return fake.routes, nil
+}
 
 // UpdateState は記録する。
 func (fake *fakeRouteStore) UpdateState(_ context.Context, id sharedmodel.RouteID, _ model.RouteState) error {

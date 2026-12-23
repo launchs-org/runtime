@@ -117,3 +117,38 @@ func TestHistory_Job(test *testing.T) {
 		test.Errorf("一番新しい履歴は succeeded のはずが %+v でした", events)
 	}
 }
+
+// TestDowntime_WatcherKilled は、リーダーの watcher が仕事の途中で落ちても、もう1台が続け、その間に消えた Instance も残ることを確かめる。
+// 実行基盤を止めるので、並べて動かさない。
+func TestDowntime_WatcherKilled(test *testing.T) {
+	owner := createReadyTenant(test, "e2e-watcher-killed", nil)
+	created := createWorkload(test, owner.ID, workloadBody("web", 2, nil))
+	waitRunning(test, created.ID, 2)
+	leaderPod := servicePods(test, "watcher")[0].Name
+	test.Cleanup(func() { scaleService(test, "watcher", 1) })
+	scaleService(test, "watcher", 2)
+
+	now := int64(0)
+	if err := env.kube.CoreV1().Pods(platformNamespace).Delete(test.Context(), leaderPod, metav1.DeleteOptions{GracePeriodSeconds: &now}); err != nil {
+		test.Fatal(err)
+	}
+	gone := podsOf(test, owner.ID, created.ID)[0].Name
+	if err := env.kube.CoreV1().Pods("t-"+owner.ID).Delete(test.Context(), gone, metav1.DeleteOptions{}); err != nil {
+		test.Fatal(err)
+	}
+	waitExits(test, created.ID, "リーダーがいない間に消えた Instance が残ること", 1, func(exit instanceExit) bool {
+		return exit.Instance == gone && exit.ExitCode != nil
+	})
+	// 作り直しではなく今の状態に追いつくことを、次の変化が反映されることで確かめる
+	scaleWorkload(test, created.ID, 1)
+	waitRunning(test, created.ID, 1)
+	count := 0
+	for _, exit := range readHistory[instanceExit](test, created.ID, "instance-exits") {
+		if exit.Instance == gone {
+			count++
+		}
+	}
+	if count != 1 {
+		test.Errorf("2 台が同じ終了を見ても 1 件のはずが %d 件でした", count)
+	}
+}

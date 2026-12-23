@@ -13,7 +13,7 @@ import (
 
 // JobStore は、job の読み書き(repository が満たす)。
 type JobStore interface {
-	ListJobs(ctx context.Context) ([]model.Job, error)
+	ListJobs(ctx context.Context, only ...sharedmodel.WorkloadID) ([]model.Job, error)
 	// UpdateJobState は、状態と結果を書き、event があれば、同じトランザクションで履歴に足す。
 	UpdateJobState(ctx context.Context, id sharedmodel.WorkloadID, state model.JobState, event *model.WorkloadEvent) error
 	// Delete は、消え終わった Workload の行を消す。
@@ -44,9 +44,22 @@ func (step *JobStep) Name() string {
 
 // Run は、すべての job の状態を確かめて書き戻す。1つの失敗で、他を止めない。
 func (step *JobStep) Run(ctx context.Context) error {
+	return step.observeAll(ctx)
+}
+
+// RunFor は、変わった1つだけを確かめて書き戻す。
+func (step *JobStep) RunFor(ctx context.Context, change sharedmodel.Change) error {
+	if change.Kind != sharedmodel.ChangeWorkload {
+		return nil
+	}
+	return step.observeAll(ctx, sharedmodel.WorkloadID(change.ID))
+}
+
+// observeAll は、only のもの(無ければ全部)を1つずつ確かめる。
+func (step *JobStep) observeAll(ctx context.Context, only ...sharedmodel.WorkloadID) error {
 	// DB を先に読み、その後で Kubernetes を読む。始めた記録(job_started_at)のある行は、Job ができた後なので、
 	// この順なら「始めたのに Job が無い」を取り違えない
-	jobs, err := step.store.ListJobs(ctx)
+	jobs, err := step.store.ListJobs(ctx, only...)
 	if err != nil {
 		return fmt.Errorf("job の一覧の読み込み: %w", err)
 	}

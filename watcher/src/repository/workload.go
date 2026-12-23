@@ -57,12 +57,13 @@ func NewWorkloadRepository(db *gorm.DB) *WorkloadRepository {
 }
 
 // List は、DB にあるすべての long_running の Workload を作った順に返す(job は段階 4)。
-func (repo *WorkloadRepository) List(ctx context.Context) ([]model.Workload, error) {
+// only があれば、その ID のものだけ。
+func (repo *WorkloadRepository) List(ctx context.Context, only ...sharedmodel.WorkloadID) ([]model.Workload, error) {
 	var views []workloadView
 	err := repo.db.WithContext(ctx).Table(workloadsTable+" AS w").Select(workloadColumns).
 		Joins("JOIN tenants t ON t.id = w.tenant_id").
 		Joins("LEFT JOIN specs s ON s.workload_id = w.id AND s.version = w.spec_version").
-		Where("w.type = ?", string(sharedmodel.WorkloadTypeLongRunning)).Order("w.created_at, w.id").Find(&views).Error
+		Where("w.type = ?", string(sharedmodel.WorkloadTypeLongRunning)).Scopes(onlyIDs("w.id", only)).Order("w.created_at, w.id").Find(&views).Error
 	if err != nil {
 		return nil, fmt.Errorf("workloads の読み込み: %w", err)
 	}

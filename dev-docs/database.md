@@ -231,6 +231,7 @@ Workload の鍵。DB にはハッシュだけを持つ。
 | `exit_code` | `integer` | watcher | 分からなければ NULL |
 | `reason` | `text` | watcher | `stopped` / `completed` / `failed` / `oom_killed` / `evicted` / `unknown` |
 
+- 終了コードの分からない終了は、同じ `instance` と `started_at` の行があれば足さない。後から終了コードの分かる方が来たら置き換える(watcher の全台が書くため)。
 - `UNIQUE (workload_id, instance, finished_at)`。watcher の再起動やリーダーの交代で同じ終了をもう一度見ても、1行にする。
 - インデックス `(workload_id, finished_at, id)`、`(finished_at)`。
 

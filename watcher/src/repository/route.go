@@ -37,12 +37,13 @@ func NewRouteRepository(db *gorm.DB) *RouteRepository {
 }
 
 // List は、すべての Route を作った順に返す。
-func (repo *RouteRepository) List(ctx context.Context) ([]model.Route, error) {
+// only があれば、その ID のものだけ。
+func (repo *RouteRepository) List(ctx context.Context, only ...sharedmodel.RouteID) ([]model.Route, error) {
 	var views []routeView
 	err := repo.db.WithContext(ctx).Table(routesTable + " AS r").
 		Select("r.id, r.tenant_id, r.generation, r.delete_requested_at, r.status, r.reason, r.observed_generation, " +
 			"(t.delete_requested_at IS NOT NULL) AS tenant_deleting").
-		Joins("JOIN tenants t ON t.id = r.tenant_id").Order("r.created_at, r.id").Find(&views).Error
+		Joins("JOIN tenants t ON t.id = r.tenant_id").Scopes(onlyIDs("r.id", only)).Order("r.created_at, r.id").Find(&views).Error
 	if err != nil {
 		return nil, fmt.Errorf("routes の読み込み: %w", err)
 	}

@@ -14,8 +14,8 @@ import (
 // WorkloadStore は、Workload の読み書き(repository が満たす)。
 // watcher が書くのは状態の列(status、reasons、ready_count、observed_spec_version、observed_generation)と、消え終わった行の削除だけ。
 type WorkloadStore interface {
-	// List は、DB にあるすべての long_running の Workload を返す。
-	List(ctx context.Context) ([]model.Workload, error)
+	// List は、DB にあるすべての long_running の Workload を返す。only があれば、その ID のものだけ。
+	List(ctx context.Context, only ...sharedmodel.WorkloadID) ([]model.Workload, error)
 	// UpdateState は、判断した状態を1回の更新で書き、event があれば、同じトランザクションで履歴に足す。
 	UpdateState(ctx context.Context, id sharedmodel.WorkloadID, state model.WorkloadState, event *model.WorkloadEvent) error
 	// Delete は、消え終わった Workload の行を消す。
@@ -49,7 +49,20 @@ func (step *WorkloadStep) Name() string {
 // Run は、すべての Workload の状態を確かめて書き戻す。
 // 1つの Workload の失敗で、他の Workload を止めない。失敗は集めて返し、次の回でやり直す。
 func (step *WorkloadStep) Run(ctx context.Context) error {
-	workloads, err := step.store.List(ctx)
+	return step.observeAll(ctx)
+}
+
+// RunFor は、変わった1つだけを確かめて書き戻す。
+func (step *WorkloadStep) RunFor(ctx context.Context, change sharedmodel.Change) error {
+	if change.Kind != sharedmodel.ChangeWorkload {
+		return nil
+	}
+	return step.observeAll(ctx, sharedmodel.WorkloadID(change.ID))
+}
+
+// observeAll は、only のもの(無ければ全部)を1つずつ確かめる。
+func (step *WorkloadStep) observeAll(ctx context.Context, only ...sharedmodel.WorkloadID) error {
+	workloads, err := step.store.List(ctx, only...)
 	if err != nil {
 		return fmt.Errorf("Workload の一覧の読み込み: %w", err)
 	}

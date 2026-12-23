@@ -98,6 +98,26 @@ func TestHistoryRepository_RecordExit(test *testing.T) {
 	if got := countRows(test, db, "instance_exits"); got != 2 {
 		test.Errorf("2 行のはずが %d 行でした", got)
 	}
+
+	// 2 台が同じ終了を見たとき: 終了コードの分からないものは、時刻がずれていても1行にし、分かるものが来たら置き換える
+	started := at.Add(time.Hour)
+	unknown := model.InstanceExit{WorkloadID: workloadOne, Instance: "one-b", SpecVersion: 1, StartedAt: &started, FinishedAt: started.Add(time.Minute), Reason: model.ExitUnknown}
+	shifted, known := unknown, unknown
+	shifted.FinishedAt = unknown.FinishedAt.Add(time.Second)
+	known.FinishedAt, known.ExitCode, known.Reason = unknown.FinishedAt.Add(-time.Second), &code, model.ExitStopped
+	for _, item := range []model.InstanceExit{unknown, shifted, known, shifted} {
+		if err := repo.RecordExit(test.Context(), item); err != nil {
+			test.Fatal(err)
+		}
+		var rows int64
+		if err := db.Table("instance_exits").Where("instance = 'one-b'").Count(&rows).Error; err != nil || rows != 1 {
+			test.Errorf("いつも 1 行のはずが %d 行でした(%v)", rows, err)
+		}
+	}
+	var reason string
+	if err := db.Table("instance_exits").Where("instance = 'one-b'").Pluck("reason", &reason).Error; err != nil || reason != "stopped" {
+		test.Errorf("終了コードの分かる stopped が残るはずが %q でした(%v)", reason, err)
+	}
 }
 
 // TestHistoryRepository_Prune は、古いものと、Workload ごとの件数を超えたものだけを消すことを確かめる。

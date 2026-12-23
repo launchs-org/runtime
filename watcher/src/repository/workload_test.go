@@ -47,7 +47,11 @@ func openWithWorkloads(test *testing.T) *gorm.DB {
 
 // TestWorkloadRepository_List は、行を読めることを確かめる。まだ一度も見ていない状態は NULL のまま。
 func TestWorkloadRepository_List(test *testing.T) {
-	workloads, err := NewWorkloadRepository(openWithWorkloads(test)).List(test.Context())
+	repo := NewWorkloadRepository(openWithWorkloads(test))
+	if only, err := repo.List(test.Context(), workloadTwo); err != nil || len(only) != 1 || only[0].ID != workloadTwo {
+		test.Errorf("指定した 1 つだけのはずが %+v(%v)でした", only, err)
+	}
+	workloads, err := repo.List(test.Context())
 	if err != nil || len(workloads) != 2 {
 		test.Fatalf("2 件のはずが %d 件、%v でした", len(workloads), err)
 	}

@@ -21,7 +21,7 @@ type fakeWorkloadStore struct {
 }
 
 // List は、決めた Workload かエラーを返す。
-func (fake *fakeWorkloadStore) List(context.Context) ([]model.Workload, error) {
+func (fake *fakeWorkloadStore) List(context.Context, ...sharedmodel.WorkloadID) ([]model.Workload, error) {
 	return fake.workloads, fake.err
 }
 

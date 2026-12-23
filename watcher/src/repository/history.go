@@ -93,15 +93,33 @@ func NewHistoryRepository(db *gorm.DB) *HistoryRepository {
 }
 
 // RecordExit は、終わった Instance を1行足す。同じ終了がもうあるか、Workload の行がもう無ければ、何もしない。
+//
+// 終了コードの分からない終了は、終わった時刻が、気づいた台ごとにずれる。そこで、同じ Instance の同じ起動のものは1行にし、
+// 終了コードの分かる方を残す。何台かが同時に書いても2行にならないよう、Instance ごとに順番にする。
 func (repo *HistoryRepository) RecordExit(ctx context.Context, exit model.InstanceExit) error {
-	err := repo.db.WithContext(ctx).Exec(`INSERT INTO instance_exits (workload_id, instance, spec_version, started_at, finished_at, exit_code, reason)
-		SELECT w.id, ?, ?, ?, ?, ?, ? FROM workloads w WHERE w.id = ?
-		ON CONFLICT (workload_id, instance, finished_at) DO NOTHING`,
-		exit.Instance, exit.SpecVersion, exit.StartedAt, exit.FinishedAt.UTC(), exit.ExitCode, string(exit.Reason), exit.WorkloadID.String()).Error
-	if err != nil {
-		return fmt.Errorf("instance_exits の書き込み: %w", err)
-	}
-	return nil
+	return repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "launchs.org/instance-exit/"+exit.Instance).Error; err != nil {
+			return fmt.Errorf("instance_exits のロック: %w", err)
+		}
+		if exit.ExitCode != nil && exit.StartedAt != nil {
+			if err := tx.Exec("DELETE FROM instance_exits WHERE workload_id = ? AND instance = ? AND started_at = ? AND exit_code IS NULL",
+				exit.WorkloadID.String(), exit.Instance, exit.StartedAt.UTC()).Error; err != nil {
+				return fmt.Errorf("instance_exits の置き換え: %w", err)
+			}
+		}
+		err := tx.Exec(`INSERT INTO instance_exits (workload_id, instance, spec_version, started_at, finished_at, exit_code, reason)
+			SELECT w.id, @instance, @version, @started, @finished, @code, @reason FROM workloads w WHERE w.id = @workload
+			AND (CAST(@code AS integer) IS NOT NULL OR NOT EXISTS (
+				SELECT 1 FROM instance_exits e WHERE e.workload_id = w.id AND e.instance = @instance AND e.started_at = @started))
+			ON CONFLICT (workload_id, instance, finished_at) DO NOTHING`, map[string]any{
+			"instance": exit.Instance, "version": exit.SpecVersion, "started": exit.StartedAt, "finished": exit.FinishedAt.UTC(),
+			"code": exit.ExitCode, "reason": string(exit.Reason), "workload": exit.WorkloadID.String(),
+		}).Error
+		if err != nil {
+			return fmt.Errorf("instance_exits の書き込み: %w", err)
+		}
+		return nil
+	})
 }
 
 // Prune は、before より古い履歴と、Workload ごとに新しい方から keep 件に入らない履歴を消す。

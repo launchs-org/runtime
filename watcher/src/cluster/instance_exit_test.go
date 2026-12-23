@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +14,29 @@ import (
 
 // exitBase は、テストの基準の時刻を返す。
 func exitBase() time.Time { return time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC) }
+
+// fakeExitSink は、受け取った終了を、同じものは1つにまとめて持つ偽物(service の ExitQueue と同じ)。
+type fakeExitSink struct{ exits []model.InstanceExit }
+
+// Add は、終了を足す。
+func (fake *fakeExitSink) Add(exit model.InstanceExit) {
+	if !slices.ContainsFunc(fake.exits, func(known model.InstanceExit) bool { return known.Key() == exit.Key() }) {
+		fake.exits = append(fake.exits, exit)
+	}
+}
+
+// take は、受け取った終了を取り出して、空にする。
+func (fake *fakeExitSink) take() []model.InstanceExit {
+	exits := fake.exits
+	fake.exits = nil
+	return exits
+}
+
+// disruptedAt は、seconds 秒後に、基盤の都合で消されることが決まった Pod にする(drain など)。
+func disruptedAt(pod *corev1.Pod, seconds int) {
+	deleteAt(pod, seconds)
+	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.DisruptionTarget, Status: corev1.ConditionTrue, Reason: "EvictionByEvictionAPI", LastTransitionTime: metav1.NewTime(exitBase().Add(time.Duration(seconds) * time.Second))}}
+}
 
 // exitPod は、決めた状態のコンテナを1つ持つ Pod を作る。
 func exitPod(change func(pod *corev1.Pod, status *corev1.ContainerStatus)) *corev1.Pod {
@@ -68,12 +92,21 @@ func TestExitCollector_Reason(test *testing.T) {
 			pod.Status.Phase, pod.Status.Reason = corev1.PodFailed, "Evicted"
 			status.State.Terminated = terminatedAt(5, 137, "Error")
 		}, model.ExitEvicted},
+		{"ノードの入れ替えなどで消された", func(pod *corev1.Pod, status *corev1.ContainerStatus) {
+			disruptedAt(pod, 3)
+			status.State.Terminated = terminatedAt(4, 0, "Completed")
+		}, model.ExitEvicted},
+		{"消されることが決まる前に落ちていた", func(pod *corev1.Pod, status *corev1.ContainerStatus) {
+			disruptedAt(pod, 10)
+			status.LastTerminationState.Terminated = terminatedAt(5, 1, "Error")
+		}, model.ExitFailed},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			collector := NewExitCollector(exitBase)
+			sink := &fakeExitSink{}
+			collector := NewExitCollector(exitBase, sink)
 			collector.PodChanged(nil, exitPod(testCase.change))
-			exits := collector.Pending(10)
+			exits := sink.take()
 			if len(exits) != 1 || exits[0].Reason != testCase.want || exits[0].ExitCode == nil || exits[0].Instance != "web-1" || exits[0].SpecVersion != 3 {
 				test.Errorf("%s の 1 件のはずが %+v でした", testCase.want, exits)
 			}
@@ -84,26 +117,26 @@ func TestExitCollector_Reason(test *testing.T) {
 // TestExitCollector_Changes は、同じ終了を何度も足さず、消えた Pod と、コンテナの記録が無い失敗も残すことを確かめる。
 func TestExitCollector_Changes(test *testing.T) {
 	now := exitBase().Add(time.Minute)
-	collector := NewExitCollector(func() time.Time { return now })
+	sink := &fakeExitSink{}
+	collector := NewExitCollector(func() time.Time { return now }, sink)
 	crashed := exitPod(func(_ *corev1.Pod, status *corev1.ContainerStatus) {
 		status.LastTerminationState.Terminated = terminatedAt(5, 1, "Error")
 		status.State.Running = &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(exitBase().Add(6 * time.Second))}
 	})
 	collector.PodChanged(nil, crashed)
-	collector.Done(collector.Pending(1)[0])
+	sink.take()
 	collector.PodChanged(crashed, crashed)
-	if exits := collector.Pending(10); len(exits) != 0 {
+	if exits := sink.take(); len(exits) != 0 {
 		test.Fatalf("前にもあった終了は足さないはずが %+v でした", exits)
 	}
 
 	// 動いているまま消えた: 前回の終了(DB で1行になる)と、終了コードの分からない終了
 	collector.PodGone(crashed)
 	unknown := 0
-	for _, exit := range collector.Pending(10) {
+	for _, exit := range sink.take() {
 		if exit.Reason == model.ExitUnknown && exit.ExitCode == nil && exit.FinishedAt.Equal(now) && exit.StartedAt != nil {
 			unknown++
 		}
-		collector.Done(exit)
 	}
 	if unknown != 1 {
 		test.Errorf("終わり方の分からない終了が 1 件のはずが %d 件でした", unknown)
@@ -115,16 +148,15 @@ func TestExitCollector_Changes(test *testing.T) {
 	collector.PodChanged(crashed, evictedPod)
 	collector.PodChanged(evictedPod, evictedPod)
 	collector.PodGone(evictedPod)
-	if exits := collector.Pending(10); len(exits) != 1 || exits[0].Reason != model.ExitEvicted || exits[0].ExitCode != nil {
+	if exits := sink.take(); len(exits) != 1 || exits[0].Reason != model.ExitEvicted || exits[0].ExitCode != nil {
 		test.Errorf("コンテナの記録の無い追い出しが 1 件のはずが %+v でした", exits)
 	}
 
 	stranger := exitPod(func(pod *corev1.Pod, status *corev1.ContainerStatus) {
 		pod.Labels, status.State.Terminated = nil, terminatedAt(9, 0, "Completed")
 	})
-	before := len(collector.Pending(10))
 	collector.PodChanged(nil, stranger)
-	if len(collector.Pending(10)) != before {
+	if len(sink.take()) != 0 {
 		test.Error("Workload の ID の無い Pod は残さないはずです")
 	}
 }
@@ -132,7 +164,8 @@ func TestExitCollector_Changes(test *testing.T) {
 // TestExitCollector_LostAfterRestart は、前に再起動した Instance が、動いていると記録されたまま失敗になっても、
 // 古い終了とは別に、終わりが残ることを確かめる(ノードが消えたときなど)。
 func TestExitCollector_LostAfterRestart(test *testing.T) {
-	collector := NewExitCollector(exitBase)
+	sink := &fakeExitSink{}
+	collector := NewExitCollector(exitBase, sink)
 	restarted := exitPod(func(_ *corev1.Pod, status *corev1.ContainerStatus) {
 		status.LastTerminationState.Terminated = terminatedAt(5, 1, "Error")
 		status.State.Running = &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(exitBase().Add(6 * time.Second))}
@@ -143,7 +176,7 @@ func TestExitCollector_LostAfterRestart(test *testing.T) {
 	collector.PodChanged(restarted, lost)
 	collector.PodGone(lost)
 	var unknown []model.InstanceExit
-	for _, exit := range collector.Pending(10) {
+	for _, exit := range sink.take() {
 		if exit.Reason == model.ExitUnknown {
 			unknown = append(unknown, exit)
 		}

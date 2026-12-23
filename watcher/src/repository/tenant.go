@@ -36,9 +36,10 @@ func NewTenantRepository(db *gorm.DB) *TenantRepository {
 }
 
 // List は、DB にあるすべての Tenant を作った順に返す。
-func (repo *TenantRepository) List(ctx context.Context) ([]model.Tenant, error) {
+// only があれば、その ID のものだけ。
+func (repo *TenantRepository) List(ctx context.Context, only ...sharedmodel.TenantID) ([]model.Tenant, error) {
 	var views []tenantView
-	if err := repo.db.WithContext(ctx).Table(tenantsTable).Order("created_at, id").Find(&views).Error; err != nil {
+	if err := repo.db.WithContext(ctx).Table(tenantsTable).Scopes(onlyIDs("id", only)).Order("created_at, id").Find(&views).Error; err != nil {
 		return nil, fmt.Errorf("tenants の読み込み: %w", err)
 	}
 	tenants := make([]model.Tenant, 0, len(views))

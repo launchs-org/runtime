@@ -5,7 +5,7 @@
 
 ## まとめ
 
-状態の履歴と、終わった Instance の記録を足した。あわせて、watcher が、変化の通知を受けたら間隔を待たずに判断するようにした。
+状態の履歴と、終わった Instance の記録を足した。あわせて、watcher が、変わったものをキューに積んで、間隔を待たずに 1 つずつ見直すようにした。
 
 ## 自動の確認
 
@@ -23,7 +23,9 @@
 | job の終わりが残る | `TestHistory_Job`(E2E) |
 | 状態と履歴は、両方書かれるか、どちらも書かれない | `TestWorkloadRepository_UpdateStateEvent`(DB) |
 | 古いものと、件数を超えたものだけが消える | `TestHistoryRepository_Prune`(DB) |
-| 通知で、間隔を待たずに判断する | `TestLoop_WakeOn`、`TestClient_HandlePods`(単体) |
+| 変わった 1 つだけを、間隔を待たずに見直す。止めて始め直すと全部を見直す | `TestLoop_Watch`、`TestQueue_Take`、`TestClient_NotifyChanges`、`TestStep_RunFor`(単体) |
+| リーダーの watcher が落ちても、その間に消えた Instance が 1 件だけ残る | `TestDowntime_WatcherKilled`(E2E)、`TestHistoryRepository_RecordExit`(DB) |
+| 基盤の都合で消されたものは `evicted` になる | `TestExitCollector_Reason`(単体) |
 
 ## レビューの指摘と対応
 
@@ -34,5 +36,6 @@
 
 ## 確かめていないこと
 
+- 本物の drain で `evicted` になること。単体テストだけ。
 - ノードが突然止まったときの記録(`unknown` になる見込み)。単体テストだけ。
 - 変化が途切れないほど Workload が多いときの、watcher と DB の負荷。
