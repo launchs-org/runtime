@@ -181,6 +181,9 @@ func TestLogs_SurvivesLoggerDowntime(test *testing.T) {
 		return found
 	})
 
+	// CI で、止めた瞬間の行だけが欠けたことがある(原因は未確認)。止める logger と、送る側の記録を、失敗したときに出す
+	followService(test, "logger")
+	followService(test, "fluent-bit")
 	// どこで失敗しても、logger を戻して終わる(ほかのテストに影響させないため)
 	stopUntilCleanup(test, "logger")
 	stoppedAt := highestTick(test, tenantRow.ID, created.ID)
