@@ -477,6 +477,15 @@ Go のテストの関数は 753 本。うち E2E(検証用の k3s)が 67 本、�
 | `TestInstanceController_List` | Instance の一覧と、Kubernetes に届かないときの 503 を確かめる。 |  |
 | `TestWorkloadController_RequiresAuth` | Workload の API も、鍵が無ければ 401 になることを確かめる。 |  |
 
+## runner/src/crosstest(4 本)
+
+| テスト | 確かめること | DB |
+|---|---|---|
+| `TestMount_Dedicated` | 保存と読み出し、専有の決まり、使っている間の削除、終わった job を数えないことを確かめる。 | 使う |
+| `TestMount_RollbackToDeletedVolume` | 消した Volume を使う版に戻せず、同じ name で作り直すと戻せることを確かめる。 | 使う |
+| `TestMount_Concurrent` | 同時に作っても、専有の Volume は1つの Workload だけが使うことを確かめる。 | 使う |
+| `TestMount_Unsettled` | 反映が終わらないまま切り替えられた途中の版の Volume も、 今の版への反映が終わるまで、使用中とみなすことを確かめる。 | 使う |
+
 ## runner/src/model(89 本)
 
 | テスト | 確かめること | DB |
@@ -593,7 +602,7 @@ Go のテストの関数は 753 本。うち E2E(検証用の k3s)が 67 本、�
 | `TestClient_Pinned` | docker.io の省略形が補われ、レジストリの名前から書く形になることを確かめる。 |  |
 | `TestClassify_Cancel` | 呼び出し側の取り消しも「問い合わせられない」になる(イメージが無いとは言わない)ことを確かめる。 |  |
 
-## runner/src/repository(70 本)
+## runner/src/repository(66 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -607,10 +616,6 @@ Go のテストの関数は 753 本。うち E2E(検証用の k3s)が 67 本、�
 | `TestLogTailRepository_ReadAfterBySize` | 大きい行を大きさの上限で区切ることを確かめる(1行は必ず返す)。 | 使う |
 | `TestLogRepository_List` | 絞り込みと、両方の向きのページを確かめる。 | 使う |
 | `TestLogRepository_ListBySize` | message の合計の上限で切り、続きから全部読めることを確かめる。 | 使う |
-| `TestWorkloadRepository_Mounts` | 保存と読み出し、専有の決まり、使っている間の削除、終わった job を数えないことを確かめる。 | 使う |
-| `TestWorkloadRepository_RollbackToDeletedVolume` | 消した Volume を使う版に戻せず、同じ name で作り直すと戻せることを確かめる。 | 使う |
-| `TestWorkloadRepository_MountConcurrent` | 同時に作っても、専有の Volume は1つの Workload だけが使うことを確かめる。 | 使う |
-| `TestWorkloadRepository_UnsettledMounts` | 反映が終わらないまま切り替えられた途中の版の Volume も、 今の版への反映が終わるまで、使用中とみなすことを確かめる。 | 使う |
 | `TestRouteRepository_HostConcurrent` | 複数の Tenant が同時に同じ host を作っても、1つの Tenant だけが使えることを確かめる。 | 使う |
 | `TestRouteRepository_TargetDeletedConcurrently` | 向け先の削除と同時に作っても、宙に浮いた Route が残らないことを確かめる。 | 使う |
 | `TestRouteRepository_Constraint` | アプリの確認を通らなくても、DB の制約が host の取り合いを断ることを確かめる。 | 使う |

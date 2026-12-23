@@ -31,6 +31,9 @@ class ApiDocsReminderTest(unittest.TestCase):
     def edit(self, path):
         return api_docs_reminder.decide({"tool_input": {"file_path": path}}, self.directory)
 
+    def test_feature_controller_edit_reminds(self):
+        self.assertIsNotNone(self.edit("/work/runner/src/volume/controller/volume.go"))
+
     def test_controller_edit_reminds_both_documents(self):
         message = self.edit(CONTROLLER_FILE)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("openapi.yaml", message)

@@ -85,6 +85,7 @@ runner を、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に移�
 - 機能が使ってよいのは、`base` と自分の `model` だけ。ほかの機能のことは、使う側に interface を置き、`wire.go` でつなぐ(`tools/checks` が止める)。
 - `base` は、特定の機能を知らない小さな部品だけ: `rule`(入力の決まりとエラー、cursor、Tenant が無い・削除中)、`web`(HTTP の読み書きとエラーの形)、`table`(DB の部品)。変えると全部の機能に影響する。
 - 機能の controller は、API の一覧を `Routes()` で返す。`router.go` は並べるだけ。すべて PaaS の鍵だけで使え、Workload の鍵に開くには `runner/src/controller/access.go` に権限と一緒に登録する。
+- 2 つの機能にまたがるテストは `runner/src/crosstest` に置く。機能の中に置くと、片方を変えただけで、もう片方のテストが全部流れ直すため。
 - Volume の mount の確認(`runner/src/repository/mount.go`)は、Workload と Volume の行を1つのトランザクションでロックするので、Workload の側にある。
 
 ## 起動の順番
