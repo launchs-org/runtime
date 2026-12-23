@@ -12,7 +12,7 @@
 | 確認 | 結果 | どこで |
 |---|---|---|
 | `task check` | 通った | 手元 |
-| `task e2e` | PR の CI で確かめる(手元では流していない) | CI |
+| `task e2e` | 通った(手元では流していない) | CI |
 
 ## 受け入れ条件と、確かめるテスト
 
@@ -27,6 +27,13 @@
 | リーダーの watcher が落ちても、その間に消えた Instance が 1 件だけ残る | `TestDowntime_WatcherKilled`(E2E)、`TestHistoryRepository_RecordExit`(DB) |
 | 基盤の都合で消されたものは `evicted` になる | `TestExitCollector_Reason`(単体) |
 
+## 検証用の Talos で確かめたこと
+
+| したこと | 結果 |
+|---|---|
+| web の Instance を 1 つ消すのとほぼ同時に、watcher を 1 台強制で落とす(リーダーだったかは見ていない) | 2 台 → 1 台 → 2 台(13 秒)と、`stopped` が残った |
+| ノードを受け入れ停止にして、Volume 付きの Redis を Eviction API(drain と同じ操作)で追い出す | 別のノードに移り、約 24 秒で戻った。Volume の元のファイルを読み込んで起動し、終わりは `evicted` で残った |
+
 ## レビューの指摘と対応
 
 | 誰が | 重さ | 指摘 | 対応 |
@@ -36,6 +43,6 @@
 
 ## 確かめていないこと
 
-- 本物の drain で `evicted` になること。単体テストだけ。
+- `kubectl drain` そのもの。同じ操作(受け入れ停止と Eviction API)を 1 つの Instance だけに行った。
 - ノードが突然止まったときの記録(`unknown` になる見込み)。単体テストだけ。
 - 変化が途切れないほど Workload が多いときの、watcher と DB の負荷。
