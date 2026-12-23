@@ -214,6 +214,34 @@ tasks:
       # 全部通った印。Stop hook が、変えた Go のファイルがこの印より新しいかを見る
       - touch .tools/last-check-ok
 
+  check:changed:
+    desc: 変えた所に関わるものだけを確かめる(開発中と PR はこれ。範囲は tools/affected.py が決める)。main に入った後は、CI が全部を確かめる
+    deps: [db:up, tools:install]
+    env:
+      TEST_DATABASE_URL: "{{.TEST_DATABASE_URL}}"
+    vars:
+      CHANGED_MODULES:
+        sh: python3 tools/affected.py modules
+      CHANGED_HOOKS:
+        sh: python3 tools/affected.py touched '^(\.claude/|\.githooks/|tools/|\.golangci\.yml|Taskfile\.yml|services\.txt)'
+      CHANGED_DOCKER:
+        sh: python3 tools/affected.py touched 'Dockerfile$|^Taskfile\.yml'
+      CHANGED_OPENAPI:
+        sh: python3 tools/affected.py touched '^runner/docs/|^Taskfile\.yml'
+    cmds:
+      - 'echo "確かめるモジュール: {{.CHANGED_MODULES | default "なし"}}"'
+      - bash tools/each_module.sh "{{.CHANGED_MODULES}}" '{{.TOOLS_BIN}}/golangci-lint run --allow-parallel-runners ./...'
+      # 文書の参照や、サービスの足し忘れも見るので、いつも動かす(すぐ終わる)
+      - "{{.TOOLS_BIN}}/checks rules ."
+      # E2E は k3s が要るので、ここでは vet だけ
+      - bash tools/each_module.sh "{{.CHANGED_MODULES}}" 'if [ "$(basename "$PWD")" = e2e ]; then go vet ./...; else go vet -tags dbtest ./... && go test -tags dbtest -cover ./... | tee /dev/stderr | {{.TOOLS_BIN}}/checks coverage; fi'
+      - bash tools/each_module.sh "{{.CHANGED_MODULES}}" '{{.TOOLS_BIN}}/govulncheck -scan module'
+      - 'if [ "{{.CHANGED_DOCKER}}" = yes ]; then task lint:docker; fi'
+      - 'if [ "{{.CHANGED_OPENAPI}}" = yes ]; then task lint:openapi; fi'
+      - 'if [ "{{.CHANGED_HOOKS}}" = yes ]; then task hooks:test; fi'
+      - task: secrets
+      - touch .tools/last-check-ok
+
   check:rest:
     internal: true
     deps: [hooks:test, vuln, secrets]
@@ -236,11 +264,10 @@ tasks:
       - python3 tools/service_new.py {{.CLI_ARGS}}
 
   check:commit:
-    desc: git の pre-commit で動かす確認(lint、テストとカバレッジ、ステージしたものの秘密の値)
+    desc: git の pre-commit で動かす確認(変えた所の lint とテスト、ステージしたものの秘密の値)
     cmds:
-      - task: lint
       - task: secrets:staged
-      - task: test
+      - task: check:changed
 
   hooks:install:
     desc: git の hooks(.githooks)を使うように設定する。clone したら一度だけ実行する
@@ -412,4 +439,5 @@ tasks:
     cmds:
       # 結果を使い回さず、毎回クラスタに対して実行する
       # go test の既定の上限(10 分)では、CI の遅い機械で全部を流し切れない
-      - go test -count=1 -timeout 25m {{.CLI_ARGS}} ./...
+      # 環境変数 E2E_TESTS(正規表現)で、流すテストを絞れる
+      - go test -count=1 -timeout 25m -run "${E2E_TESTS:-.}" {{.CLI_ARGS}} ./...

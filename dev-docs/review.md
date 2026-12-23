@@ -1,6 +1,6 @@
 # 品質保証とレビュー
 
-最終更新: 2026-12-23 16:10 JST
+最終更新: 2026-12-23 17:53 JST
 
 品質を守る仕組みと、開発中に自分から行うレビューの決まり。書き方の決まりは `dev-docs/conventions.md`、テストの方針は `dev-docs/testing.md` にある。
 
@@ -36,12 +36,21 @@
 | Bash を実行する前 | Claude Code の hook(`.claude/hooks/guard_bash.py`) | 検証用でない kubectl、main への commit / merge / push、force push、`--no-verify`、hooks の場所の変更、`.k3s` / `.env` / `.tools` と `git add -f` を断る |
 | セッションの開始 | Claude Code の hook(`.claude/hooks/session_start.py`) | ブランチ、道具、git の hooks、承認待ちの仕様書を知らせる |
 | 終わろうとしたとき | Claude Code の hook(`.claude/hooks/stop_check.py`) | Go のファイルを変えたのに `task check` を通していなければ、続けさせる(`task check` が `.tools/last-check-ok` を作る) |
-| コミットの前 | git の pre-commit(`.githooks/`) | main の上でないこと、`task check:commit`(lint、ステージしたものの秘密の値、テストとカバレッジ) |
+| コミットの前 | git の pre-commit(`.githooks/`) | main の上でないこと、`task check:commit`(ステージしたものの秘密の値と、変えた所の lint とテスト) |
 | main へのマージと push | git の pre-merge-commit、pre-push | main の上でのマージと、main への push を断る |
-| PR | GitHub Actions(`.github/workflows/ci.yml`) | `task check` の全部、E2E、コンテナイメージの脆弱性 |
+| PR | GitHub Actions(`.github/workflows/ci.yml`) | PR は、変えた所に関わるものだけ(`task check:changed` と、関わる E2E)。main に入った後は、`task check` と E2E の全部、コンテナイメージの脆弱性 |
 
 - git の hooks は、clone したら `task hooks:install` で一度だけ有効にする。人がコミットするときも同じ確認を通す。
 - 確認を飛ばさない。失敗したら直してからコミットする。`//nolint` で黙らせるときは、理由を書く。
+
+### 変えた所だけを確かめる
+
+`task check:changed` は、main から変わったファイルに関わるモジュールだけの lint とテストを行う。開発中と PR はこれを使う。範囲は `tools/affected.py` が決める。
+
+- 1 つのサービスだけの変更は、そのモジュールだけ。`shared` と `migrate/migration` は、使っているサービスも。
+- E2E は、文書と単体テストだけの変更なら流さない。機能の名前のファイル(`route.go`、`volume.go` など)だけの変更なら、その機能のテストと、最小限のテスト(起動、Tenant、Workload、デプロイ)。
+- それ以外(土台の `workload` と `tenant`、`shared`、SQL、manifest、Dockerfile など)が 1 つでもあれば、全部。
+- main に入った後の CI は、いつも全部を流す。絞ったことで見逃したものは、ここで見つける。落ちたら、次の作業より先に直す。
 
 ### task check の中身
 
