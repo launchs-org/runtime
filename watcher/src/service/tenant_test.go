@@ -18,7 +18,7 @@ type fakeTenantStore struct {
 }
 
 // List は、決めた Tenant かエラーを返す。
-func (fake *fakeTenantStore) List(context.Context) ([]model.Tenant, error) {
+func (fake *fakeTenantStore) List(context.Context, ...sharedmodel.TenantID) ([]model.Tenant, error) {
 	return fake.tenants, fake.listErr
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -29,7 +30,8 @@ type application struct {
 	telemetry *telemetry.Telemetry // 止めるときに、溜まった監視のデータを送り切る
 	leader    *database.Leader     // リーダーの選出
 	loop      *service.Loop        // リーダーの間の仕事の繰り返し
-	cluster   *cluster.Client      // リーダーの間、写しを受け取るために持つ
+	exitLoop  *service.Loop        // 終わった Instance を書く仕事の繰り返し(リーダーでなくても動かす)
+	cluster   *cluster.Client      // 写しを受け取るために持つ
 }
 
 // wire は、設定から部品を下の層から順に組み立てる。
@@ -93,6 +95,11 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	if err := leader.Observe(monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
+	changes, exitChanges := service.NewQueue(), service.NewQueue()
+	exits := watcherservice.NewExitQueue(exitChanges)
+	clusterClient.NotifyChanges(changes)
+	clusterClient.HandlePods(cluster.NewExitCollector(now, exits))
+	historyRepository := repository.NewHistoryRepository(db)
 	steps := []service.Step{
 		watcherservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient),
 		// Route の行が残っている間は、向け先の Workload の行を消せないので、先に動かす
@@ -101,9 +108,12 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 		watcherservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, now),
 		watcherservice.NewAPIKeyStep(repository.NewAPIKeyRepository(db), clusterClient, now),
 		watcherservice.NewVolumeStep(repository.NewVolumeRepository(db), clusterClient),
+		watcherservice.NewHistoryCleanupStep(historyRepository, cfg.HistoryRetention, now),
 	}
-	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
-	return &application{telemetry: monitoring, leader: leader, loop: loop, cluster: clusterClient}, nil
+	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Watch(changes).Instrument(monitoring.TracerProvider())
+	exitSteps := []service.Step{watcherservice.NewInstanceExitStep(historyRepository, exits)}
+	exitLoop := service.NewLoop(serviceName, clusterClient, clusterRepository, exitSteps, cfg.Interval).Watch(exitChanges).Instrument(monitoring.TracerProvider())
+	return &application{telemetry: monitoring, leader: leader, loop: loop, exitLoop: exitLoop, cluster: clusterClient}, nil
 }
 
 // verifyCluster は、DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる。
@@ -121,12 +131,24 @@ func verifyCluster(ctx context.Context, identifier service.ClusterIdentifier, ve
 	return nil
 }
 
-// lead は、リーダーの間の仕事。Kubernetes の変化を watch で受け取り始めてから、仕事を繰り返す。
-// リーダーでなくなると、どちらも止まる(待っている台は、API サーバーに負荷をかけない)。
-func (app *application) lead(leaderCtx context.Context) error {
-	app.cluster.StartCache(leaderCtx,
+// run は、ctx が終わるまで仕事をする。
+//
+// 写しの受け取りと、終わった Instance の記録は、リーダーでない台も行う。リーダーが止まってから次が決まるまでの間に
+// 消えた Instance は、後からは読めないため。代わりに、watch のつなぎは台数分になる。
+// 状態の書き戻しは、リーダーだけが行う。
+func (app *application) run(ctx context.Context) error {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	app.cluster.StartCache(runCtx,
 		kube.Namespaces, kube.ResourceQuotas, kube.NetworkPolicies, kube.Deployments, kube.Jobs, kube.Pods, kube.Claims, kube.Ingresses)
-	return app.loop.Run(leaderCtx)
+	exitsDone := make(chan error, 1)
+	go func() {
+		defer cancel() // 失敗したら、リーダーの仕事も止めて、プロセスごと作り直してもらう
+		exitsDone <- app.exitLoop.Run(runCtx)
+	}()
+	err := app.leader.Run(runCtx, app.loop.Run)
+	cancel()
+	return errors.Join(err, <-exitsDone)
 }
 
 // close は、組み立てた部品が持つ接続を閉じる。

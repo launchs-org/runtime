@@ -108,6 +108,7 @@ task down          # 停止
 | `KUBE_CONTEXT` | current-context | 使用するコンテキスト(全サービスで同じにする) |
 | `RECONCILE_INTERVAL` | `3s` | reconciler の間隔 |
 | `WATCH_INTERVAL` | `3s` | watcher の間隔 |
+| `EVENT_RETENTION_DAYS` | `30` | 状態の履歴と、終わった Instance の記録を残す日数(watcher) |
 | `LOGGER_INGEST_KEY` | なし(必須) | logger がログを受け取るときの鍵(32 文字以上)。Fluent Bit が `Authorization: Bearer` で送る。`.env` に書く(検証用の環境は `task k3s:up` が作る) |
 | `LOG_MAX_LINE_BYTES` | `65536` | ログの1行の長さの上限(logger)。超えたら切って印を付ける |
 | `LOG_RETENTION_DAYS` | `7` | ログの保存期間(logger) |

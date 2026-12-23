@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-23 14:22 JST
+最終更新: 2026-12-23 15:26 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -11,9 +11,9 @@
 | サービス | 役割 | 状態 |
 |---|---|---|
 | migrate | Kubernetes のバージョンの確認、DB のマイグレーション、DB とクラスタの組み合わせの記録。他のサービスより先に1回だけ動く | 段階 0 |
-| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 8a(`api_permissions`、Workload の鍵の確認、回数の制限)。段階 7b(ログの一覧と追尾の API)。段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
+| runner | 実行基盤の API(あるべき状態を受け取って DB に書く) | 段階 11(履歴の API)。段階 8a(`api_permissions`、Workload の鍵の確認、回数の制限)。段階 7b(ログの一覧と追尾の API)。段階 3a(Spec の送信=デプロイと巻き戻し)。段階 2(Workload の API。long_running。DB に書くだけで、クラスタへの反映は 2b)。段階 1: Tenant の API。段階 0: 認証、エラーの形、`/healthz` |
 | reconciler | DB → Kubernetes(作る、変える、消す) | 段階 9b(作り方の移行)。段階 9a(片付け)。段階 8b(Workload の鍵を作って渡す)。段階 6(Route の Ingress)。段階 3a(ポートを通信の種類と番号の名前にし、入れ替えの間は Service に古い版のポートも残す(Deployment の注釈 `launchs.org/serving-ports` から)。ConfigMap と Secret の名前に版、作った時刻、env、files の指紋を足す。0 台から増やす前に設定を作る。`minReadySeconds`)。段階 2(Workload の Deployment、ConfigMap、Secret、Service)。段階 1: Tenant の namespace、NetworkPolicy、ResourceQuota。段階 0: リーダーの選出、クラスタの確認 |
-| watcher | Kubernetes → DB(状態の書き戻し) | 段階 8b(古い版の鍵を使えなくする)。段階 6(Route の状態)。段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
+| watcher | Kubernetes → DB(状態の書き戻し) | 段階 11(状態の履歴と、終わった Instance の記録)。段階 8b(古い版の鍵を使えなくする)。段階 6(Route の状態)。段階 3(状態の判断: 時計を引数にした model の関数。`settled_generation` と `unready_since`、理由、`degraded`)。段階 2(Workload の状態の書き戻しと、消え終わった行の削除)。段階 1: Tenant。段階 0: リーダーの選出、クラスタの確認 |
 | logger | Fluent Bit からログを受け取って DB に書く(Kubernetes は使わない)。リーダーの1台が、パーティションの作成と古いログの片付けも行う | 段階 7a(受け取りと片付け。取得の API は 7b) |
 | backend | PaaS | 未着手 |
 
@@ -184,6 +184,15 @@ dev-docs/             開発者向けドキュメント
 - Spec の `mounts` は `spec_mounts` に持つ。Workload の作成、デプロイ、巻き戻しは、Tenant → Volume(`FOR UPDATE`)→ Workload の順にロックして、Volume の有無、専有の使用中、台数を確かめる(`model.CheckMounts`)。台数を増やすときも確かめる。使われている Volume の削除は 409。今の版への反映が終わるまでは、最後に反映が終わった後で今の版から外れた版(`superseded_versions`)の mounts も使用中とみなす(その Instance がまだ書いていることがあるため)。終わった job は数えない。
 - reconciler は PVC を Pod にマウントし、専有の Volume を使う Deployment は `Recreate` にする。
 
+## 履歴(段階 11)
+
+- `GET /workloads/{id}/events`(状態の履歴)と `GET /workloads/{id}/instance-exits`(終わった Instance)。runner は読むだけで、書くのは watcher。
+- 状態の履歴は、`Workload.EventOf` と `Job.EventOf` が、利用者から見て変わったかを決め、状態の更新と同じトランザクションで足す。
+- 終わった Instance は、watcher の `cluster.ExitCollector` が、watch の通知(`shared/kube` の `HandlePods`)から実行基盤の言葉に直して `service.ExitQueue` に入れ、`InstanceExitStep` が書く。止められた Pod は終了コードが付いた直後に消えるので、数秒ごとの読み直しでは見られないため。
+- この記録だけは、リーダーでない台も行う。リーダーが止まってから次が決まるまでに消えた Pod も残すため。同じ終了は DB で1行になる(終了コードの分からないものは、時刻が台ごとにずれるので、起動の時刻で見分ける)。起動したときに今ある Pod が全部届くので、全台が止まっている間に再起動したものも拾う。その間に消えた Pod は残らない。
+- 基盤の都合で消されたもの(ノードの不調、ノードの入れ替え、優先度の高い Pod への明け渡し。Pod の条件 `DisruptionTarget`)は、`stopped` ではなく `evicted` にする。
+- Step `history_cleanup` が、10 分ごとに古い履歴を消す。
+
 ## Route(段階 6)
 
 - runner は `routes` を DB に書く。host と path は使える文字を並べて許す(`runner/src/model/route_address.go`)。Ingress コントローラーが path をルールの文にそのまま埋め込むので、バッククォートなどを通すと、他の Tenant の host を奪えるため。
@@ -209,7 +218,11 @@ dev-docs/             開発者向けドキュメント
 
 ## 読み方(段階 9c)
 
-- reconciler と watcher は、リーダーの間だけ、印の付いたものを watch で受け取り、手元に写しを持つ(`shared/kube` の `StartCache`)。ConfigMap と Secret は対象にしない。
+- reconciler はリーダーの間だけ、watcher は全台が、印の付いたものを watch で受け取り、手元に写しを持つ(`shared/kube` の `StartCache`)。ConfigMap と Secret は対象にしない。
+- watcher は、変わったものを `Queue`(`shared/service`)に積み、間隔(`WATCH_INTERVAL`)を待たずに、その1つだけを見直す(`Loop.Watch`、Step の `RunFor`)。
+  - 積むのは `model.Change`(実行基盤の種類と ID)だけで、何が起きたかは積まない。待っている間に同じものがまた届けば1つにまとめる。
+  - Kubernetes の変化を実行基盤の言葉に直すのは `shared/kube` の `changes.go` と、watcher の `cluster` の `ExitCollector` だけ。別の基盤で動かすときは、ここと `cluster` を替え、キューから先はそのまま使う。
+  - キューはメモリの中だけに持つ。リーダーになるたびに全部を見直すので、消えても今の状態に追いつく。間隔ごとの全部の見直しも続ける(DB の変化、時間がたつだけで変わる判断、失敗したもの、取りこぼしのため)。
 - 1つずつの仕事は `shared/model` の `CachedFirst` で動かす。まず写しを読んで判断し、書く必要があったとき(`ErrNeedLive`)だけ、API を読んで最初からやり直す。写しは「何もしなくてよい」と判断するためだけに使うので、古くても反映が遅れるだけになる。
 - 写しを読んだ判断のまま Kubernetes に書くことは、HTTP の通信の直前(`readOnlyTransport`)で断る。DB に書く所は、直前で `RequireLive` を呼ぶ(watcher の状態の書き込みと行の削除、鍵の失効、job を始めた記録)。**watcher に書く所を足すときは、必ず呼ぶ。**
 - 写しに無いもの、写しができる前、写しで答えられない条件の一覧は、API を読む。

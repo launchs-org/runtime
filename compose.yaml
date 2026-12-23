@@ -155,6 +155,8 @@ services:
       dockerfile: watcher/Dockerfile
     environment:
       <<: *platform-environment
+      # 状態の履歴と、終わった Instance の記録を残す日数。空なら既定値(30)
+      EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-}
       WATCH_INTERVAL: ${WATCH_INTERVAL:-3s}
 
   # 各ノードの Fluent Bit からコンテナのログを受け取って DB に書く(dev-docs/concepts.md の「ログ」)。

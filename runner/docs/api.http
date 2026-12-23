@@ -176,6 +176,14 @@ Content-Type: application/json
 GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/instances
 Authorization: Bearer {{paasApiKey}}
 
+### 状態の履歴(いつ落ちて、いつ直ったか)
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/events?limit=20
+Authorization: Bearer {{paasApiKey}}
+
+### 終わった Instance の一覧(なぜ、いつ終わったか)
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/instance-exits?limit=20
+Authorization: Bearer {{paasApiKey}}
+
 ### 同じ name は 409(name_taken)
 POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
 Authorization: Bearer {{paasApiKey}}

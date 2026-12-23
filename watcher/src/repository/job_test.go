@@ -34,12 +34,12 @@ func TestWorkloadRepository_Jobs(test *testing.T) {
 	job := jobs[0]
 	finished, code := time.Date(2026, 12, 22, 3, 0, 0, 0, time.UTC), 7
 	state := model.JobState{Status: model.JobFailed, Reasons: []model.Reason{{Code: "job_failed", Message: "失敗"}}, ObservedGeneration: 1, ExitCode: &code, FinishedAt: &finished}
-	if err := repo.UpdateJobState(test.Context(), job.ID, state); err != nil {
+	if err := repo.UpdateJobState(test.Context(), job.ID, state, nil); err != nil {
 		test.Fatal(err)
 	}
 	changed := state
 	changed.Status = model.JobSucceeded
-	if err := repo.UpdateJobState(test.Context(), job.ID, changed); err != nil {
+	if err := repo.UpdateJobState(test.Context(), job.ID, changed, nil); err != nil {
 		test.Fatal(err)
 	}
 	jobs, err = repo.ListJobs(test.Context())

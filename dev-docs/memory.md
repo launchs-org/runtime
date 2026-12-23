@@ -1,6 +1,6 @@
 # メモ
 
-最終更新: 2026-12-23 14:22 JST
+最終更新: 2026-12-23 15:26 JST
 
 決まったことと、残っている課題を書く。状況が変わったら更新する。
 
@@ -158,6 +158,8 @@
 - 2026-12-23: 検証用の Talos にあった前の版の launchs(v2)は、利用者の指示で消した。新しい launchs は `task talos:up` で入れる(`deploy/talos`)。元からある Traefik は Ingress を読まない設定なので、Route 用の Traefik を別に立てる。
 - 2026-12-23: クラスタの DNS のドメインを決め打ちしない(環境変数 `CLUSTER_DOMAIN`、既定は `cluster.local`)。検証用の Talos は `test-cluster.local` で、`internal_address` が引けない名前になったため。manifest の中のアドレスは、ドメインを書かずに `.svc` で止める。
 - 2026-12-23: Pod に中身を差し込むもの(Datadog など)があるクラスタでは、Tenant の Pod から外す。`baseline` に断られて1つも動かないため。検証用の Talos では MutatingAdmissionPolicy で目印を付ける(`deploy/talos/infra/no-injection.yaml`)。
+- 2026-12-23: 状態の履歴(`workload_events`)と、終わった Instance の記録(`instance_exits`)を足した(段階 11、watcher/events)。今の状態しか持たず、いつ落ちていつ直ったかが分からなかったため。利用者の承認済み。既定で 30 日、Workload ごとに 1000 件まで。終わった Instance は、読み直しでは取りこぼすので、watch の通知から集める。
+- 2026-12-23: watcher は、変わったものをキューに積んで 1 つずつ見直す(利用者の提案)。キューには実行基盤の種類と ID だけを積み、出来事は積まない。Kubernetes の変化を直す所だけを替えれば、別の基盤でも使えるようにするため。終わった Instance の記録は、リーダーでない台も行う。
 
 ## まだ無いもの
 

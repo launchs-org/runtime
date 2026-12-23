@@ -38,12 +38,13 @@ func NewVolumeRepository(db *gorm.DB) *VolumeRepository {
 }
 
 // List は、すべての Volume を作った順に返す。
-func (repo *VolumeRepository) List(ctx context.Context) ([]model.Volume, error) {
+// only があれば、その ID のものだけ。
+func (repo *VolumeRepository) List(ctx context.Context, only ...sharedmodel.VolumeID) ([]model.Volume, error) {
 	var views []volumeView
 	err := repo.db.WithContext(ctx).Table(volumesTable + " AS v").
 		Select("v.id, v.tenant_id, v.name, v.size_gib, v.delete_requested_at, v.status, v.reason, v.observed_size_gib, " +
 			"(t.delete_requested_at IS NOT NULL) AS tenant_deleting").
-		Joins("JOIN tenants t ON t.id = v.tenant_id").Order("v.created_at, v.id").Find(&views).Error
+		Joins("JOIN tenants t ON t.id = v.tenant_id").Scopes(onlyIDs("v.id", only)).Order("v.created_at, v.id").Find(&views).Error
 	if err != nil {
 		return nil, fmt.Errorf("volumes の読み込み: %w", err)
 	}

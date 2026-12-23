@@ -62,7 +62,7 @@ func TestLoop_Instrument(test *testing.T) {
 
 		ctx, cancel := context.WithCancel(test.Context())
 		cancel()
-		loop.runStep(ctx, step)
+		loop.runStep(ctx, step.Name(), step.Run)
 
 		for _, span := range recorder.Ended() {
 			if span.Status().Code == codes.Error {

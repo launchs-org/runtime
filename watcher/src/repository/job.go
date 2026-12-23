@@ -29,13 +29,14 @@ type jobView struct {
 }
 
 // ListJobs は、DB にあるすべての job の Workload を、作った順に返す。
-func (repo *WorkloadRepository) ListJobs(ctx context.Context) ([]model.Job, error) {
+// only があれば、その ID のものだけ。
+func (repo *WorkloadRepository) ListJobs(ctx context.Context, only ...sharedmodel.WorkloadID) ([]model.Job, error) {
 	var views []jobView
 	err := repo.db.WithContext(ctx).Table(workloadsTable+" AS w").
 		Select("w.id, w.tenant_id, w.name, w.generation, w.delete_requested_at, w.job_started_at, w.finished_at, w.status, w.reasons, "+
 			"w.observed_generation, w.ready_count, (t.delete_requested_at IS NOT NULL) AS tenant_deleting").
 		Joins("JOIN tenants t ON t.id = w.tenant_id").
-		Where("w.type = ?", string(sharedmodel.WorkloadTypeJob)).Order("w.created_at, w.id").Find(&views).Error
+		Where("w.type = ?", string(sharedmodel.WorkloadTypeJob)).Scopes(onlyIDs("w.id", only)).Order("w.created_at, w.id").Find(&views).Error
 	if err != nil {
 		return nil, fmt.Errorf("job の読み込み: %w", err)
 	}
@@ -57,17 +58,13 @@ func (repo *WorkloadRepository) ListJobs(ctx context.Context) ([]model.Job, erro
 }
 
 // UpdateJobState は、job の状態と結果を1回の更新で書く。結果を記録した行は、変えない。
-func (repo *WorkloadRepository) UpdateJobState(ctx context.Context, id sharedmodel.WorkloadID, state model.JobState) error {
+func (repo *WorkloadRepository) UpdateJobState(ctx context.Context, id sharedmodel.WorkloadID, state model.JobState, event *model.WorkloadEvent) error {
 	reasons, err := json.Marshal(append([]model.Reason{}, state.Reasons...))
 	if err != nil {
 		return fmt.Errorf("reasons の変換: %w", err)
 	}
-	err = repo.db.WithContext(ctx).Table(workloadsTable).Where("id = ? AND finished_at IS NULL", id.String()).Updates(map[string]any{
+	return repo.updateWithEvent(ctx, id, event, func(tx *gorm.DB) *gorm.DB { return tx.Where("finished_at IS NULL") }, map[string]any{
 		"status": state.Status, "reasons": gorm.Expr("?::jsonb", string(reasons)), "ready_count": state.ReadyCount,
 		"observed_generation": state.ObservedGeneration, "exit_code": state.ExitCode, "finished_at": state.FinishedAt,
-	}).Error
-	if err != nil {
-		return fmt.Errorf("job の状態の書き込み: %w", err)
-	}
-	return nil
+	})
 }

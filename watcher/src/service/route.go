@@ -12,7 +12,7 @@ import (
 
 // RouteStore は、Route の読み書き(repository が満たす)。
 type RouteStore interface {
-	List(ctx context.Context) ([]model.Route, error)
+	List(ctx context.Context, only ...sharedmodel.RouteID) ([]model.Route, error)
 	UpdateState(ctx context.Context, id sharedmodel.RouteID, state model.RouteState) error
 	Delete(ctx context.Context, id sharedmodel.RouteID) error
 }
@@ -41,7 +41,20 @@ func (step *RouteStep) Name() string {
 
 // Run は、すべての Route の状態を確かめて書き戻す。1つの失敗で、他を止めない。
 func (step *RouteStep) Run(ctx context.Context) error {
-	routes, err := step.store.List(ctx)
+	return step.observeAll(ctx)
+}
+
+// RunFor は、変わった1つだけを確かめて書き戻す。
+func (step *RouteStep) RunFor(ctx context.Context, change sharedmodel.Change) error {
+	if change.Kind != sharedmodel.ChangeRoute {
+		return nil
+	}
+	return step.observeAll(ctx, sharedmodel.RouteID(change.ID))
+}
+
+// observeAll は、only のもの(無ければ全部)を1つずつ確かめる。
+func (step *RouteStep) observeAll(ctx context.Context, only ...sharedmodel.RouteID) error {
+	routes, err := step.store.List(ctx, only...)
 	if err != nil {
 		return fmt.Errorf("Route の一覧の読み込み: %w", err)
 	}

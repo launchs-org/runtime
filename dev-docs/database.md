@@ -1,6 +1,6 @@
 # DB の設計
 
-最終更新: 2026-12-23 03:51 JST
+最終更新: 2026-12-23 15:26 JST
 
 実行基盤の PostgreSQL のテーブル。設計は `dev-docs/concepts.md`、API は `runner/docs/openapi.yaml` にある。2026-12-19 時点の設計で、今のコード(`deployments` テーブル)はまだこの形になっていない。
 
@@ -197,6 +197,43 @@ Workload の鍵。DB にはハッシュだけを持つ。
 - 使える鍵(`revoked_at` が NULL)は、`(workload_id, spec_version)` ごとに1つ(部分一意索引)。
 - 鍵の文字列は `lk_<鍵の ID>_<32 バイトの base64url>`。後ろは、鍵の ID を `SECRET_ENCRYPTION_KEY` から導いた鍵で HMAC-SHA256 にした値(reconciler が Secret を読まずに、同じ鍵を渡し直せるように)。runner は鍵の ID で行を探し、ハッシュを比べ、`revoked_at` が NULL で、Workload と Tenant が削除中でなく、終わった job でないことを確かめる。値が推測できず十分に長いので、パスワードのような遅いハッシュ(bcrypt など)は使わない。
 - Workload の行を消すと CASCADE で消え、鍵は使えなくなる。使えなくなった鍵の行は、reconciler が、鍵の Secret を消した後に消す。
+
+### workload_events
+
+状態の履歴。状態(`status`、`reasons`、`ready_count`)か、あるべき状態(`generation`)が変わるたびに、watcher が1行足す。`workloads` には今の状態しか無く、いつ落ちて、いつ直ったかが分からないため。
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `bigint`(identity) PK | DB | |
+| `workload_id` | `uuid` FK → workloads CASCADE | watcher | |
+| `time` | `timestamptz` | watcher | watcher が気づいた時刻 |
+| `previous_status` / `previous_ready_count` | `text` / `integer` | watcher | 変わる前の値。初めて見たときは NULL |
+| `status` / `ready_count` | `text` / `integer` | watcher | 変わった後の値 |
+| `count` / `spec_version` / `restart_generation` | `integer` | watcher | 判断に使った、あるべき状態。`job` は `count` と `restart_generation` が NULL |
+| `reasons` | `jsonb` | watcher | `[{code, message}]` |
+
+- `workloads` の状態の更新と、同じトランザクションで足す。更新は、前の値が今の行と同じときだけ行い、直前の1件と同じ中身なら足さない(リーダーが重なっても、同じ変化を2行にしないため)。
+- watcher が 10 分ごとに、`EVENT_RETENTION_DAYS`(既定 30)より古いものと、Workload ごとに新しい方から 1000 件に入らないものを消す。`instance_exits` も同じ。
+- インデックス `(workload_id, time, id)`、`(time)`。一覧の cursor は `(time, id)`。
+
+### instance_exits
+
+終わった Instance の記録。コンテナが終わるたびに1行。消えた Pod の理由と終了コードは、Kubernetes からは読めなくなるため。
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `bigint`(identity) PK | DB | |
+| `workload_id` | `uuid` FK → workloads CASCADE | watcher | |
+| `instance` | `text` | watcher | Pod 名。`logs.instance` と同じ |
+| `spec_version` | `integer` | watcher | |
+| `started_at` | `timestamptz` | watcher | 分からなければ NULL |
+| `finished_at` | `timestamptz` | watcher | |
+| `exit_code` | `integer` | watcher | 分からなければ NULL |
+| `reason` | `text` | watcher | `stopped` / `completed` / `failed` / `oom_killed` / `evicted` / `unknown` |
+
+- 終了コードの分からない終了は、同じ `instance` と `started_at` の行があれば足さない。後から終了コードの分かる方が来たら置き換える(watcher の全台が書くため)。
+- `UNIQUE (workload_id, instance, finished_at)`。watcher の再起動やリーダーの交代で同じ終了をもう一度見ても、1行にする。
+- インデックス `(workload_id, finished_at, id)`、`(finished_at)`。
 
 ### logs
 

@@ -33,11 +33,13 @@ const (
 
 // objectCache は、watch で受け取った、実行基盤の印の付いたものの写し。
 type objectCache struct {
-	mutex     sync.RWMutex
-	informers map[Resource]cache.SharedIndexInformer
+	mutex      sync.RWMutex
+	informers  map[Resource]cache.SharedIndexInformer
+	podHandler PodHandler
+	changeSink ChangeSink
 }
 
-// StartCache は、resources の写しを作り始める。ctx が終わると止まる。リーダーになるたびに呼び、前の写しは捨てる。
+// StartCache は、resources の写しを作り始める。ctx が終わると止まる。もう一度呼ぶと、前の写しは捨てる。
 //
 // 最初の一覧を読み終わるまで待たない。それまでは、model.CachedFirst の中でも API を読む。watch の権限が無いなどで
 // 写しを作れなくても、仕事は止まらず、API を読む回数が増えるだけにするため。
@@ -54,6 +56,7 @@ func (client *Client) StartCache(ctx context.Context, resources ...Resource) {
 			started[resource] = informer
 		}
 	}
+	client.cache.subscribeAll(ctx, started)
 	factory.Start(ctx.Done())
 	client.cache.mutex.Lock()
 	defer client.cache.mutex.Unlock()

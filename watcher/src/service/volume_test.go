@@ -19,7 +19,9 @@ type fakeVolumeStore struct {
 }
 
 // List は決めた一覧を返す。
-func (fake *fakeVolumeStore) List(context.Context) ([]model.Volume, error) { return fake.volumes, nil }
+func (fake *fakeVolumeStore) List(context.Context, ...sharedmodel.VolumeID) ([]model.Volume, error) {
+	return fake.volumes, nil
+}
 
 // UpdateState は記録する。
 func (fake *fakeVolumeStore) UpdateState(_ context.Context, id sharedmodel.VolumeID, _ model.VolumeState) error {
