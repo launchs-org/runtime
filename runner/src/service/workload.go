@@ -1,3 +1,4 @@
+// Package service は、Tenant と Workload の手順を組み立てる。値の決まりは model に置く。
 package service
 
 import (

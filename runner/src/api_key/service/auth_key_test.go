@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/launchs-org/runner/api_key/model"
+	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
 )
@@ -74,13 +75,13 @@ func TestAuthService_AuthenticateWorkloadKey(test *testing.T) {
 		want   error
 		found  int
 	}{
-		{"使えない鍵", &fakeAPIKeyStore{err: model.ErrUnauthorized}, nil, model.ErrUnauthorized, 1},
-		{"ハッシュが違う", &fakeAPIKeyStore{record: model.APIKeyRecord{TokenHash: secret.HashAPIToken("x")}}, nil, model.ErrUnauthorized, 1},
-		{"ハッシュが空", &fakeAPIKeyStore{record: model.APIKeyRecord{TokenHash: []byte{}}}, nil, model.ErrUnauthorized, 1},
-		{"形が違えば DB を見ない", &fakeAPIKeyStore{}, func(token string) string { return token + "x" }, model.ErrUnauthorized, 0},
+		{"使えない鍵", &fakeAPIKeyStore{err: auth.ErrUnauthorized}, nil, auth.ErrUnauthorized, 1},
+		{"ハッシュが違う", &fakeAPIKeyStore{record: model.APIKeyRecord{TokenHash: secret.HashAPIToken("x")}}, nil, auth.ErrUnauthorized, 1},
+		{"ハッシュが空", &fakeAPIKeyStore{record: model.APIKeyRecord{TokenHash: []byte{}}}, nil, auth.ErrUnauthorized, 1},
+		{"形が違えば DB を見ない", &fakeAPIKeyStore{}, func(token string) string { return token + "x" }, auth.ErrUnauthorized, 0},
 		{"形は正しいが作り物の鍵は DB を見ない", &fakeAPIKeyStore{}, func(token string) string {
 			return token[:len(token)-43] + strings.Repeat("A", 43)
-		}, model.ErrUnauthorized, 0},
+		}, auth.ErrUnauthorized, 0},
 		{"DB の失敗は 401 にしない", &fakeAPIKeyStore{err: failure}, nil, failure, 1},
 	}
 	for _, testCase := range cases {
@@ -90,7 +91,7 @@ func TestAuthService_AuthenticateWorkloadKey(test *testing.T) {
 				token = testCase.change(token)
 			}
 			principal, err := svc.Authenticate(test.Context(), token)
-			if !errors.Is(err, testCase.want) || principal.Kind != "" || testCase.store.found != testCase.found {
+			if !errors.Is(err, testCase.want) || principal.IsPaaS() || principal.KeyID() != "" || testCase.store.found != testCase.found {
 				test.Errorf("%v のはずが %v でした(DB を %d 回)", testCase.want, err, testCase.store.found)
 			}
 			if err != nil && strings.Contains(err.Error(), token) {
@@ -111,9 +112,9 @@ func TestAuthService_Authorize(test *testing.T) {
 		want   error
 	}{
 		{"許した対象", &fakeAPIKeyStore{tenantID: testKeyTenantID, name: "api"}, rule.ActionScale, nil},
-		{"許していない操作", &fakeAPIKeyStore{tenantID: testKeyTenantID, name: "api"}, rule.ActionRead, model.ErrForbidden},
-		{"別の Tenant の同じ name", &fakeAPIKeyStore{tenantID: "other", name: "api"}, rule.ActionScale, model.ErrForbidden},
-		{"無い Workload", &fakeAPIKeyStore{targetErr: rule.ErrWorkloadNotFound}, rule.ActionScale, model.ErrForbidden},
+		{"許していない操作", &fakeAPIKeyStore{tenantID: testKeyTenantID, name: "api"}, rule.ActionRead, auth.ErrForbidden},
+		{"別の Tenant の同じ name", &fakeAPIKeyStore{tenantID: "other", name: "api"}, rule.ActionScale, auth.ErrForbidden},
+		{"無い Workload", &fakeAPIKeyStore{targetErr: rule.ErrWorkloadNotFound}, rule.ActionScale, auth.ErrForbidden},
 		{"DB の失敗", &fakeAPIKeyStore{targetErr: failure}, rule.ActionScale, failure},
 	}
 	for _, testCase := range cases {
@@ -129,7 +130,7 @@ func TestAuthService_Authorize(test *testing.T) {
 	}
 	// PaaS の鍵は、対象を調べずに通す(無い Workload は、後の処理が 404 にする)
 	svc, _ := newKeyAuth(test, &fakeAPIKeyStore{targetErr: failure})
-	if err := svc.Authorize(test.Context(), model.NewPaaSPrincipal(), rule.ActionScale, "w-1"); err != nil {
+	if err := svc.Authorize(test.Context(), auth.NewPaaSPrincipal(), rule.ActionScale, "w-1"); err != nil {
 		test.Errorf("PaaS の鍵は通るはずが %v でした", err)
 	}
 }

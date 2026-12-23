@@ -50,7 +50,7 @@
 |---|---|---|
 | クラスタの ID があれば作れる。空と空白だけは断る | ある | `shared/model/cluster_test.go` |
 | 記録したクラスタと同じなら通り、違えば `ErrClusterMismatch` | ある | 同上 |
-| PaaS の鍵は 32 文字以上で作れる。31 文字と空は断る | ある | `runner/src/model/principal_test.go` |
+| PaaS の鍵は 32 文字以上で作れる。31 文字と空は断る | ある | `runner/src/api_key/model/key_test.go` |
 | PaaS の鍵は同じ文字列だけ合う(短い、長い、中身が違うものは合わない) | ある | 同上 |
 | Kubernetes のバージョン: 1.31 は断る、1.32 と 1.35 は通る、1.36 は断る | ある | `00a-k8s-version.md` |
 | Kubernetes のバージョン: `v1.34.1+k3s1` のような形を読める。読めない文字列は断る | ある | `00a-k8s-version.md` |
@@ -59,7 +59,7 @@
 
 | ケース | 状態 | テスト |
 |---|---|---|
-| runner: PaaS の鍵なら PaaS として通る。空、違う、1 文字短い鍵は `ErrUnauthorized` | ある | `runner/src/service/auth_test.go` |
+| runner: PaaS の鍵なら PaaS として通る。空、違う、1 文字短い鍵は `ErrUnauthorized` | ある | `runner/src/api_key/service/auth_test.go` |
 | migrate: マイグレーション → ID の取得 → 記録 → 確認の順に行う | ある | `migrate/src/service/migrate_test.go` |
 | migrate: マイグレーションに失敗したら、クラスタには触れない | ある | 同上 |
 | migrate: クラスタが違えば、または ID が取れなければエラー | ある | 同上 |

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -52,7 +53,7 @@ type SpecInput struct {
 	TimeoutSeconds       *int              // 同上
 	HealthCheck          *HealthCheckInput // null と省略は nil。{} は、中身の無い入力(省略と同じ)
 	Mounts               []MountInput
-	APIPermissions       []PermissionInput
+	APIPermissions       []auth.PermissionInput
 	ImagePullAuthGiven   bool // 後で作る項目
 }
 
@@ -74,7 +75,7 @@ type Spec struct {
 	deployTimeoutSeconds int  // long_running だけ。job は 0
 	retries              *int // job だけ
 	timeoutSeconds       *int // job だけ
-	permissions          []Permission
+	permissions          []auth.Permission
 	createdAt            time.Time
 }
 
@@ -109,7 +110,7 @@ func newSpec(list *problemList, prefix string, input SpecInput, limits Limits, k
 		resources: newResources(list, fieldPath(prefix, "resources"), input.Resources, limits),
 	}
 	spec.mounts = newMounts(list, fieldPath(prefix, "mounts"), input.Mounts, spec.files)
-	spec.permissions = newPermissions(list, fieldPath(prefix, "api_permissions"), input.APIPermissions)
+	spec.permissions = auth.NewPermissions(&list.Problems, fieldPath(prefix, "api_permissions"), input.APIPermissions)
 	checkCommand(list, prefix, input)
 	spec.stopGraceSeconds = pickSeconds(list, fieldPath(prefix, "stop_grace_seconds"), input.StopGraceSeconds,
 		secondsRange{fallback: DefaultStopGraceSeconds, minimum: 0, maximum: maxStopGraceSeconds})
@@ -283,3 +284,6 @@ func (spec Spec) DeployTimeoutSeconds() int { return spec.deployTimeoutSeconds }
 
 // CreatedAt は作った時刻を返す。
 func (spec Spec) CreatedAt() time.Time { return spec.createdAt }
+
+// APIPermissions は、この版の Workload が、実行基盤の API でできることを返す。
+func (spec Spec) APIPermissions() []auth.Permission { return spec.permissions }

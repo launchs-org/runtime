@@ -76,7 +76,7 @@
 | Docker | 4つの `Dockerfile` | digest で固定、3つのステージ、`HEALTHCHECK`、ラベル。ヘルスチェックは各 `src/main.go` の `healthcheck` サブコマンド |
 | Taskfile | `Taskfile.yml` | `lint` に hadolint と openapi の検査を足す。`service:new` を足す |
 | Claude の hook | `.claude/hooks/` | `stop_check.py`(Stop)、`session_start.py`(SessionStart)、API の文書の確認(Stop の中に入れる) |
-| 今のコードの直し | 各サービス | `wire.go` に組み立てを移す。reconciler と watcher の共通の loop と ClusterRepository を `shared` に移した(`shared/service`、`shared/database`)。型、テスト、コメントを新しい規約に合わせる。`runner/src/model/principal.go` の鍵などを値の型にする |
+| 今のコードの直し | 各サービス | `wire.go` に組み立てを移す。reconciler と watcher の共通の loop と ClusterRepository を `shared` に移した(`shared/service`、`shared/database`)。型、テスト、コメントを新しい規約に合わせる。`runner/src/api_key/model/key.go` の鍵などを値の型にする |
 | CI | `.github/workflows/ci.yml` | 新しい確認は `task check` に入るので、変更は不要(`image:scan` に Docker のビルドの test ステージが入る) |
 
 ## 受け入れ条件

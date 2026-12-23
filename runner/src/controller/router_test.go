@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 )
@@ -19,11 +20,11 @@ type fakeAuthenticator struct {
 	validToken string
 }
 
-func (fake fakeAuthenticator) Authenticate(_ context.Context, token string) (model.Principal, error) {
+func (fake fakeAuthenticator) Authenticate(_ context.Context, token string) (auth.Principal, error) {
 	if token == fake.validToken {
-		return model.Principal{Kind: model.PrincipalPaaS}, nil
+		return auth.NewPaaSPrincipal(), nil
 	}
-	return model.Principal{}, model.ErrUnauthorized
+	return auth.Principal{}, auth.ErrUnauthorized
 }
 
 type fakePinger struct {

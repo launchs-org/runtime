@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	apikeymodel "github.com/launchs-org/runner/api_key/model"
+	apikeyservice "github.com/launchs-org/runner/api_key/service"
 	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/controller"
 	"github.com/launchs-org/runner/model"
@@ -157,7 +159,7 @@ func newAPIHarnessOpening(test *testing.T, images service.ImageResolver, sealer 
 	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	test.Cleanup(func() { slog.SetDefault(previous) })
 
-	key, err := model.NewPaaSKey(testPaaSKey())
+	key, err := apikeymodel.NewPaaSKey(testPaaSKey())
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -168,7 +170,7 @@ func newAPIHarnessOpening(test *testing.T, images service.ImageResolver, sealer 
 		Now:    func() time.Time { return time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC) },
 		Limits: model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600, MaxJobRetries: 10, MaxJobTimeoutSeconds: 86400},
 	})
-	router := controller.NewRouter(controller.NewHealthController(okPinger{}, okPinger{}), controller.Access{Authenticator: service.NewAuthService(key, nil, nil)}, controller.Controllers{Tenants: controller.NewTenantController(nil), Workloads: controller.NewWorkloadController(workloads, model.ClusterDomain{}), Instances: controller.NewInstanceController(nil)})
+	router := controller.NewRouter(controller.NewHealthController(okPinger{}, okPinger{}), controller.Access{Authenticator: apikeyservice.NewAuthService(key, nil, nil)}, controller.Controllers{Tenants: controller.NewTenantController(nil), Workloads: controller.NewWorkloadController(workloads, model.ClusterDomain{}), Instances: controller.NewInstanceController(nil)})
 	return &apiHarness{router: router, store: store, logs: logs, images: swappable}
 }
 

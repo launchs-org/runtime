@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
+	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -89,7 +90,7 @@ func (fixture *workloadFixture) build(test *testing.T, tenantID sharedmodel.Tena
 	count := 2
 	request, err := model.NewWorkloadRequest(model.WorkloadInput{Name: name, Type: "long_running", Count: &count, Spec: model.SpecInput{
 		Image:          "nginx:1.27",
-		APIPermissions: []model.PermissionInput{{Action: "workload.read", Workload: "*"}},
+		APIPermissions: []auth.PermissionInput{{Action: "workload.read", Workload: "*"}},
 		Command:        []string{"nginx"},
 		Env:            []model.EnvInput{{Name: "PLAIN", Value: plain("visible")}, {Name: "TOKEN", Value: plain("plain-s3cr3t"), Secret: true}},
 		Files:          []model.FileInput{{Path: "/etc/key", Content: plain("file-s3cr3t"), Secret: true}},

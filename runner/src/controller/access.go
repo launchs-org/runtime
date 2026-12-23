@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
-	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -18,12 +18,12 @@ import (
 // 鍵を確かめるのはつなぐときだけなので、使えなくした鍵で、いつまでもつながり続けないようにするため。
 const keyFollowDuration = 5 * time.Minute
 
-// Authorizer は、呼び出し元がその Workload に操作をしてよいかを確かめる(service.AuthService が満たす)。
+// Authorizer は、呼び出し元がその Workload に操作をしてよいかを確かめる(api_key/service の AuthService が満たす)。
 type Authorizer interface {
-	Authorize(ctx context.Context, principal model.Principal, action rule.Action, id sharedmodel.WorkloadID) error
+	Authorize(ctx context.Context, principal auth.Principal, action rule.Action, id sharedmodel.WorkloadID) error
 }
 
-// KeyLimiter は、Workload の鍵ごとに、呼び出し回数と追尾の数を制限する(service.KeyLimiter が満たす)。
+// KeyLimiter は、Workload の鍵ごとに、呼び出し回数と追尾の数を制限する(api_key/service の KeyLimiter が満たす)。
 type KeyLimiter interface {
 	Allow(keyID string) (retryAfterSeconds int, allowed bool)
 	StartFollow(keyID string) bool
@@ -136,23 +136,23 @@ func (access Access) requireAuth(paas, workloadKey http.Handler) http.Handler {
 }
 
 // authenticate は、鍵を確かめる。通らなければ応答を書いて false を返す。
-func (access Access) authenticate(writer http.ResponseWriter, request *http.Request) (model.Principal, bool) {
+func (access Access) authenticate(writer http.ResponseWriter, request *http.Request) (auth.Principal, bool) {
 	token, found := bearerToken(request)
 	if !found {
 		unauthorized(writer)
-		return model.Principal{}, false
+		return auth.Principal{}, false
 	}
 	principal, err := access.Authenticator.Authenticate(request.Context(), token)
 	switch {
 	case err == nil:
 		return principal, true
-	case errors.Is(err, model.ErrUnauthorized):
+	case errors.Is(err, auth.ErrUnauthorized):
 		unauthorized(writer)
 	default:
 		// DB を読めないのを 401 にすると、正しい鍵を捨てさせてしまう
 		web.WriteCommonError(request.Context(), writer, err)
 	}
-	return model.Principal{}, false
+	return auth.Principal{}, false
 }
 
 // forbidden は、Workload の鍵では使えない API に 403 を返す。

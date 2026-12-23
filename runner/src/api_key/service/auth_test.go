@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/api_key/model"
+	"github.com/launchs-org/runner/base/auth"
 )
 
 func TestAuthService_Authenticate(test *testing.T) {
@@ -23,7 +24,7 @@ func TestAuthService_Authenticate(test *testing.T) {
 		test.Fatalf("PaaS の鍵なら PaaS として通るはずが %+v, %v でした", principal, err)
 	}
 	for _, token := range []string{"", "wrong", strings.Repeat("p", 39)} {
-		if _, err := svc.Authenticate(ctx, token); !errors.Is(err, model.ErrUnauthorized) {
+		if _, err := svc.Authenticate(ctx, token); !errors.Is(err, auth.ErrUnauthorized) {
 			test.Errorf("鍵 %q は ErrUnauthorized のはずが %v でした", token, err)
 		}
 	}

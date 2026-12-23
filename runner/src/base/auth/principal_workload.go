@@ -1,4 +1,4 @@
-package model
+package auth
 
 import (
 	"slices"
@@ -7,17 +7,9 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// APIKeyRecord は、DB から読んだ、使える Workload の鍵と、その版の権限。
-type APIKeyRecord struct {
-	ID          string
-	TokenHash   []byte
-	TenantID    sharedmodel.TenantID
-	Permissions []sharedmodel.PermissionRecord
-}
-
-// NewWorkloadPrincipal は、Workload の鍵で認証を通った呼び出し元を作る。ハッシュは、呼ぶ前に確かめておく。
-func NewWorkloadPrincipal(record APIKeyRecord) Principal {
-	return Principal{Kind: PrincipalWorkload, keyID: record.ID, tenantID: record.TenantID, permissions: RestorePermissions(record.Permissions)}
+// NewWorkloadPrincipal は、Workload の鍵で認証を通った呼び出し元を作る。鍵は、呼ぶ前に確かめておく。
+func NewWorkloadPrincipal(keyID string, tenantID sharedmodel.TenantID, permissions []sharedmodel.PermissionRecord) Principal {
+	return Principal{kind: principalWorkload, keyID: keyID, tenantID: tenantID, permissions: RestorePermissions(permissions)}
 }
 
 // KeyID は、Workload の鍵の ID を返す。PaaS の鍵なら空。
@@ -29,7 +21,7 @@ func (principal Principal) Allows(action rule.Action, tenantID sharedmodel.Tenan
 	if principal.IsPaaS() {
 		return true
 	}
-	return principal.Kind == PrincipalWorkload && principal.tenantID == tenantID &&
+	return principal.kind == principalWorkload && principal.tenantID == tenantID &&
 		slices.ContainsFunc(principal.permissions, func(permission Permission) bool {
 			return permission.action == action && (permission.workload == anyWorkload || permission.workload == name)
 		})
@@ -41,7 +33,7 @@ func (principal Principal) ReadableNames(tenantID sharedmodel.TenantID) ([]strin
 	if principal.Allows(rule.ActionRead, tenantID, anyWorkload) {
 		return nil, nil
 	}
-	if principal.Kind != PrincipalWorkload || principal.tenantID != tenantID {
+	if principal.kind != principalWorkload || principal.tenantID != tenantID {
 		return nil, ErrForbidden
 	}
 	var names []string
