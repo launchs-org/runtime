@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
@@ -112,7 +113,7 @@ func TestAuthService_Authorize(test *testing.T) {
 		{"許した対象", &fakeAPIKeyStore{tenantID: testKeyTenantID, name: "api"}, model.ActionScale, nil},
 		{"許していない操作", &fakeAPIKeyStore{tenantID: testKeyTenantID, name: "api"}, model.ActionRead, model.ErrForbidden},
 		{"別の Tenant の同じ name", &fakeAPIKeyStore{tenantID: "other", name: "api"}, model.ActionScale, model.ErrForbidden},
-		{"無い Workload", &fakeAPIKeyStore{targetErr: model.ErrWorkloadNotFound}, model.ActionScale, model.ErrForbidden},
+		{"無い Workload", &fakeAPIKeyStore{targetErr: rule.ErrWorkloadNotFound}, model.ActionScale, model.ErrForbidden},
 		{"DB の失敗", &fakeAPIKeyStore{targetErr: failure}, model.ActionScale, failure},
 	}
 	for _, testCase := range cases {

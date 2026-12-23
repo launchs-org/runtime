@@ -348,7 +348,7 @@ func TestWorkloadRepository_UpdateStates(test *testing.T) {
 	fixture := newWorkloadFixture(test)
 	tenant := fixture.createTenant(test, 10)
 	workload := fixture.create(test, tenant.ID(), "api")
-	if _, err := fixture.repo.Update(test.Context(), "00000000-0000-7000-8000-000000000000", func(*model.Workload) error { return nil }); !errors.Is(err, model.ErrWorkloadNotFound) {
+	if _, err := fixture.repo.Update(test.Context(), "00000000-0000-7000-8000-000000000000", func(*model.Workload) error { return nil }); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("無ければ ErrWorkloadNotFound のはずが %v でした", err)
 	}
 	boom := errors.New("変更の失敗")
@@ -479,10 +479,10 @@ func TestWorkloadRepository_Specs(test *testing.T) {
 	if _, err := fixture.repo.GetSpec(test.Context(), workload.ID(), 9); !errors.Is(err, model.ErrSpecNotFound) {
 		test.Errorf("無い版は ErrSpecNotFound のはずが %v でした", err)
 	}
-	if _, err := fixture.repo.GetSpec(test.Context(), "00000000-0000-7000-8000-000000000000", 1); !errors.Is(err, model.ErrWorkloadNotFound) {
+	if _, err := fixture.repo.GetSpec(test.Context(), "00000000-0000-7000-8000-000000000000", 1); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("無い Workload は ErrWorkloadNotFound のはずが %v でした", err)
 	}
-	if _, _, err := fixture.repo.ListSpecs(test.Context(), "00000000-0000-7000-8000-000000000000", nil, 2, 1<<20); !errors.Is(err, model.ErrWorkloadNotFound) {
+	if _, _, err := fixture.repo.ListSpecs(test.Context(), "00000000-0000-7000-8000-000000000000", nil, 2, 1<<20); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("無い Workload は ErrWorkloadNotFound のはずが %v でした", err)
 	}
 	spec, err := fixture.repo.GetSpec(test.Context(), workload.ID(), 1)

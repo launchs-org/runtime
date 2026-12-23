@@ -11,7 +11,7 @@ import (
 type RouteTarget struct {
 	Type     sharedmodel.WorkloadType
 	Deleting bool
-	Ports    []PortRecord // 今の版のポート
+	Ports    []sharedmodel.PortRecord // 今の版のポート
 }
 
 // Accept は、この Workload の port に Route を向けてよいかを確かめる。
@@ -21,7 +21,7 @@ func (target RouteTarget) Accept(port string) error {
 	case target.Type != sharedmodel.WorkloadTypeLongRunning:
 		return ErrRouteTargetIsJob
 	case target.Deleting:
-		return ErrWorkloadDeleting
+		return rule.ErrWorkloadDeleting
 	case !hasHTTPPort(target.Ports, port):
 		return rule.NewInputError("port", "向け先の今の版に、この name の http のポートがありません")
 	default:
@@ -30,19 +30,8 @@ func (target RouteTarget) Accept(port string) error {
 }
 
 // hasHTTPPort は、ports に、その name の http のポートがあるかを返す。
-func hasHTTPPort(ports []PortRecord, name string) bool {
-	return slices.ContainsFunc(ports, func(port PortRecord) bool {
-		return port.Name == name && port.Protocol == string(ProtocolHTTP)
+func hasHTTPPort(ports []sharedmodel.PortRecord, name string) bool {
+	return slices.ContainsFunc(ports, func(port sharedmodel.PortRecord) bool {
+		return port.Name == name && port.Protocol == string(sharedmodel.ProtocolHTTP)
 	})
-}
-
-// CheckRoutedPorts は、これから動かす版の ports に、Route が使っているポート(routed)がすべてあるかを確かめる。
-// 無くなるか http でなくなれば ErrPortUsedByRoute。
-func CheckRoutedPorts(routed []string, ports []PortRecord) error {
-	for _, name := range routed {
-		if !hasHTTPPort(ports, name) {
-			return ErrPortUsedByRoute
-		}
-	}
-	return nil
 }

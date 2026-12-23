@@ -138,7 +138,7 @@ func TestWorkloadRepository_DeployRefusals(test *testing.T) {
 		}); err != nil {
 			test.Fatal(err)
 		}
-		if _, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, plan); !errors.Is(err, model.ErrWorkloadDeleting) {
+		if _, err := fixture.repo.Deploy(test.Context(), workload.ID(), nil, plan); !errors.Is(err, rule.ErrWorkloadDeleting) {
 			test.Errorf("ErrWorkloadDeleting のはずが %v でした", err)
 		}
 		if countRows(test, fixture.db, "specs", "workload_id = ?", workload.ID().String()) != 1 {
@@ -155,10 +155,10 @@ func TestWorkloadRepository_DeployRefusals(test *testing.T) {
 		}
 	})
 	test.Run("Workload が無ければ ErrWorkloadNotFound", func(test *testing.T) {
-		if _, err := fixture.repo.Deploy(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", nil, plan); !errors.Is(err, model.ErrWorkloadNotFound) {
+		if _, err := fixture.repo.Deploy(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", nil, plan); !errors.Is(err, rule.ErrWorkloadNotFound) {
 			test.Errorf("ErrWorkloadNotFound のはずが %v でした", err)
 		}
-		if _, err := fixture.repo.Rollback(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", 1, nil); !errors.Is(err, model.ErrWorkloadNotFound) {
+		if _, err := fixture.repo.Rollback(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", 1, nil); !errors.Is(err, rule.ErrWorkloadNotFound) {
 			test.Errorf("巻き戻しも ErrWorkloadNotFound のはずが %v でした", err)
 		}
 	})

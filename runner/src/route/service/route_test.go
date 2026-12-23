@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/route/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 

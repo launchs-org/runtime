@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	"github.com/launchs-org/runner/service"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -39,7 +40,7 @@ func (fake *memoryStore) Deploy(_ context.Context, id sharedmodel.WorkloadID, _ 
 		fake.workloads[index] = change.Workload
 		return change.Workload, nil
 	}
-	return model.Workload{}, model.ErrWorkloadNotFound
+	return model.Workload{}, rule.ErrWorkloadNotFound
 }
 
 // Rollback は、指定した版の行を change に渡し、保存する。
@@ -61,7 +62,7 @@ func (fake *memoryStore) Rollback(_ context.Context, id sharedmodel.WorkloadID, 
 		fake.workloads[index] = workload
 		return workload, nil
 	}
-	return model.Workload{}, model.ErrWorkloadNotFound
+	return model.Workload{}, rule.ErrWorkloadNotFound
 }
 
 // deployBody は、秘密の値(canaryValue())を env と files に持つ、デプロイの本文を作る。plain は、秘密でない env の値。

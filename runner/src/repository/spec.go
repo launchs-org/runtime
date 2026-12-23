@@ -8,12 +8,13 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/table"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// ensureWorkload は、Workload があることを確かめる。無ければ model.ErrWorkloadNotFound。
+// ensureWorkload は、Workload があることを確かめる。無ければ rule.ErrWorkloadNotFound。
 // Spec が無いことと、Workload が無いことを、API で区別するため。
 func ensureWorkload(db *gorm.DB, id sharedmodel.WorkloadID) error {
 	var found struct {
@@ -21,12 +22,12 @@ func ensureWorkload(db *gorm.DB, id sharedmodel.WorkloadID) error {
 	}
 	err := db.Table("workloads").Select("id").Where("id = ?", id.String()).Take(&found).Error
 	if err != nil {
-		return table.MissingAs(err, model.ErrWorkloadNotFound, "workloads の確認")
+		return table.MissingAs(err, rule.ErrWorkloadNotFound, "workloads の確認")
 	}
 	return nil
 }
 
-// GetSpec は Spec の1つの版を読む。版が無ければ model.ErrSpecNotFound、Workload が無ければ model.ErrWorkloadNotFound。
+// GetSpec は Spec の1つの版を読む。版が無ければ model.ErrSpecNotFound、Workload が無ければ rule.ErrWorkloadNotFound。
 func (repo *WorkloadRepository) GetSpec(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Spec, error) {
 	db := repo.db.WithContext(ctx)
 	if err := ensureWorkload(db, id); err != nil {
@@ -64,7 +65,7 @@ const specSizesSQL = `SELECT version,
 	+ COALESCE((SELECT SUM(octet_length(item->>'content')) FROM jsonb_array_elements(COALESCE(files, '[]'::jsonb)) AS item), 0) AS content_bytes
 	FROM specs WHERE workload_id = ? AND (? = 0 OR version < ?) ORDER BY version DESC LIMIT ?`
 
-// ListSpecs は、版の新しい順に、cursor の次から読む。Workload が無ければ model.ErrWorkloadNotFound。
+// ListSpecs は、版の新しい順に、cursor の次から読む。Workload が無ければ rule.ErrWorkloadNotFound。
 // 件数は最大 limit 件で、中身(env の値と files の中身)の合計が maxContentBytes を超えるところで切る(最低 1 件は返す)。
 // 大きい Spec が並んでも、1回の応答と読み込みが大きくならないようにするため。
 // 続きがある(件数か大きさで切った)ときは、2つ目の戻り値が true。

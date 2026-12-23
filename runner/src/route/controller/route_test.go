@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/route/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -72,38 +72,25 @@ func TestRouteController_API(test *testing.T) {
 		{"他の Tenant の host", http.MethodPost, many, `{}`, model.ErrHostTaken, http.StatusConflict, "host_taken"},
 		{"同じ host と path", http.MethodPost, many, `{}`, model.ErrRouteConflict, http.StatusConflict, "route_conflict"},
 		{"job", http.MethodPost, many, `{}`, model.ErrRouteTargetIsJob, http.StatusConflict, "route_target_not_long_running"},
-		{"向け先が無い", http.MethodPost, many, `{}`, model.ErrWorkloadNotFound, http.StatusNotFound, "Workload"},
-		{"向け先が削除中", http.MethodPost, many, `{}`, model.ErrWorkloadDeleting, http.StatusConflict, "deleting"},
+		{"向け先が無い", http.MethodPost, many, `{}`, rule.ErrWorkloadNotFound, http.StatusNotFound, "Workload"},
+		{"向け先が削除中", http.MethodPost, many, `{}`, rule.ErrWorkloadDeleting, http.StatusConflict, "deleting"},
 		{"一覧の Tenant が無い", http.MethodGet, many, "", rule.ErrTenantNotFound, http.StatusNotFound, "not_found"},
 		{"一覧の limit", http.MethodGet, many + "?limit=0", "", nil, http.StatusBadRequest, "limit"},
 		{"一覧の workload_id", http.MethodGet, many + "?workload_id=x", "", nil, http.StatusBadRequest, "workload_id"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
-				Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
-				Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(&fakeLogService{}, nil, nil),
-				Routes: NewRouteController(&fakeRouteService{err: testCase.err}),
-			})
+			mux := http.NewServeMux()
+			for _, route := range NewRouteController(&fakeRouteService{err: testCase.err}).Routes() {
+				mux.HandleFunc(route.Pattern, route.Handler)
+			}
 			request := httptest.NewRequestWithContext(test.Context(), testCase.method, testCase.path, strings.NewReader(testCase.body))
-			request.Header.Set("Authorization", "Bearer "+testToken)
 			request.Header.Set("Content-Type", "application/json")
 			recorder := httptest.NewRecorder()
-			router.ServeHTTP(recorder, request)
+			mux.ServeHTTP(recorder, request)
 			if recorder.Code != testCase.status || !strings.Contains(recorder.Body.String(), testCase.want) {
 				test.Errorf("%d と %s のはずが %d %s でした", testCase.status, testCase.want, recorder.Code, recorder.Body.String())
 			}
 		})
-	}
-}
-
-// TestRouteController_WorkloadConflicts は、Route のために断った Workload の操作の code を確かめる。
-func TestRouteController_WorkloadConflicts(test *testing.T) {
-	for want, err := range map[string]error{"route_targets_workload": model.ErrRouteTargetsWorkload, "port_used_by_route": model.ErrPortUsedByRoute} {
-		recorder := httptest.NewRecorder()
-		writeWorkloadError(test.Context(), recorder, err)
-		if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), `"`+want+`"`) {
-			test.Errorf("409 %s のはずが %d %s でした", want, recorder.Code, recorder.Body.String())
-		}
 	}
 }

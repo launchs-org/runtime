@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 )
 
@@ -51,8 +52,8 @@ func TestHistoryController_List(test *testing.T) {
 		{"終わった Instance", workload + "/instance-exits?limit=5", nil, 200, `{"items":[{"instance":"web-1","spec_version":2,"started_at":null,"finished_at":"2026-12-23T06:12:18Z","exit_code":null,"reason":"unknown"}],"next_cursor":null}`, 5},
 		{"limit が範囲の外", workload + "/events?limit=1001", nil, 400, "limit", 0},
 		{"cursor が壊れている", workload + "/instance-exits?cursor=x", nil, 400, "cursor", 0},
-		{"Workload が無い", workload + "/events", model.ErrWorkloadNotFound, 404, "", 100},
-		{"終わった Instance で Workload が無い", workload + "/instance-exits", model.ErrWorkloadNotFound, 404, "", 100},
+		{"Workload が無い", workload + "/events", rule.ErrWorkloadNotFound, 404, "", 100},
+		{"終わった Instance で Workload が無い", workload + "/instance-exits", rule.ErrWorkloadNotFound, 404, "", 100},
 		{"ID の形でない", "/api/v1/workloads/x/events", nil, 404, "", 0},
 	}
 	for _, testCase := range cases {

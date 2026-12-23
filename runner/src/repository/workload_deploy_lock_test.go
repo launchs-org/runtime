@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 )
 
@@ -211,5 +212,5 @@ func TestWorkloadRepository_DeployAfterDelete(test *testing.T) {
 
 // isDeleting は、エラーが削除中の Workload を断るものかを返す。
 func isDeleting(err error) bool {
-	return errors.Is(err, model.ErrWorkloadDeleting)
+	return errors.Is(err, rule.ErrWorkloadDeleting)
 }

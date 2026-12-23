@@ -41,7 +41,7 @@ func TestWorkload_Restart(test *testing.T) {
 	test.Run("削除中は断り、何も変えない", func(test *testing.T) {
 		workload := deployTarget(test)
 		workload.RequestDelete(testNow())
-		if err := workload.Restart(later); !errors.Is(err, ErrWorkloadDeleting) || *workload.Record().RestartGeneration != 0 {
+		if err := workload.Restart(later); !errors.Is(err, rule.ErrWorkloadDeleting) || *workload.Record().RestartGeneration != 0 {
 			test.Errorf("ErrWorkloadDeleting で変わらないはずが %v でした", err)
 		}
 	})

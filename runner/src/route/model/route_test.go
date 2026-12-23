@@ -175,7 +175,7 @@ func TestRoute_RequestDelete(test *testing.T) {
 
 // TestRouteTarget_Accept は、向けられる相手を確かめる。
 func TestRouteTarget_Accept(test *testing.T) {
-	ports := []PortRecord{{Name: "web", Port: 80, Protocol: "http"}, {Name: "db", Port: 81, Protocol: "tcp"}}
+	ports := []sharedmodel.PortRecord{{Name: "web", Port: 80, Protocol: "http"}, {Name: "db", Port: 81, Protocol: "tcp"}}
 	cases := []struct {
 		name    string
 		target  RouteTarget
@@ -187,7 +187,7 @@ func TestRouteTarget_Accept(test *testing.T) {
 		{name: "tcp のポート", target: RouteTarget{Type: sharedmodel.WorkloadTypeLongRunning, Ports: ports}, port: "db", invalid: true},
 		{name: "無いポート", target: RouteTarget{Type: sharedmodel.WorkloadTypeLongRunning, Ports: ports}, port: "x", invalid: true},
 		{name: "job", target: RouteTarget{Type: sharedmodel.WorkloadTypeJob, Ports: ports}, port: "web", failure: ErrRouteTargetIsJob},
-		{name: "削除中", target: RouteTarget{Type: sharedmodel.WorkloadTypeLongRunning, Deleting: true, Ports: ports}, port: "web", failure: ErrWorkloadDeleting},
+		{name: "削除中", target: RouteTarget{Type: sharedmodel.WorkloadTypeLongRunning, Deleting: true, Ports: ports}, port: "web", failure: rule.ErrWorkloadDeleting},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -197,11 +197,5 @@ func TestRouteTarget_Accept(test *testing.T) {
 				test.Errorf("%v(入力の誤り %v)のはずが %v でした", testCase.failure, testCase.invalid, err)
 			}
 		})
-	}
-	if err := CheckRoutedPorts([]string{"web"}, ports); err != nil {
-		test.Errorf("ポートが残っていれば通るはずが %v でした", err)
-	}
-	if err := CheckRoutedPorts([]string{"web", "db"}, ports); !errors.Is(err, ErrPortUsedByRoute) {
-		test.Errorf("http でなくなったら ErrPortUsedByRoute のはずが %v でした", err)
 	}
 }

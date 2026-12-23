@@ -64,9 +64,9 @@ func TestWorkloadController_DeployRejects(test *testing.T) {
 		{"env と files が大きすぎれば 400 spec_too_large(場所に spec. が付かない)", `{"image":"a"}`, model.ErrSpecTooLarge, 400, web.CodeSpecTooLarge, "env", true},
 		{"イメージが無ければ 400 image_not_found(場所は image)", `{"image":"a"}`, model.ErrImageNotFound, 400, web.CodeImageNotFound, "image", true},
 		{"レジストリに問い合わせられなければ 502", `{"image":"a"}`, model.ErrRegistryUnavailable, 502, web.CodeRegistryUnavailable, "", true},
-		{"削除中なら 409 deleting", `{"image":"a"}`, model.ErrWorkloadDeleting, 409, web.CodeDeleting, "", true},
+		{"削除中なら 409 deleting", `{"image":"a"}`, rule.ErrWorkloadDeleting, 409, web.CodeDeleting, "", true},
 		{"Tenant が削除中なら 409 deleting", `{"image":"a"}`, rule.ErrTenantDeleting, 409, web.CodeDeleting, "", true},
-		{"Workload が無ければ 404", `{"image":"a"}`, model.ErrWorkloadNotFound, 404, web.CodeNotFound, "", true},
+		{"Workload が無ければ 404", `{"image":"a"}`, rule.ErrWorkloadNotFound, 404, web.CodeNotFound, "", true},
 		{"想定外のエラーは 500 で、中身を出さない", `{"image":"a"}`, errors.New("password=hunter2"), 500, web.CodeInternal, "", true},
 	}
 	for _, testCase := range cases {
@@ -99,9 +99,9 @@ func TestWorkloadController_Restart(test *testing.T) {
 		wantCalled bool
 	}{
 		{"受け付けたら 202", path, nil, 202, "", true},
-		{"削除中なら 409 deleting", path, model.ErrWorkloadDeleting, 409, web.CodeDeleting, true},
+		{"削除中なら 409 deleting", path, rule.ErrWorkloadDeleting, 409, web.CodeDeleting, true},
 		{"job なら 409 not_supported_for_job", path, model.ErrNotSupportedForJob, 409, web.CodeNotSupportedForJob, true},
-		{"無ければ 404", path, model.ErrWorkloadNotFound, 404, web.CodeNotFound, true},
+		{"無ければ 404", path, rule.ErrWorkloadNotFound, 404, web.CodeNotFound, true},
 		{"ID が UUID でなければ 404(service を呼ばない)", "/api/v1/workloads/abc/restart", nil, 404, web.CodeNotFound, false},
 	}
 	for _, testCase := range cases {
@@ -135,7 +135,7 @@ func TestWorkloadController_Rollback(test *testing.T) {
 		{"知らない項目は 400", path, `{"version":1,"x":1}`, nil, 400, web.CodeInvalidRequest, false},
 		{"版が数でなければ 400", path, `{"version":"1"}`, nil, 400, web.CodeInvalidRequest, false},
 		{"版が無ければ 404", path, `{"version":9}`, model.ErrSpecNotFound, 404, web.CodeNotFound, true},
-		{"削除中なら 409 deleting", path, `{"version":1}`, model.ErrWorkloadDeleting, 409, web.CodeDeleting, true},
+		{"削除中なら 409 deleting", path, `{"version":1}`, rule.ErrWorkloadDeleting, 409, web.CodeDeleting, true},
 		{"0 以下の版は 400(service を呼ばない)", path, `{"version":0}`, nil, 400, web.CodeInvalidRequest, false},
 		{"int32 を超える版は 404(service を呼ばない)", path, `{"version":4294967296}`, nil, 404, web.CodeNotFound, false},
 		{"Workload の ID が UUID でなければ 404", "/api/v1/workloads/abc/rollback", `{"version":1}`, nil, 404, web.CodeNotFound, false},

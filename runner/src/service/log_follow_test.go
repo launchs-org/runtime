@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/otel/metric/noop"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 )
 
@@ -117,8 +118,8 @@ func TestLogFollowService_FollowErrors(test *testing.T) {
 		return &fakeTail{batches: batches}
 	}
 
-	svc := newFollowService(test, alive(), &fakeLogWorkloads{err: model.ErrWorkloadNotFound}, 1)
-	if err := svc.Follow(test.Context(), "w", model.LogQueryInput{}, "", &fakeSink{}); !errors.Is(err, model.ErrWorkloadNotFound) {
+	svc := newFollowService(test, alive(), &fakeLogWorkloads{err: rule.ErrWorkloadNotFound}, 1)
+	if err := svc.Follow(test.Context(), "w", model.LogQueryInput{}, "", &fakeSink{}); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("ErrWorkloadNotFound のはずが %v でした", err)
 	}
 	if err := svc.Follow(test.Context(), "w", model.LogQueryInput{Cursor: "x"}, "", &fakeSink{}); err == nil {
