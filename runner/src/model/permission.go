@@ -12,36 +12,12 @@ import (
 // ErrForbidden は、鍵は正しいが、その操作の権限が無いことを表す(API では 403)。
 var ErrForbidden = errors.New("この操作の権限がありません")
 
-// Action は、Workload の鍵に許せる操作。
-type Action string
-
-const (
-	// ActionRead は、Workload、Spec、Instance を読む。
-	ActionRead Action = "workload.read"
-	// ActionScale は、台数を変える。
-	ActionScale Action = "workload.scale"
-	// ActionRestart は、再起動する。
-	ActionRestart Action = "workload.restart"
-	// ActionLogs は、ログを読む。
-	ActionLogs Action = "workload.logs"
-)
-
 const (
 	// anyWorkload は、Tenant の中のすべての Workload を表す。name の決まり(英小文字で始まる)と重ならない。
 	anyWorkload = "*"
 	// maxPermissions は、1つの Spec の api_permissions の最大の数。
 	maxPermissions = 50
 )
-
-// valid は、知っている操作かを返す。
-func (action Action) valid() bool {
-	switch action {
-	case ActionRead, ActionScale, ActionRestart, ActionLogs:
-		return true
-	default:
-		return false
-	}
-}
 
 // PermissionInput は、API で受け取った api_permissions の1項目。
 type PermissionInput struct {
@@ -51,12 +27,12 @@ type PermissionInput struct {
 
 // Permission は、Workload の鍵でできることの1つ。同じ Tenant の中の、対象の Workload への操作。
 type Permission struct {
-	action   Action
+	action   rule.Action
 	workload string // 対象の name か、すべてを表す *
 }
 
 // Action は、許す操作を返す。
-func (permission Permission) Action() Action { return permission.action }
+func (permission Permission) Action() rule.Action { return permission.action }
 
 // Workload は、対象の Workload の name か * を返す。
 func (permission Permission) Workload() string { return permission.workload }
@@ -71,9 +47,9 @@ func newPermissions(list *problemList, prefix string, inputs []PermissionInput) 
 	permissions := make([]Permission, 0, len(inputs))
 	for index, input := range inputs {
 		field := fmt.Sprintf("%s[%d]", prefix, index)
-		permission := Permission{action: Action(input.Action), workload: input.Workload}
+		permission := Permission{action: rule.Action(input.Action), workload: input.Workload}
 		valid := true
-		if !permission.action.valid() {
+		if !permission.action.Valid() {
 			list.Add(field+".action", "workload.read、workload.scale、workload.restart、workload.logs のどれかにしてください")
 			valid = false
 		}
@@ -99,7 +75,7 @@ func newPermissions(list *problemList, prefix string, inputs []PermissionInput) 
 func RestorePermissions(records []sharedmodel.PermissionRecord) []Permission {
 	var permissions []Permission
 	for _, record := range records {
-		permissions = append(permissions, Permission{action: Action(record.Action), workload: record.Workload})
+		permissions = append(permissions, Permission{action: rule.Action(record.Action), workload: record.Workload})
 	}
 	return permissions
 }

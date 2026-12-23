@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -59,7 +58,7 @@ func (ctrl *WorkloadController) create(writer http.ResponseWriter, request *http
 
 // get は GET /api/v1/workloads/{workload_id}。
 func (ctrl *WorkloadController) get(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
+	id, ok := web.WorkloadIDFrom(writer, request)
 	if !ok {
 		return
 	}
@@ -101,7 +100,7 @@ func (ctrl *WorkloadController) list(writer http.ResponseWriter, request *http.R
 
 // scale は PATCH /api/v1/workloads/{workload_id}。台数だけを変える。
 func (ctrl *WorkloadController) scale(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
+	id, ok := web.WorkloadIDFrom(writer, request)
 	if !ok {
 		return
 	}
@@ -120,7 +119,7 @@ func (ctrl *WorkloadController) scale(writer http.ResponseWriter, request *http.
 
 // remove は DELETE /api/v1/workloads/{workload_id}。削除中の Workload にも 202 を返す。
 func (ctrl *WorkloadController) remove(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
+	id, ok := web.WorkloadIDFrom(writer, request)
 	if !ok {
 		return
 	}
@@ -134,7 +133,7 @@ func (ctrl *WorkloadController) remove(writer http.ResponseWriter, request *http
 
 // restart は POST /api/v1/workloads/{workload_id}/restart。中身を変えずに入れ替える。本文は読まない。
 func (ctrl *WorkloadController) restart(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
+	id, ok := web.WorkloadIDFrom(writer, request)
 	if !ok {
 		return
 	}
@@ -144,16 +143,6 @@ func (ctrl *WorkloadController) restart(writer http.ResponseWriter, request *htt
 		return
 	}
 	web.WriteJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
-}
-
-// workloadIDFrom は、パスの workload_id を読む。UUID でなければ、あり得ない ID なので 404 を返す。
-func workloadIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmodel.WorkloadID, bool) {
-	id, err := rule.ParseWorkloadID(request.PathValue("workload_id"))
-	if err != nil {
-		writeWorkloadError(request.Context(), writer, err)
-		return "", false
-	}
-	return id, true
 }
 
 // writeWorkloadError は、Workload に関わるエラーを HTTP の番号とエラーの形にする。

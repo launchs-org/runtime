@@ -3,6 +3,7 @@ package model
 import (
 	"slices"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -24,7 +25,7 @@ func (principal Principal) KeyID() string { return principal.keyID }
 
 // Allows は、tenantID の中の name の Workload に、action ができるかを返す。
 // Workload の鍵は、自分の Tenant の中の、権限に書いた対象だけ。
-func (principal Principal) Allows(action Action, tenantID sharedmodel.TenantID, name string) bool {
+func (principal Principal) Allows(action rule.Action, tenantID sharedmodel.TenantID, name string) bool {
 	if principal.IsPaaS() {
 		return true
 	}
@@ -37,7 +38,7 @@ func (principal Principal) Allows(action Action, tenantID sharedmodel.TenantID, 
 // ReadableNames は、tenantID の Workload の一覧で返してよい name を返す。nil なら絞らない。
 // 1つも読めない(別の Tenant か、workload.read が無い)なら ErrForbidden。
 func (principal Principal) ReadableNames(tenantID sharedmodel.TenantID) ([]string, error) {
-	if principal.Allows(ActionRead, tenantID, anyWorkload) {
+	if principal.Allows(rule.ActionRead, tenantID, anyWorkload) {
 		return nil, nil
 	}
 	if principal.Kind != PrincipalWorkload || principal.tenantID != tenantID {
@@ -45,7 +46,7 @@ func (principal Principal) ReadableNames(tenantID sharedmodel.TenantID) ([]strin
 	}
 	var names []string
 	for _, permission := range principal.permissions {
-		if permission.action == ActionRead {
+		if permission.action == rule.ActionRead {
 			names = append(names, permission.workload)
 		}
 	}

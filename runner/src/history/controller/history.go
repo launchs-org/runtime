@@ -1,3 +1,4 @@
+// Package controller は、状態の履歴と、終わった Instance の API の入出力を担当する。手順は service に任せる。
 package controller
 
 import (
@@ -6,8 +7,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/history/model"
 )
 
 // HistoryService は、controller が必要とする履歴の手順(service.HistoryService が満たす)。
@@ -24,6 +26,14 @@ type HistoryController struct {
 // NewHistoryController は HistoryController を作る。
 func NewHistoryController(history HistoryService) *HistoryController {
 	return &HistoryController{history: history}
+}
+
+// Routes は、履歴の API の一覧を返す。Workload の鍵でも、読む権限があれば使える。
+func (ctrl *HistoryController) Routes() []web.Route {
+	return []web.Route{
+		{Pattern: "GET /api/v1/workloads/{workload_id}/events", Handler: ctrl.listEvents, Action: rule.ActionRead},
+		{Pattern: "GET /api/v1/workloads/{workload_id}/instance-exits", Handler: ctrl.listExits, Action: rule.ActionRead},
+	}
 }
 
 // workloadEventResponse は、状態の履歴の1件の応答(runner/docs/openapi.yaml の WorkloadEvent)。
@@ -57,7 +67,7 @@ func (ctrl *HistoryController) listEvents(writer http.ResponseWriter, request *h
 	}
 	page, err := ctrl.history.ListEvents(request.Context(), query)
 	if err != nil {
-		writeWorkloadError(request.Context(), writer, err)
+		web.WriteCommonError(request.Context(), writer, err)
 		return
 	}
 	items := make([]workloadEventResponse, 0, len(page.Items))
@@ -79,7 +89,7 @@ func (ctrl *HistoryController) listExits(writer http.ResponseWriter, request *ht
 	}
 	page, err := ctrl.history.ListExits(request.Context(), query)
 	if err != nil {
-		writeWorkloadError(request.Context(), writer, err)
+		web.WriteCommonError(request.Context(), writer, err)
 		return
 	}
 	items := make([]instanceExitResponse, 0, len(page.Items))
@@ -99,7 +109,7 @@ func (ctrl *HistoryController) listExits(writer http.ResponseWriter, request *ht
 
 // historyQueryFrom は、パスとクエリから、履歴の一覧の条件を読む。正しくなければ応答を書いて false を返す。
 func historyQueryFrom(writer http.ResponseWriter, request *http.Request) (model.HistoryQuery, bool) {
-	id, ok := workloadIDFrom(writer, request)
+	id, ok := web.WorkloadIDFrom(writer, request)
 	if !ok {
 		return model.HistoryQuery{}, false
 	}
@@ -109,7 +119,7 @@ func historyQueryFrom(writer http.ResponseWriter, request *http.Request) (model.
 	}
 	query, err := model.NewHistoryQuery(id, limit, request.URL.Query().Get("cursor"))
 	if err != nil {
-		writeWorkloadError(request.Context(), writer, err)
+		web.WriteCommonError(request.Context(), writer, err)
 		return model.HistoryQuery{}, false
 	}
 	return query, true

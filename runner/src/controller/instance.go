@@ -27,7 +27,7 @@ func NewInstanceController(instances InstanceService) *InstanceController {
 
 // list は GET /api/v1/workloads/{workload_id}/instances。
 func (ctrl *InstanceController) list(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
+	id, ok := web.WorkloadIDFrom(writer, request)
 	if !ok {
 		return
 	}

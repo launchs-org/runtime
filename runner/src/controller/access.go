@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -19,7 +20,7 @@ const keyFollowDuration = 5 * time.Minute
 
 // Authorizer は、呼び出し元がその Workload に操作をしてよいかを確かめる(service.AuthService が満たす)。
 type Authorizer interface {
-	Authorize(ctx context.Context, principal model.Principal, action model.Action, id sharedmodel.WorkloadID) error
+	Authorize(ctx context.Context, principal model.Principal, action rule.Action, id sharedmodel.WorkloadID) error
 }
 
 // KeyLimiter は、Workload の鍵ごとに、呼び出し回数と追尾の数を制限する(service.KeyLimiter が満たす)。
@@ -38,7 +39,7 @@ type Access struct {
 
 // workloadKeyRoutes は、Workload の鍵で使える API だけの対応表を作る。
 //
-// PaaS の鍵の対応表とは分け、ここに登録していないものは、すべて 403 にする。
+// PaaS の鍵の対応表とは分け、ここに登録したものと、機能が権限(Action)を書いたもののほかは、すべて 403 にする。
 // API を足したときに権限の確認を書き忘れても、Workload の鍵には開かないようにするため。
 func (access Access) workloadKeyRoutes(controllers Controllers) http.Handler {
 	workloads, logs := controllers.Workloads, controllers.Logs
@@ -47,29 +48,35 @@ func (access Access) workloadKeyRoutes(controllers Controllers) http.Handler {
 	mux.HandleFunc("GET /api/v1/tenants/{tenant_id}/workloads", workloads.list)
 	for _, route := range []struct {
 		pattern string
-		action  model.Action
+		action  rule.Action
 		handler http.HandlerFunc
 	}{
-		{"GET /api/v1/workloads/{workload_id}", model.ActionRead, workloads.get},
-		{"GET /api/v1/workloads/{workload_id}/specs", model.ActionRead, workloads.listSpecs},
-		{"GET /api/v1/workloads/{workload_id}/specs/{version}", model.ActionRead, workloads.getSpec},
-		{"GET /api/v1/workloads/{workload_id}/instances", model.ActionRead, controllers.Instances.list},
-		{"GET /api/v1/workloads/{workload_id}/events", model.ActionRead, controllers.History.listEvents},
-		{"GET /api/v1/workloads/{workload_id}/instance-exits", model.ActionRead, controllers.History.listExits},
-		{"PATCH /api/v1/workloads/{workload_id}", model.ActionScale, workloads.scale},
-		{"POST /api/v1/workloads/{workload_id}/restart", model.ActionRestart, workloads.restart},
-		{"GET /api/v1/workloads/{workload_id}/logs", model.ActionLogs, access.limitFollow(logs.listByWorkload)},
+		{"GET /api/v1/workloads/{workload_id}", rule.ActionRead, workloads.get},
+		{"GET /api/v1/workloads/{workload_id}/specs", rule.ActionRead, workloads.listSpecs},
+		{"GET /api/v1/workloads/{workload_id}/specs/{version}", rule.ActionRead, workloads.getSpec},
+		{"GET /api/v1/workloads/{workload_id}/instances", rule.ActionRead, controllers.Instances.list},
+		{"PATCH /api/v1/workloads/{workload_id}", rule.ActionScale, workloads.scale},
+		{"POST /api/v1/workloads/{workload_id}/restart", rule.ActionRestart, workloads.restart},
+		{"GET /api/v1/workloads/{workload_id}/logs", rule.ActionLogs, access.limitFollow(logs.listByWorkload)},
 	} {
 		mux.HandleFunc(route.pattern, access.require(route.action, route.handler))
+	}
+	// 機能ごとのパッケージの API は、権限(Action)を書いたものだけを開く
+	for _, feature := range controllers.Features {
+		for _, route := range feature.Routes() {
+			if route.Action != "" {
+				mux.HandleFunc(route.Pattern, access.require(route.Action, route.Handler))
+			}
+		}
 	}
 	mux.HandleFunc("/", forbidden)
 	return mux
 }
 
 // require は、パスの Workload に action をしてよいかを確かめてから、next を呼ぶ。
-func (access Access) require(action model.Action, next http.HandlerFunc) http.HandlerFunc {
+func (access Access) require(action rule.Action, next http.HandlerFunc) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {
-		id, ok := workloadIDFrom(writer, request)
+		id, ok := web.WorkloadIDFrom(writer, request)
 		if !ok {
 			return
 		}

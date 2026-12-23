@@ -19,10 +19,12 @@ const (
 )
 
 // Route は、1つの API。機能の controller が一覧にして返し、router が並べる。
-// ここに書いた API は、PaaS の鍵だけで使える。Workload の鍵で使えるようにするには、controller/access.go に権限と一緒に登録する。
+// Action を書かなければ、PaaS の鍵だけで使える。書き忘れても、Workload の鍵には開かない。
 type Route struct {
 	Pattern string // 例: GET /api/v1/volumes/{volume_id}
 	Handler http.HandlerFunc
+	// Action は、Workload の鍵で使うときに要る権限。パスの {workload_id} の Workload に対して、router が確かめてから Handler を呼ぶ。
+	Action rule.Action
 }
 
 // NextCursor は、次の cursor を応答の形にする。最後のページなら null。
@@ -36,6 +38,16 @@ func NextCursor(cursor string) *string {
 // TenantIDFrom は、パスの tenant_id を読む。UUID でなければ、あり得ない ID なので 404 を返す。
 func TenantIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmodel.TenantID, bool) {
 	id, err := rule.ParseTenantID(request.PathValue("tenant_id"))
+	if err != nil {
+		WriteCommonError(request.Context(), writer, err)
+		return "", false
+	}
+	return id, true
+}
+
+// WorkloadIDFrom は、パスの workload_id を読む。UUID でなければ、あり得ない ID なので 404 を返す。
+func WorkloadIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmodel.WorkloadID, bool) {
+	id, err := rule.ParseWorkloadID(request.PathValue("workload_id"))
 	if err != nil {
 		WriteCommonError(request.Context(), writer, err)
 		return "", false

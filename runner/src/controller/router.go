@@ -12,7 +12,6 @@ type Controllers struct {
 	Workloads *WorkloadController
 	Instances *InstanceController
 	Logs      *LogController
-	History   *HistoryController
 	Features  []Feature // 機能ごとのパッケージに分けたもの
 }
 
@@ -48,8 +47,6 @@ func NewRouter(health *HealthController, access Access, controllers Controllers)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/specs", workloads.listSpecs)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/specs/{version}", workloads.getSpec)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/instances", instances.list)
-	api.HandleFunc("GET /api/v1/workloads/{workload_id}/events", controllers.History.listEvents)
-	api.HandleFunc("GET /api/v1/workloads/{workload_id}/instance-exits", controllers.History.listExits)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/logs", logs.listByWorkload)
 	api.HandleFunc("GET /api/v1/tenants/{tenant_id}/logs", logs.listByTenant)
 	for _, feature := range controllers.Features {

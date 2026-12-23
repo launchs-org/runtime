@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
 )
@@ -230,7 +231,7 @@ func TestSpec_EveryFieldIsCompared(test *testing.T) {
 		"args":            {func(spec *Spec) { spec.args = []string{"other"} }, false},
 		"env":             {func(spec *Spec) { spec.env = spec.env[:1] }, false},
 		"files":           {func(spec *Spec) { spec.files = spec.files[:1] }, false},
-		"api_permissions": {func(spec *Spec) { spec.permissions = []Permission{{action: ActionRead, workload: "*"}} }, false},
+		"api_permissions": {func(spec *Spec) { spec.permissions = []Permission{{action: rule.ActionRead, workload: "*"}} }, false},
 		"mounts":          {func(spec *Spec) { spec.mounts = []Mount{{volume: "data", path: "/data"}} }, false},
 		"ports":           {func(spec *Spec) { spec.ports = spec.ports[:1] }, false},
 		"resources":       {func(spec *Spec) { spec.resources.CPUMillis++ }, false},

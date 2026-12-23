@@ -14,7 +14,7 @@ type rollbackRequest struct {
 
 // rollback は POST /api/v1/workloads/{workload_id}/rollback。動かす版を、指定した版に向け直す。新しい版は作らない。
 func (ctrl *WorkloadController) rollback(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
+	id, ok := web.WorkloadIDFrom(writer, request)
 	if !ok {
 		return
 	}

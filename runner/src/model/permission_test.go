@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -56,11 +57,11 @@ func TestSpec_APIPermissions(test *testing.T) {
 
 // TestSpec_SamePermissions は、並び順の違いだけなら同じ中身とみなし、対象か操作が違えば違うとみなすことを確かめる。
 func TestSpec_SamePermissions(test *testing.T) {
-	read, scale := Permission{ActionRead, "api"}, Permission{ActionScale, "api"}
+	read, scale := Permission{rule.ActionRead, "api"}, Permission{rule.ActionScale, "api"}
 	if !samePermissions([]Permission{read, scale}, []Permission{scale, read}) {
 		test.Error("並び順だけの違いは同じはずです")
 	}
-	for _, other := range [][]Permission{nil, {read}, {read, {ActionScale, "*"}}, {read, {ActionLogs, "api"}}} {
+	for _, other := range [][]Permission{nil, {read}, {read, {rule.ActionScale, "*"}}, {read, {rule.ActionLogs, "api"}}} {
 		if samePermissions([]Permission{read, scale}, other) {
 			test.Errorf("%v は違うはずです", other)
 		}
@@ -76,18 +77,18 @@ func TestPrincipal_Allows(test *testing.T) {
 	cases := []struct {
 		name      string
 		principal Principal
-		action    Action
+		action    rule.Action
 		tenantID  sharedmodel.TenantID
 		workload  string
 		want      bool
 	}{
-		{"* は何でも", principal, ActionRead, mine, "db", true},
-		{"書いた対象", principal, ActionScale, mine, "api", true},
-		{"書いていない対象", principal, ActionScale, mine, "api2", false},
-		{"書いていない操作", principal, ActionRestart, mine, "api", false},
-		{"別の Tenant", principal, ActionRead, other, "api", false},
-		{"PaaS は何でも", NewPaaSPrincipal(), ActionRestart, other, "api", true},
-		{"認証していない", Principal{}, ActionRead, "", "api", false},
+		{"* は何でも", principal, rule.ActionRead, mine, "db", true},
+		{"書いた対象", principal, rule.ActionScale, mine, "api", true},
+		{"書いていない対象", principal, rule.ActionScale, mine, "api2", false},
+		{"書いていない操作", principal, rule.ActionRestart, mine, "api", false},
+		{"別の Tenant", principal, rule.ActionRead, other, "api", false},
+		{"PaaS は何でも", NewPaaSPrincipal(), rule.ActionRestart, other, "api", true},
+		{"認証していない", Principal{}, rule.ActionRead, "", "api", false},
 	}
 	for _, testCase := range cases {
 		if got := testCase.principal.Allows(testCase.action, testCase.tenantID, testCase.workload); got != testCase.want {

@@ -55,7 +55,7 @@ func (svc *AuthService) Authenticate(ctx context.Context, token string) (model.P
 
 // Authorize は、呼び出し元が Workload に action をしてよいかを確かめる。だめなら model.ErrForbidden。
 // Workload が無いときも同じにする。分けると、他の Tenant の Workload の ID があるかが分かるため。
-func (svc *AuthService) Authorize(ctx context.Context, principal model.Principal, action model.Action, id sharedmodel.WorkloadID) error {
+func (svc *AuthService) Authorize(ctx context.Context, principal model.Principal, action rule.Action, id sharedmodel.WorkloadID) error {
 	if principal.IsPaaS() {
 		return nil
 	}

@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-23 22:46 JST
+最終更新: 2026-12-23 22:49 JST
 
 [← コードの索引](README.md)
 
@@ -13,6 +13,10 @@
 - [runner/src/cluster](#runnersrccluster)
 - [runner/src/config](#runnersrcconfig)
 - [runner/src/controller](#runnersrccontroller)
+- [runner/src/history/controller](#runnersrchistorycontroller)
+- [runner/src/history/model](#runnersrchistorymodel)
+- [runner/src/history/repository](#runnersrchistoryrepository)
+- [runner/src/history/service](#runnersrchistoryservice)
 - [runner/src/model](#runnersrcmodel)
 - [runner/src/registry](#runnersrcregistry)
 - [runner/src/repository](#runnersrcrepository)
@@ -56,6 +60,7 @@ runner のエントリーポイント
 | `wireWithDatabase` | 関数 | DB に接続した後の部品を組み立てる |
 | `wireVolumes` | 関数 | Volume の機能を組み立てる |
 | `wireRoutes` | 関数 | Route の機能を組み立てる |
+| `wireHistory` | 関数 | 状態の履歴の機能を組み立てる |
 | `wireLogFollows` | 関数 | ログの追尾を組み立てる |
 | `isFollow` | 関数 | ログの追尾の呼び出しかを返す |
 | `newServer` | 関数 | タイムアウトを設定した HTTP サーバーを作る |
@@ -65,6 +70,13 @@ runner のエントリーポイント
 ## runner/src/base/rule
 
 どの機能の model も使う、入力の決まり(name、数の範囲、一覧の続き)と、そのエラーを持つ
+
+### [action.go](../../../runner/src/base/rule/action.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Action` | 型 | Workload の鍵に許せる操作 |
+| `Action.Valid` | メソッド | 知っている操作かを返す |
 
 ### [cursor.go](../../../runner/src/base/rule/cursor.go)
 
@@ -122,6 +134,12 @@ runner のエントリーポイント
 |---|---|---|
 | `TenantDeleting` | 関数 | Tenant が削除中かを返す |
 
+### [workload.go](../../../runner/src/base/table/workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadTenant` | 関数 | Workload がどの Tenant のものかを返す |
+
 ## runner/src/base/web
 
 どの機能の controller も使う、HTTP の読み書きと、エラーの応答の形を持つ
@@ -133,6 +151,7 @@ runner のエントリーポイント
 | `Route` | 構造体 | 1つの API |
 | `NextCursor` | 関数 | 次の cursor を応答の形にする |
 | `TenantIDFrom` | 関数 | パスの tenant_id を読む |
+| `WorkloadIDFrom` | 関数 | パスの workload_id を読む |
 | `ListLimit` | 関数 | クエリの limit を読む |
 | `WriteCommonError` | 関数 | どの機能でも起きるエラー(入力、cursor、Tenant、Workload)を、HTTP の番号とエラーの形にする |
 
@@ -247,19 +266,6 @@ HTTP の入出力を担当する
 | `NewHealthController` | 関数 | HealthController を作る |
 | `HealthController.handle` | メソッド | DB と Kubernetes に接続できれば 200、できなければ 503 を返す |
 
-### [history.go](../../../runner/src/controller/history.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `HistoryService` | interface | controller が必要とする履歴の手順(service.HistoryService が満たす) |
-| `HistoryController` | 構造体 | 状態の履歴と、終わった Instance の API を担当する |
-| `NewHistoryController` | 関数 | HistoryController を作る |
-| `workloadEventResponse` | 構造体 | 状態の履歴の1件の応答(runner/docs/openapi.yaml の WorkloadEvent) |
-| `instanceExitResponse` | 構造体 | 終わった Instance の1件の応答(runner/docs/openapi.yaml の InstanceExit) |
-| `HistoryController.listEvents` | メソッド | GET /api/v1/workloads/{workload_id}/events |
-| `HistoryController.listExits` | メソッド | GET /api/v1/workloads/{workload_id}/instance-exits |
-| `historyQueryFrom` | 関数 | パスとクエリから、履歴の一覧の条件を読む |
-
 ### [instance.go](../../../runner/src/controller/instance.go)
 
 | 名前 | 種類 | 何をするか |
@@ -365,7 +371,6 @@ HTTP の入出力を担当する
 | `WorkloadController.scale` | メソッド | PATCH /api/v1/workloads/{workload_id} |
 | `WorkloadController.remove` | メソッド | DELETE /api/v1/workloads/{workload_id} |
 | `WorkloadController.restart` | メソッド | POST /api/v1/workloads/{workload_id}/restart |
-| `workloadIDFrom` | 関数 | パスの workload_id を読む |
 | `writeWorkloadError` | 関数 | Workload に関わるエラーを HTTP の番号とエラーの形にする |
 | `specFields` | 構造体 | Spec の入力の誤りを、応答の details のどの項目の場所として返すかを決める |
 | `writeSpecError` | 関数 | writeWorkloadError の本体 |
@@ -392,6 +397,71 @@ HTTP の入出力を担当する
 | `reasonResponse` | 構造体 | 応答の理由 |
 | `workloadResponse` | 構造体 | Workload の応答(runner/docs/openapi.yaml の Workload) |
 | `newWorkloadResponse` | 関数 | Workload を応答の形にする |
+
+## runner/src/history/controller
+
+状態の履歴と、終わった Instance の API の入出力を担当する
+
+### [history.go](../../../runner/src/history/controller/history.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `HistoryService` | interface | controller が必要とする履歴の手順(service.HistoryService が満たす) |
+| `HistoryController` | 構造体 | 状態の履歴と、終わった Instance の API を担当する |
+| `NewHistoryController` | 関数 | HistoryController を作る |
+| `HistoryController.Routes` | メソッド | 履歴の API の一覧を返す |
+| `workloadEventResponse` | 構造体 | 状態の履歴の1件の応答(runner/docs/openapi.yaml の WorkloadEvent) |
+| `instanceExitResponse` | 構造体 | 終わった Instance の1件の応答(runner/docs/openapi.yaml の InstanceExit) |
+| `HistoryController.listEvents` | メソッド | GET /api/v1/workloads/{workload_id}/events |
+| `HistoryController.listExits` | メソッド | GET /api/v1/workloads/{workload_id}/instance-exits |
+| `historyQueryFrom` | 関数 | パスとクエリから、履歴の一覧の条件を読む |
+
+## runner/src/history/model
+
+状態の履歴と、終わった Instance の記録の値と、一覧の条件を持つ
+
+### [history.go](../../../runner/src/history/model/history.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadEvent` | 構造体 | 状態の履歴の1件 |
+| `InstanceExit` | 構造体 | 終わった Instance の記録の1件 |
+| `HistoryCursor` | 構造体 | 履歴の一覧の続きの位置 |
+| `HistoryCursor.Encode` | メソッド | 中身を見せない文字列にする |
+| `HistoryQuery` | 構造体 | 履歴の一覧の条件 |
+| `NewHistoryQuery` | 関数 | cursor を読んで条件を作る |
+| `HistoryPage` | 構造体 | 履歴の一覧の1ページ分 |
+| `NewHistoryPage` | 関数 | limit より1件多く読んだ行から、1ページを作る |
+
+## runner/src/history/repository
+
+watcher が書いた履歴のテーブルを読む
+
+### [history.go](../../../runner/src/history/repository/history.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `workloadEventView` | 構造体 | workload_events から読む行 |
+| `instanceExitView` | 構造体 | instance_exits から読む行 |
+| `HistoryRepository` | 構造体 | 状態の履歴と、終わった Instance の記録を読む |
+| `NewHistoryRepository` | 関数 | HistoryRepository を作る |
+| `HistoryRepository.CheckWorkload` | メソッド | Workload があるかを確かめる |
+| `HistoryRepository.ListEvents` | メソッド | 状態の履歴を新しい順に、続きがあるかを知るために Limit より1件多く返す |
+| `HistoryRepository.ListExits` | メソッド | 終わった Instance の記録を、終わったのが新しい順に、Limit より1件多く返す |
+
+## runner/src/history/service
+
+履歴の一覧の手順を組み立てる
+
+### [history.go](../../../runner/src/history/service/history.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `HistoryStore` | interface | 履歴の読み出し(repository が満たす) |
+| `HistoryService` | 構造体 | 履歴の一覧の手順を組み立てる |
+| `NewHistoryService` | 関数 | HistoryService を作る |
+| `HistoryService.ListEvents` | メソッド | Workload の状態の履歴を1ページ分返す |
+| `HistoryService.ListExits` | メソッド | Workload の終わった Instance の記録を1ページ分返す |
 
 ## runner/src/model
 
@@ -479,19 +549,6 @@ runner だけが使うモデルを持つ
 | `sameProbe` | 関数 | 2つの確認が、実際に同じ確認かを返す |
 | `sameHealthCheck` | 関数 | 実際に使う確認どうしが同じかを返す |
 | `liveness` | 関数 | DB の値から liveness を取り出す |
-
-### [history.go](../../../runner/src/model/history.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadEvent` | 構造体 | 状態の履歴の1件 |
-| `InstanceExit` | 構造体 | 終わった Instance の記録の1件 |
-| `HistoryCursor` | 構造体 | 履歴の一覧の続きの位置 |
-| `HistoryCursor.Encode` | メソッド | 中身を見せない文字列にする |
-| `HistoryQuery` | 構造体 | 履歴の一覧の条件 |
-| `NewHistoryQuery` | 関数 | cursor を読んで条件を作る |
-| `HistoryPage` | 構造体 | 履歴の一覧の1ページ分 |
-| `NewHistoryPage` | 関数 | limit より1件多く読んだ行から、1ページを作る |
 
 ### [image.go](../../../runner/src/model/image.go)
 
@@ -593,8 +650,6 @@ runner だけが使うモデルを持つ
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
-| `Action` | 型 | Workload の鍵に許せる操作 |
-| `Action.valid` | メソッド | 知っている操作かを返す |
 | `PermissionInput` | 構造体 | API で受け取った api_permissions の1項目 |
 | `Permission` | 構造体 | Workload の鍵でできることの1つ |
 | `Permission.Action` | メソッド | 許す操作を返す |
@@ -897,17 +952,6 @@ runner が使う DB の操作を持つ
 | `APIKeyRepository.Find` | メソッド | 使える鍵を ID で探す |
 | `APIKeyRepository.Target` | メソッド | Workload の Tenant と name を返す(権限の対象かを確かめるため) |
 
-### [history.go](../../../runner/src/repository/history.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `workloadEventView` | 構造体 | workload_events から読む行 |
-| `instanceExitView` | 構造体 | instance_exits から読む行 |
-| `HistoryRepository` | 構造体 | 状態の履歴と、終わった Instance の記録を読む |
-| `NewHistoryRepository` | 関数 | HistoryRepository を作る |
-| `HistoryRepository.ListEvents` | メソッド | 状態の履歴を新しい順に、続きがあるかを知るために Limit より1件多く返す |
-| `HistoryRepository.ListExits` | メソッド | 終わった Instance の記録を、終わったのが新しい順に、Limit より1件多く返す |
-
 ### [log.go](../../../runner/src/repository/log.go)
 
 | 名前 | 種類 | 何をするか |
@@ -1177,16 +1221,6 @@ runner の手順を組み立てる
 | `WorkloadService.Deploy` | メソッド | Workload の中身を新しい Spec に差し替える(デプロイ) |
 | `WorkloadService.planDeploy` | メソッド | ロックした後の今の状態から、デプロイで書く内容を決める |
 | `WorkloadService.sameAsCurrent` | メソッド | 新しい Spec が、今の版と同じ中身かを返す |
-
-### [history.go](../../../runner/src/service/history.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `HistoryStore` | interface | 履歴の読み出し(repository が満たす) |
-| `HistoryService` | 構造体 | 履歴の一覧の手順を組み立てる |
-| `NewHistoryService` | 関数 | HistoryService を作る |
-| `HistoryService.ListEvents` | メソッド | Workload の状態の履歴を1ページ分返す |
-| `HistoryService.ListExits` | メソッド | Workload の終わった Instance の記録を1ページ分返す |
 
 ### [image.go](../../../runner/src/service/image.go)
 

@@ -10,7 +10,7 @@ import (
 
 // getSpec は GET /api/v1/workloads/{workload_id}/specs/{version}。版が数でなければ、あり得ない版なので 404。
 func (ctrl *WorkloadController) getSpec(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
+	id, ok := web.WorkloadIDFrom(writer, request)
 	if !ok {
 		return
 	}
@@ -32,7 +32,7 @@ func (ctrl *WorkloadController) getSpec(writer http.ResponseWriter, request *htt
 
 // listSpecs は GET /api/v1/workloads/{workload_id}/specs。版の新しい順に、limit と cursor で区切る。
 func (ctrl *WorkloadController) listSpecs(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
+	id, ok := web.WorkloadIDFrom(writer, request)
 	if !ok {
 		return
 	}

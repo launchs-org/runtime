@@ -146,7 +146,7 @@ func TestWorkloadRepository_Create(test *testing.T) {
 		test.Error("秘密でない env は値が読め、秘密の env は印だけのはずです")
 	}
 
-	if permissions := spec.APIPermissions(); len(permissions) != 1 || permissions[0].Action() != model.ActionRead || permissions[0].Workload() != "*" {
+	if permissions := spec.APIPermissions(); len(permissions) != 1 || permissions[0].Action() != rule.ActionRead || permissions[0].Workload() != "*" {
 		test.Errorf("api_permissions が読めるはずが %v でした", permissions)
 	}
 
