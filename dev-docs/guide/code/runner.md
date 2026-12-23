@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-23 23:39 JST
+最終更新: 2026-12-24 00:02 JST
 
 [← コードの索引](README.md)
 
@@ -33,6 +33,10 @@
 - [runner/src/route/repository](#runnersrcrouterepository)
 - [runner/src/route/service](#runnersrcrouteservice)
 - [runner/src/service](#runnersrcservice)
+- [runner/src/tenant/controller](#runnersrctenantcontroller)
+- [runner/src/tenant/model](#runnersrctenantmodel)
+- [runner/src/tenant/repository](#runnersrctenantrepository)
+- [runner/src/tenant/service](#runnersrctenantservice)
 - [runner/src/volume/controller](#runnersrcvolumecontroller)
 - [runner/src/volume/model](#runnersrcvolumemodel)
 - [runner/src/volume/repository](#runnersrcvolumerepository)
@@ -66,6 +70,7 @@ runner のエントリーポイント
 | `wire` | 関数 | 設定から部品を下の層から順に組み立てる |
 | `wireWithTelemetry` | 関数 | 監視ができた後の部品を組み立てる |
 | `wireWithDatabase` | 関数 | DB に接続した後の部品を組み立てる |
+| `wireTenants` | 関数 | Tenant の機能を組み立てる |
 | `wireVolumes` | 関数 | Volume の機能を組み立てる |
 | `wireRoutes` | 関数 | Route の機能を組み立てる |
 | `wireHistory` | 関数 | 状態の履歴の機能を組み立てる |
@@ -411,26 +416,6 @@ HTTP の入出力を担当する
 | `specResponse` | 構造体 | Spec の応答(runner/docs/openapi.yaml の Spec) |
 | `newSpecResponse` | 関数 | Spec を応答の形にする |
 
-### [tenant.go](../../../runner/src/controller/tenant.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `TenantService` | interface | controller が必要とする Tenant の手順(service.TenantService が満たす) |
-| `TenantController` | 構造体 | Tenant の API(/api/v1/tenants)を担当する |
-| `NewTenantController` | 関数 | TenantController を作る |
-| `quotaBody` | 構造体 | 上限の JSON |
-| `quotaBody.input` | メソッド | 要求の上限を model の入力にする |
-| `createTenantRequest` | 構造体 | POST /api/v1/tenants の本文 |
-| `updateTenantRequest` | 構造体 | PATCH /api/v1/tenants/{tenant_id} の本文 |
-| `tenantQuotaResponse` | 構造体 | 応答の上限(すべての項目を返す) |
-| `tenantResponse` | 構造体 | Tenant の応答(runner/docs/openapi.yaml の Tenant) |
-| `newTenantResponse` | 関数 | Tenant を応答の形にする |
-| `TenantController.create` | メソッド | POST /api/v1/tenants |
-| `TenantController.get` | メソッド | GET /api/v1/tenants/{tenant_id} |
-| `TenantController.list` | メソッド | GET /api/v1/tenants |
-| `TenantController.update` | メソッド | PATCH /api/v1/tenants/{tenant_id} |
-| `TenantController.remove` | メソッド | DELETE /api/v1/tenants/{tenant_id} |
-
 ### [workload.go](../../../runner/src/controller/workload.go)
 
 | 名前 | 種類 | 何をするか |
@@ -675,7 +660,7 @@ logger が書いた logs テーブルを読む
 
 ## runner/src/model
 
-Tenant と Workload(Spec、Instance を含む)の値と規則を持つ
+Workload(Spec、Instance を含む)の値と規則を持つ
 
 ### [cluster_domain.go](../../../runner/src/model/cluster_domain.go)
 
@@ -838,14 +823,6 @@ Tenant と Workload(Spec、Instance を含む)の値と規則を持つ
 | `newPorts` | 関数 | ポートの一覧を確かめて作る |
 | `newPort` | 関数 | 1つのポートを確かめる |
 
-### [quota.go](../../../runner/src/model/quota.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `QuotaInput` | 構造体 | API で受け取った上限 |
-| `QuotaInput.IsEmpty` | メソッド | どの項目も送られていないかを返す |
-| `QuotaInput.Overlay` | メソッド | base に、送られた項目だけを重ねた上限を返す |
-
 ### [resources.go](../../../runner/src/model/resources.go)
 
 | 名前 | 種類 | 何をするか |
@@ -937,51 +914,12 @@ Tenant と Workload(Spec、Instance を含む)の値と規則を持つ
 | `NewSpecVersion` | 関数 | 指された版の番号を確かめて作る |
 | `SpecVersion.Int` | メソッド | 版の番号を int で返す |
 
-### [tenant.go](../../../runner/src/model/tenant.go)
+### [tenant_room.go](../../../runner/src/model/tenant_room.go)
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
-| `TenantStatus` | 型 | API で返す Tenant の状態 |
-| `NewTenantID` | 関数 | 新しい Tenant の ID(UUID v7)を発行する |
-| `TenantRecord` | 構造体 | DB の1行と Tenant を行き来するための値 |
-| `Tenant` | 構造体 | 利用者の区切り(= namespace) |
-| `NewTenant` | 関数 | 受け付けた Tenant を作る |
-| `RestoreTenant` | 関数 | DB から読んだ行を Tenant に戻す |
-| `Tenant.Record` | メソッド | DB に書くための値を返す |
-| `Tenant.ID` | メソッド | Tenant の ID を返す |
-| `Tenant.Name` | メソッド | Tenant の表示用の name を返す |
-| `Tenant.Quota` | メソッド | Tenant の上限を返す |
-| `Tenant.CreatedAt` | メソッド | 作った時刻を返す |
-| `Tenant.Reason` | メソッド | 状態の理由を返す |
-| `Tenant.Status` | メソッド | API で返す状態を決める(dev-docs/database.md の「状態と削除の列の分け方」) |
-| `Tenant.Cursor` | メソッド | この Tenant を最後に返した一覧の続きの位置を返す |
-| `TenantChange` | 構造体 | API で受け取った Tenant の変更 |
-| `Tenant.Apply` | メソッド | 変更を適用する |
-| `Tenant.RequestDelete` | メソッド | 削除を受け付けた印を付ける |
-| `Tenant.CheckAcceptsWorkloads` | メソッド | この Tenant が Workload の作成を受け付ける状態かを返す |
-| `Tenant.AdmitWorkload` | メソッド | この Tenant の中に Workload をもう1つ作ってよいかを決める |
-
-### [tenant_cursor.go](../../../runner/src/model/tenant_cursor.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `TenantCursor` | 構造体 | Tenant の一覧の続きの位置 |
-| `TenantCursor.Encode` | メソッド | 中身を見せない文字列にする |
-| `DecodeTenantCursor` | 関数 | Encode した文字列を元に戻す |
-
-### [tenant_name.go](../../../runner/src/model/tenant_name.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `TenantName` | 型 | Tenant の表示用の name |
-| `NewTenantName` | 関数 | name を確かめて作る |
-| `TenantName.String` | メソッド | name の文字列を返す |
-
-### [tenant_page.go](../../../runner/src/model/tenant_page.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `TenantPage` | 構造体 | Tenant の一覧の1ページ分 |
+| `TenantRoom` | 構造体 | Workload を作れるかの判断に要る、Tenant の様子 |
+| `TenantRoom.Admit` | メソッド | この Tenant の中に Workload をもう1つ作ってよいかを決める |
 
 ### [workload.go](../../../runner/src/model/workload.go)
 
@@ -1125,30 +1063,14 @@ runner が使う DB の操作を持つ
 | `newSpecRow` | 関数 | model の SpecRecord から、書く行を作る |
 | `specRow.record` | メソッド | 読んだ行を model の値に戻す |
 
-### [tenant.go](../../../runner/src/repository/tenant.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `tenantRow` | 構造体 | tenants の行のうち、runner が書く列(dev-docs/database.md) |
-| `tenantRow.TableName` | メソッド | GORM に、この構造体が tenants テーブルの行であることを伝える |
-| `tenantView` | 構造体 | API で返すために読む行 |
-| `tenantView.record` | メソッド | 読んだ行を model の値に戻す |
-| `newTenantRow` | 関数 | model の Tenant から、書く行を作る |
-| `TenantRepository` | 構造体 | runner が使う tenants テーブルの操作 |
-| `NewTenantRepository` | 関数 | TenantRepository を作る |
-| `TenantRepository.Create` | メソッド | Tenant を保存する |
-| `TenantRepository.Get` | メソッド | Tenant を読む |
-| `readTenant` | 関数 | 1行を読む |
-| `TenantRepository.List` | メソッド | 作った順(created_at、id)に、cursor の続きから最大 limit 件を読む |
-| `TenantRepository.Update` | メソッド | 1つのトランザクションの中で、行を FOR UPDATE でロックして読み、change を適用して保存する |
-
 ### [workload.go](../../../runner/src/repository/workload.go)
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `WorkloadRepository` | 構造体 | runner が使う workloads と specs テーブルの操作 |
 | `NewWorkloadRepository` | 関数 | WorkloadRepository を作る |
-| `lockTenant` | 関数 | Tenant の行をロックして読む |
+| `lockTenant` | 関数 | Tenant の行をロックして、Workload を作れるかの判断に要る列だけを読む |
+| `WorkloadRepository.CheckTenant` | メソッド | Tenant が Workload の作成を受け付ける状態かを、ロックせずに確かめる(保存のときに、ロックして確かめ直す) |
 | `WorkloadRepository.Create` | メソッド | 1つのトランザクションの中で、Tenant をロックし、Workload の数を数えて上限を確かめ、Workload と Spec(v1)を保存する |
 | `translateInsertError` | 関数 | workloads への挿入の失敗を変える |
 | `workloadQuery` | 関数 | Workload を読む問い合わせ |
@@ -1316,7 +1238,7 @@ Route の操作の手順を組み立てる
 
 ## runner/src/service
 
-Tenant と Workload の手順を組み立てる
+Workload の手順を組み立てる
 
 ### [deploy.go](../../../runner/src/service/deploy.go)
 
@@ -1355,35 +1277,12 @@ Tenant と Workload の手順を組み立てる
 | `WorkloadService.GetSpec` | メソッド | Spec の1つの版を返す |
 | `WorkloadService.ListSpecs` | メソッド | Spec を版の新しい順に、1ページ分返す |
 
-### [tenant.go](../../../runner/src/service/tenant.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `TenantStore` | interface | service が必要とする Tenant の保存の操作(repository が満たす) |
-| `TenantService` | 構造体 | Tenant の作成、取得、一覧、変更、削除の手順を組み立てる |
-| `NewTenantService` | 関数 | TenantService を作る |
-| `TenantService.Create` | メソッド | Tenant を作る |
-| `TenantService.Get` | メソッド | Tenant を返す |
-
-### [tenant_change.go](../../../runner/src/service/tenant_change.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `TenantService.Update` | メソッド | Tenant の name や上限を変える |
-| `TenantService.Delete` | メソッド | Tenant の削除を受け付ける |
-
-### [tenant_list.go](../../../runner/src/service/tenant_list.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `TenantService.List` | メソッド | Tenant を作った順に、1ページ分返す |
-
 ### [workload.go](../../../runner/src/service/workload.go)
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `WorkloadStore` | interface | service が必要とする Workload と Spec の保存の操作(repository が満たす) |
-| `TenantReader` | interface | Workload の作成の前に Tenant があるかを確かめる操作(TenantStore の一部) |
+| `TenantChecker` | interface | Workload の作成の前に、Tenant が受け付ける状態かを確かめる操作(repository が満たす) |
 | `ImageResolver` | interface | イメージを digest に固定する操作(registry が満たす) |
 | `SecretOpener` | interface | 暗号化した秘密の値を復号する操作(shared/secret の Cipher が満たす) |
 | `SecretSealer` | interface | 秘密の値を暗号化する操作(shared/secret の Cipher が満たす) |
@@ -1406,6 +1305,135 @@ Tenant と Workload の手順を組み立てる
 |---|---|---|
 | `WorkloadService.Get` | メソッド | Workload を返す |
 | `WorkloadService.List` | メソッド | Tenant の中の Workload を作った順に、1ページ分返す |
+
+## runner/src/tenant/controller
+
+Tenant の API の入出力を担当する
+
+### [tenant.go](../../../runner/src/tenant/controller/tenant.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantService` | interface | controller が必要とする Tenant の手順(service.TenantService が満たす) |
+| `TenantController` | 構造体 | Tenant の API(/api/v1/tenants)を担当する |
+| `NewTenantController` | 関数 | TenantController を作る |
+| `TenantController.Routes` | メソッド | Tenant の API の一覧を返す(すべて PaaS の鍵だけ) |
+| `quotaBody` | 構造体 | 上限の JSON |
+| `quotaBody.input` | メソッド | 要求の上限を model の入力にする |
+| `createTenantRequest` | 構造体 | POST /api/v1/tenants の本文 |
+| `updateTenantRequest` | 構造体 | PATCH /api/v1/tenants/{tenant_id} の本文 |
+| `tenantQuotaResponse` | 構造体 | 応答の上限(すべての項目を返す) |
+| `tenantResponse` | 構造体 | Tenant の応答(runner/docs/openapi.yaml の Tenant) |
+| `newTenantResponse` | 関数 | Tenant を応答の形にする |
+| `TenantController.create` | メソッド | POST /api/v1/tenants |
+| `TenantController.get` | メソッド | GET /api/v1/tenants/{tenant_id} |
+| `TenantController.list` | メソッド | GET /api/v1/tenants |
+| `TenantController.update` | メソッド | PATCH /api/v1/tenants/{tenant_id} |
+| `TenantController.remove` | メソッド | DELETE /api/v1/tenants/{tenant_id} |
+
+## runner/src/tenant/model
+
+Tenant の値と、その中で決まる規則(name、上限、状態の判断)を持つ
+
+### [cursor.go](../../../runner/src/tenant/model/cursor.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantCursor` | 構造体 | Tenant の一覧の続きの位置 |
+| `TenantCursor.Encode` | メソッド | 中身を見せない文字列にする |
+| `DecodeTenantCursor` | 関数 | Encode した文字列を元に戻す |
+
+### [name.go](../../../runner/src/tenant/model/name.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantName` | 型 | Tenant の表示用の name |
+| `NewTenantName` | 関数 | name を確かめて作る |
+| `TenantName.String` | メソッド | name の文字列を返す |
+
+### [page.go](../../../runner/src/tenant/model/page.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantPage` | 構造体 | Tenant の一覧の1ページ分 |
+
+### [quota.go](../../../runner/src/tenant/model/quota.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `QuotaInput` | 構造体 | API で受け取った上限 |
+| `QuotaInput.IsEmpty` | メソッド | どの項目も送られていないかを返す |
+| `QuotaInput.Overlay` | メソッド | base に、送られた項目だけを重ねた上限を返す |
+
+### [tenant.go](../../../runner/src/tenant/model/tenant.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantStatus` | 型 | API で返す Tenant の状態 |
+| `NewTenantID` | 関数 | 新しい Tenant の ID(UUID v7)を発行する |
+| `TenantRecord` | 構造体 | DB の1行と Tenant を行き来するための値 |
+| `Tenant` | 構造体 | 利用者の区切り(= namespace) |
+| `NewTenant` | 関数 | 受け付けた Tenant を作る |
+| `RestoreTenant` | 関数 | DB から読んだ行を Tenant に戻す |
+| `Tenant.Record` | メソッド | DB に書くための値を返す |
+| `Tenant.ID` | メソッド | Tenant の ID を返す |
+| `Tenant.Name` | メソッド | Tenant の表示用の name を返す |
+| `Tenant.Quota` | メソッド | Tenant の上限を返す |
+| `Tenant.CreatedAt` | メソッド | 作った時刻を返す |
+| `Tenant.Reason` | メソッド | 状態の理由を返す |
+| `Tenant.Status` | メソッド | API で返す状態を決める(dev-docs/database.md の「状態と削除の列の分け方」) |
+| `Tenant.Cursor` | メソッド | この Tenant を最後に返した一覧の続きの位置を返す |
+| `TenantChange` | 構造体 | API で受け取った Tenant の変更 |
+| `Tenant.Apply` | メソッド | 変更を適用する |
+| `Tenant.RequestDelete` | メソッド | 削除を受け付けた印を付ける |
+
+## runner/src/tenant/repository
+
+runner が使う tenants テーブルの操作を持つ
+
+### [tenant.go](../../../runner/src/tenant/repository/tenant.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `tenantRow` | 構造体 | tenants の行のうち、runner が書く列(dev-docs/database.md) |
+| `tenantRow.TableName` | メソッド | GORM に、この構造体が tenants テーブルの行であることを伝える |
+| `tenantView` | 構造体 | API で返すために読む行 |
+| `tenantView.record` | メソッド | 読んだ行を model の値に戻す |
+| `newTenantRow` | 関数 | model の Tenant から、書く行を作る |
+| `TenantRepository` | 構造体 | runner が使う tenants テーブルの操作 |
+| `NewTenantRepository` | 関数 | TenantRepository を作る |
+| `TenantRepository.Create` | メソッド | Tenant を保存する |
+| `TenantRepository.Get` | メソッド | Tenant を読む |
+| `readTenant` | 関数 | 1行を読む |
+| `TenantRepository.List` | メソッド | 作った順(created_at、id)に、cursor の続きから最大 limit 件を読む |
+| `TenantRepository.Update` | メソッド | 1つのトランザクションの中で、行を FOR UPDATE でロックして読み、change を適用して保存する |
+
+## runner/src/tenant/service
+
+Tenant の操作の手順を組み立てる
+
+### [change.go](../../../runner/src/tenant/service/change.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantService.Update` | メソッド | Tenant の name や上限を変える |
+| `TenantService.Delete` | メソッド | Tenant の削除を受け付ける |
+
+### [list.go](../../../runner/src/tenant/service/list.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantService.List` | メソッド | Tenant を作った順に、1ページ分返す |
+
+### [tenant.go](../../../runner/src/tenant/service/tenant.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantStore` | interface | service が必要とする Tenant の保存の操作(repository が満たす) |
+| `TenantService` | 構造体 | Tenant の作成、取得、一覧、変更、削除の手順を組み立てる |
+| `NewTenantService` | 関数 | TenantService を作る |
+| `TenantService.Create` | メソッド | Tenant を作る |
+| `TenantService.Get` | メソッド | Tenant を返す |
 
 ## runner/src/volume/controller
 

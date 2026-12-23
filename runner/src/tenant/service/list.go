@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/tenant/model"
 )
 
 // List は Tenant を作った順に、1ページ分返す。

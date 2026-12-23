@@ -1,4 +1,4 @@
-// Package service は、Tenant と Workload の手順を組み立てる。値の決まりは model に置く。
+// Package service は、Workload の手順を組み立てる。値の決まりは model に置く。
 package service
 
 import (
@@ -40,11 +40,11 @@ type WorkloadStore interface {
 	ListSpecs(ctx context.Context, id sharedmodel.WorkloadID, after *model.SpecCursor, limit int, maxContentBytes int64) ([]model.Spec, bool, error)
 }
 
-// TenantReader は、Workload の作成の前に Tenant があるかを確かめる操作(TenantStore の一部)。
+// TenantChecker は、Workload の作成の前に、Tenant が受け付ける状態かを確かめる操作(repository が満たす)。
 // Tenant が無いか削除中なら、レジストリに問い合わせる前に断るために使う。
-type TenantReader interface {
-	// Get は Tenant を読む。無ければ rule.ErrTenantNotFound。
-	Get(ctx context.Context, id sharedmodel.TenantID) (model.Tenant, error)
+type TenantChecker interface {
+	// CheckTenant は、無ければ rule.ErrTenantNotFound、削除中なら rule.ErrTenantDeleting。
+	CheckTenant(ctx context.Context, id sharedmodel.TenantID) error
 }
 
 // ImageResolver は、イメージを digest に固定する操作(registry が満たす)。
@@ -72,7 +72,7 @@ type SecretSealer interface {
 // WorkloadService は Workload と Spec の作成、取得、一覧、台数の変更、デプロイ、巻き戻し、削除の手順を組み立てる。
 type WorkloadService struct {
 	store   WorkloadStore
-	tenants TenantReader
+	tenants TenantChecker
 	images  ImageResolver
 	sealer  SecretSealer
 	opener  SecretOpener
@@ -84,7 +84,7 @@ type WorkloadService struct {
 // WorkloadDependencies は、WorkloadService が使う部品。引数が増えすぎないよう、まとめて渡す。
 type WorkloadDependencies struct {
 	Store   WorkloadStore
-	Tenants TenantReader
+	Tenants TenantChecker
 	Images  ImageResolver
 	Sealer  SecretSealer
 	Opener  SecretOpener
@@ -112,12 +112,8 @@ func (svc *WorkloadService) Create(ctx context.Context, tenantID sharedmodel.Ten
 	if err != nil {
 		return model.Workload{}, err
 	}
-	tenant, err := svc.tenants.Get(ctx, tenantID)
-	if err != nil {
-		return model.Workload{}, fmt.Errorf("Tenant の取得: %w", err)
-	}
-	if err := tenant.CheckAcceptsWorkloads(); err != nil {
-		return model.Workload{}, err
+	if err := svc.tenants.CheckTenant(ctx, tenantID); err != nil {
+		return model.Workload{}, fmt.Errorf("Tenant の確認: %w", err)
 	}
 	digest, err := resolveImage(ctx, svc.images, request.Spec().Image(), "spec.image")
 	if err != nil {

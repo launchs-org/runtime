@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/tenant/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 

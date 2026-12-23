@@ -1,4 +1,4 @@
-// Package model は、Tenant と Workload(Spec、Instance を含む)の値と規則を持つ。複数のサービスで使うものは shared/model に置く。
+// Package model は、Workload(Spec、Instance を含む)の値と規則を持つ。複数のサービスで使うものは shared/model に置く。
 package model
 
 import (

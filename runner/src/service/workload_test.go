@@ -124,17 +124,16 @@ func (fake *fakeWorkloadStore) ListSpecs(_ context.Context, id sharedmodel.Workl
 	return kept, len(specs) > limit || (fake.cutBySize && len(kept) > 0), nil
 }
 
-// fakeTenantReader は、決めた Tenant を返す TenantReader の偽物。
-type fakeTenantReader struct {
-	tenant model.Tenant
-	err    error
-	calls  int
+// fakeTenantChecker は、決めたエラーを返す TenantChecker の偽物。
+type fakeTenantChecker struct {
+	err   error
+	calls int
 }
 
-// Get は、決めた Tenant かエラーを返す。
-func (fake *fakeTenantReader) Get(context.Context, sharedmodel.TenantID) (model.Tenant, error) {
+// CheckTenant は、決めたエラーを返す。
+func (fake *fakeTenantChecker) CheckTenant(context.Context, sharedmodel.TenantID) error {
 	fake.calls++
-	return fake.tenant, fake.err
+	return fake.err
 }
 
 // fakeImageResolver は、受け取ったイメージを記録し、決めた digest を返す ImageResolver の偽物。
@@ -197,7 +196,7 @@ func (fake *fakeSealer) Open(sealed secret.Sealed, slot secret.Slot) (secret.Val
 type workloadFixture struct {
 	svc     *WorkloadService
 	store   *fakeWorkloadStore
-	tenants *fakeTenantReader
+	tenants *fakeTenantChecker
 	images  *fakeImageResolver
 	sealer  *fakeSealer
 	now     time.Time
@@ -208,7 +207,7 @@ func newWorkloadFixture(test *testing.T) *workloadFixture {
 	test.Helper()
 	fixture := &workloadFixture{
 		store:   &fakeWorkloadStore{},
-		tenants: &fakeTenantReader{tenant: model.RestoreTenant(model.TenantRecord{ID: testTenantID})},
+		tenants: &fakeTenantChecker{},
 		images:  &fakeImageResolver{digest: "docker.io/library/nginx@sha256:aaa"},
 		sealer:  &fakeSealer{},
 		now:     time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC),
@@ -299,7 +298,6 @@ func TestWorkloadService_CreateCountZero(test *testing.T) {
 
 // TestWorkloadService_CreateRejects は、断る場合に、レジストリにも DB にも触れないことを確かめる。
 func TestWorkloadService_CreateRejects(test *testing.T) {
-	deleted := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name         string
 		prepare      func(fixture *workloadFixture, input *model.WorkloadInput)
@@ -312,7 +310,7 @@ func TestWorkloadService_CreateRejects(test *testing.T) {
 		{"Tenant が無ければ、レジストリに問い合わせずに 404", func(fixture *workloadFixture, _ *model.WorkloadInput) { fixture.tenants.err = rule.ErrTenantNotFound }, 1, 0,
 			func(err error) bool { return errors.Is(err, rule.ErrTenantNotFound) }},
 		{"Tenant が削除中なら、レジストリに問い合わせずに 409", func(fixture *workloadFixture, _ *model.WorkloadInput) {
-			fixture.tenants.tenant = model.RestoreTenant(model.TenantRecord{DeleteRequestedAt: &deleted})
+			fixture.tenants.err = rule.ErrTenantDeleting
 		}, 1, 0, func(err error) bool { return errors.Is(err, rule.ErrTenantDeleting) }},
 		{"イメージが無ければ image_not_found", func(fixture *workloadFixture, _ *model.WorkloadInput) { fixture.images.err = model.ErrImageNotFound }, 1, 1,
 			func(err error) bool { return errors.Is(err, model.ErrImageNotFound) }},

@@ -8,6 +8,13 @@ import (
 	"github.com/launchs-org/runner/model"
 )
 
+// Spec の一覧の件数の範囲(runner/docs/openapi.yaml の SpecLimit)。
+// 1件が大きい(env と files を含む)ので、ほかの一覧より小さくする。
+const (
+	defaultSpecListLimit = 10
+	maxSpecListLimit     = 20
+)
+
 // getSpec は GET /api/v1/workloads/{workload_id}/specs/{version}。版が数でなければ、あり得ない版なので 404。
 func (ctrl *WorkloadController) getSpec(writer http.ResponseWriter, request *http.Request) {
 	id, ok := web.WorkloadIDFrom(writer, request)

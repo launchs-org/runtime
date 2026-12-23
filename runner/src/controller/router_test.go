@@ -39,7 +39,7 @@ const testToken = "test-token-0123456789-0123456789-abcd"
 
 func newTestRouter(databaseErr, clusterErr error) http.Handler {
 	health := NewHealthController(fakePinger{err: databaseErr}, fakePinger{err: clusterErr})
-	return NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
+	return NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
 }
 
 // decodeError は応答の本文をエラーの形として読む。形が違えばテストを失敗にする。

@@ -1,3 +1,4 @@
+// Package repository は、runner が使う tenants テーブルの操作を持つ。
 package repository
 
 import (
@@ -11,7 +12,7 @@ import (
 
 	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/table"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/tenant/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 

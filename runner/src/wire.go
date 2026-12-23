@@ -32,6 +32,10 @@ import (
 	routerepository "github.com/launchs-org/runner/route/repository"
 	routeservice "github.com/launchs-org/runner/route/service"
 	"github.com/launchs-org/runner/service"
+	tenantcontroller "github.com/launchs-org/runner/tenant/controller"
+	tenantmodel "github.com/launchs-org/runner/tenant/model"
+	tenantrepository "github.com/launchs-org/runner/tenant/repository"
+	tenantservice "github.com/launchs-org/runner/tenant/service"
 	volumecontroller "github.com/launchs-org/runner/volume/controller"
 	volumemodel "github.com/launchs-org/runner/volume/model"
 	volumerepository "github.com/launchs-org/runner/volume/repository"
@@ -164,11 +168,9 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	if err != nil {
 		return nil, err
 	}
-	tenantRepository := repository.NewTenantRepository(db)
-	tenantService := service.NewTenantService(tenantRepository, model.NewTenantID, input.now, cfg.DefaultQuota)
 	workloadRepository := repository.NewWorkloadRepository(db)
 	workloadService := service.NewWorkloadService(service.WorkloadDependencies{
-		Store: workloadRepository, Tenants: tenantRepository, Images: registry.NewClient(registryTimeout, registry.NewGuard(cfg.RegistryAllowedCIDRs)), Sealer: input.cipher, Opener: input.cipher,
+		Store: workloadRepository, Tenants: workloadRepository, Images: registry.NewClient(registryTimeout, registry.NewGuard(cfg.RegistryAllowedCIDRs)), Sealer: input.cipher, Opener: input.cipher,
 		NewID: model.NewWorkloadID, Now: input.now, Limits: cfg.Limits,
 	})
 	instanceService := service.NewInstanceService(workloadRepository, cluster.NewInstanceCluster(clusterClient), instanceTimeout)
@@ -184,8 +186,7 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 			Limiter: apikeyservice.NewKeyLimiter(cfg.WorkloadKeyRate, cfg.WorkloadKeyBurst, input.now),
 		},
 		controller.Controllers{
-			Features:  []controller.Feature{wireVolumes(db, input), wireRoutes(db, input), wireHistory(db), logs},
-			Tenants:   controller.NewTenantController(tenantService),
+			Features:  []controller.Feature{wireTenants(db, input), wireVolumes(db, input), wireRoutes(db, input), wireHistory(db), logs},
 			Workloads: controller.NewWorkloadController(workloadService, cfg.ClusterDomain),
 			Instances: controller.NewInstanceController(instanceService),
 		},
@@ -194,6 +195,12 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	// Shutdown は処理中の要求が終わるのを待つだけなので、追尾はこちらから閉じる
 	server.RegisterOnShutdown(logFollows.Close)
 	return &application{telemetry: monitoring, server: server, followDB: followDB}, nil
+}
+
+// wireTenants は、Tenant の機能を組み立てる。
+func wireTenants(db *gorm.DB, input settings) controller.Feature {
+	tenants := tenantservice.NewTenantService(tenantrepository.NewTenantRepository(db), tenantmodel.NewTenantID, input.now, input.cfg.DefaultQuota)
+	return tenantcontroller.NewTenantController(tenants)
 }
 
 // wireVolumes は、Volume の機能を組み立てる。
