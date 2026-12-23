@@ -1,3 +1,4 @@
+// Package controller は、ログの API の入出力を担当する。手順は service に任せる。
 package controller
 
 import (
@@ -5,8 +6,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/log/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -26,6 +28,14 @@ type LogController struct {
 // NewLogController は LogController を作る。
 func NewLogController(logs LogService, follows LogFollowService, now func() time.Time) *LogController {
 	return &LogController{logs: logs, follows: follows, now: now}
+}
+
+// Routes は、ログの API の一覧を返す。Workload の鍵では、Workload のログだけを、ログを読む権限があれば使える。
+func (ctrl *LogController) Routes() []web.Route {
+	return []web.Route{
+		{Pattern: "GET /api/v1/workloads/{workload_id}/logs", Handler: ctrl.listByWorkload, Action: rule.ActionLogs, Follow: true},
+		{Pattern: "GET /api/v1/tenants/{tenant_id}/logs", Handler: ctrl.listByTenant},
+	}
 }
 
 // logResponse はログの1行の応答(runner/docs/openapi.yaml の LogEntry)。
@@ -55,7 +65,7 @@ func (ctrl *LogController) listByWorkload(writer http.ResponseWriter, request *h
 	}
 	page, err := ctrl.logs.ListByWorkload(request.Context(), id, input)
 	if err != nil {
-		writeWorkloadError(request.Context(), writer, err)
+		web.WriteCommonError(request.Context(), writer, err)
 		return
 	}
 	writeLogPage(writer, page, false)

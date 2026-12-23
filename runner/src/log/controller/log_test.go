@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/log/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -39,6 +39,30 @@ func (fake *fakeLogService) ListByTenant(_ context.Context, _ sharedmodel.Tenant
 	return fake.page(input)
 }
 
+// newMux は、controller の API の一覧だけを並べる。
+func newMux(ctrl *LogController) http.Handler {
+	mux := http.NewServeMux()
+	for _, route := range ctrl.Routes() {
+		mux.HandleFunc(route.Pattern, route.Handler)
+	}
+	return mux
+}
+
+// TestLogController_Routes は、Workload の鍵に、Workload のログだけを、ログの権限と追尾の制限を付けて開くことを確かめる。
+func TestLogController_Routes(test *testing.T) {
+	for _, route := range NewLogController(nil, nil, nil).Routes() {
+		if route.Pattern == "GET /api/v1/tenants/{tenant_id}/logs" {
+			if route.Action != "" {
+				test.Errorf("Tenant のログは開かないはずが %q でした", route.Action)
+			}
+			continue
+		}
+		if route.Action != rule.ActionLogs || !route.Follow {
+			test.Errorf("%s は、ログの権限と追尾の制限が付くはずが %+v でした", route.Pattern, route)
+		}
+	}
+}
+
 // TestLogController_List は、クエリの受け渡し、応答の形、エラーの番号を確かめる。
 func TestLogController_List(test *testing.T) {
 	const id = "01997a3e-0000-7000-8000-000000000001"
@@ -65,12 +89,8 @@ func TestLogController_List(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			fake := &fakeLogService{err: testCase.err}
-			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
-				Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
-				Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(fake, nil, time.Now),
-			})
+			router := newMux(NewLogController(fake, nil, time.Now))
 			request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, testCase.path, nil)
-			request.Header.Set("Authorization", "Bearer "+testToken)
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, request)
 

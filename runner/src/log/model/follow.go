@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+
+	"github.com/launchs-org/runner/base/rule"
 )
 
 // ErrTooManyLogFollows は、同時の追尾の数が上限に達していることを表す。
@@ -57,7 +59,7 @@ type LogFollow struct {
 // NewLogFollow は、追尾の条件を検証する。lastEventID は Last-Event-ID ヘッダー(無ければ空)。
 func NewLogFollow(input LogQueryInput, lastEventID string) (LogFollow, error) {
 	// 追尾は新しいログを流し続けるので、終わりや件数の指定は意味を持たない。黙って無視せず断る
-	var problems problemList
+	var problems rule.Problems
 	for _, item := range []struct {
 		field string
 		given bool
@@ -78,7 +80,7 @@ func NewLogFollow(input LogQueryInput, lastEventID string) (LogFollow, error) {
 		}
 		follow.Resume = &position
 	}
-	if err := problems.err(); err != nil {
+	if err := problems.Err(); err != nil {
 		return LogFollow{}, err
 	}
 	// 残りの絞り込みの決まりは、一覧と同じ

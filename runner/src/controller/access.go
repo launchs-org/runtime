@@ -42,7 +42,7 @@ type Access struct {
 // PaaS の鍵の対応表とは分け、ここに登録したものと、機能が権限(Action)を書いたもののほかは、すべて 403 にする。
 // API を足したときに権限の確認を書き忘れても、Workload の鍵には開かないようにするため。
 func (access Access) workloadKeyRoutes(controllers Controllers) http.Handler {
-	workloads, logs := controllers.Workloads, controllers.Logs
+	workloads := controllers.Workloads
 	mux := http.NewServeMux()
 	// 一覧の対象は、handler が、読める name だけに絞る
 	mux.HandleFunc("GET /api/v1/tenants/{tenant_id}/workloads", workloads.list)
@@ -57,16 +57,20 @@ func (access Access) workloadKeyRoutes(controllers Controllers) http.Handler {
 		{"GET /api/v1/workloads/{workload_id}/instances", rule.ActionRead, controllers.Instances.list},
 		{"PATCH /api/v1/workloads/{workload_id}", rule.ActionScale, workloads.scale},
 		{"POST /api/v1/workloads/{workload_id}/restart", rule.ActionRestart, workloads.restart},
-		{"GET /api/v1/workloads/{workload_id}/logs", rule.ActionLogs, access.limitFollow(logs.listByWorkload)},
 	} {
 		mux.HandleFunc(route.pattern, access.require(route.action, route.handler))
 	}
 	// 機能ごとのパッケージの API は、権限(Action)を書いたものだけを開く
 	for _, feature := range controllers.Features {
 		for _, route := range feature.Routes() {
-			if route.Action != "" {
-				mux.HandleFunc(route.Pattern, access.require(route.Action, route.Handler))
+			if route.Action == "" {
+				continue
 			}
+			handler := route.Handler
+			if route.Follow {
+				handler = access.limitFollow(handler)
+			}
+			mux.HandleFunc(route.Pattern, access.require(route.Action, handler))
 		}
 	}
 	mux.HandleFunc("/", forbidden)
@@ -97,7 +101,7 @@ func (access Access) limitFollow(next http.HandlerFunc) http.HandlerFunc {
 		}
 		keyID := principalFrom(request.Context()).KeyID()
 		if !access.Limiter.StartFollow(keyID) {
-			writer.Header().Set("Retry-After", followRetryAfter)
+			writer.Header().Set("Retry-After", web.FollowRetryAfter)
 			web.WriteError(writer, http.StatusTooManyRequests, web.CodeRateLimited, "この鍵での同時のログの追尾が多すぎます")
 			return
 		}

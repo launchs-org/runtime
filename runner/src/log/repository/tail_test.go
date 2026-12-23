@@ -11,7 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/log/model"
 )
 
 // insertXid は、tx の中で行を入れる。

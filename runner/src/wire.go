@@ -18,6 +18,9 @@ import (
 	historycontroller "github.com/launchs-org/runner/history/controller"
 	historyrepository "github.com/launchs-org/runner/history/repository"
 	historyservice "github.com/launchs-org/runner/history/service"
+	logcontroller "github.com/launchs-org/runner/log/controller"
+	logrepository "github.com/launchs-org/runner/log/repository"
+	logservice "github.com/launchs-org/runner/log/service"
 	"github.com/launchs-org/runner/model"
 	"github.com/launchs-org/runner/registry"
 	"github.com/launchs-org/runner/repository"
@@ -166,7 +169,7 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 		NewID: model.NewWorkloadID, Now: input.now, Limits: cfg.Limits,
 	})
 	instanceService := service.NewInstanceService(workloadRepository, cluster.NewInstanceCluster(clusterClient), instanceTimeout)
-	logFollows, followDB, err := wireLogFollows(input, workloadRepository)
+	logs, logFollows, followDB, err := wireLogs(db, input)
 	if err != nil {
 		return nil, err
 	}
@@ -178,12 +181,10 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 			Limiter: service.NewKeyLimiter(cfg.WorkloadKeyRate, cfg.WorkloadKeyBurst, input.now),
 		},
 		controller.Controllers{
-			Features:  []controller.Feature{wireVolumes(db, input), wireRoutes(db, input), wireHistory(db)},
+			Features:  []controller.Feature{wireVolumes(db, input), wireRoutes(db, input), wireHistory(db), logs},
 			Tenants:   controller.NewTenantController(tenantService),
 			Workloads: controller.NewWorkloadController(workloadService, cfg.ClusterDomain),
 			Instances: controller.NewInstanceController(instanceService),
-			Logs: controller.NewLogController(
-				service.NewLogService(repository.NewLogRepository(db), workloadRepository, tenantRepository), logFollows, input.now),
 		},
 	)
 	server := newServer(cfg.Addr, router)
@@ -208,10 +209,20 @@ func wireHistory(db *gorm.DB) controller.Feature {
 	return historycontroller.NewHistoryController(historyservice.NewHistoryService(historyrepository.NewHistoryRepository(db)))
 }
 
+// wireLogs は、ログの機能を組み立てる。追尾は、止めるときに閉じられるよう、別にも返す。
+func wireLogs(db *gorm.DB, input settings) (controller.Feature, *logservice.LogFollowService, *sql.DB, error) {
+	logs := logrepository.NewLogRepository(db)
+	follows, followDB, err := wireLogFollows(input, logs)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return logcontroller.NewLogController(logservice.NewLogService(logs, logs, logs), follows, input.now), follows, followDB, nil
+}
+
 // wireLogFollows は、ログの追尾を組み立てる。接続は専用にし、毎秒の読み込みをトレースの区間にしないよう、
 // DB の計測を付けない。
-func wireLogFollows(input settings, workloads service.LogWorkloadReader) (*service.LogFollowService, *sql.DB, error) {
-	metrics, err := service.NewFollowMetrics(input.monitoring.MeterProvider().Meter("launchs.runner.api"))
+func wireLogFollows(input settings, workloads logservice.LogWorkloadReader) (*logservice.LogFollowService, *sql.DB, error) {
+	metrics, err := logservice.NewFollowMetrics(input.monitoring.MeterProvider().Meter("launchs.runner.api"))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -223,9 +234,9 @@ func wireLogFollows(input settings, workloads service.LogWorkloadReader) (*servi
 	if err != nil {
 		return nil, nil, fmt.Errorf("コネクションプールの取得: %w", err)
 	}
-	follows := service.NewLogFollowService(service.LogFollowSettings{
-		Tail: repository.NewLogTailRepository(db), Workloads: workloads, Metrics: metrics,
-		Timing: service.FollowTiming{Poll: followPoll, Keepalive: followKeepalive, Linger: followLinger},
+	follows := logservice.NewLogFollowService(logservice.LogFollowSettings{
+		Tail: logrepository.NewLogTailRepository(db), Workloads: workloads, Metrics: metrics,
+		Timing: logservice.FollowTiming{Poll: followPoll, Keepalive: followKeepalive, Linger: followLinger},
 		Max:    input.cfg.MaxLogFollows, Now: input.now,
 	})
 	return follows, sqlDB, nil

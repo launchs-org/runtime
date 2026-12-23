@@ -10,7 +10,7 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/log/model"
 )
 
 // fakeTail は、決めた結果を順に返す LogTail の偽物。使い切ったら、最後の結果の行を除いたものを返し続ける。

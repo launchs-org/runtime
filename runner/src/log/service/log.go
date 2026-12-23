@@ -1,10 +1,11 @@
+// Package service は、ログの一覧と追尾の手順を組み立てる。
 package service
 
 import (
 	"context"
 	"fmt"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/log/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -18,19 +19,25 @@ type LogStore interface {
 
 // LogWorkloadReader は、ログを読む前に Workload があるかと、どの Tenant のものかを確かめる操作。
 type LogWorkloadReader interface {
-	// Get は Workload を読む。無ければ rule.ErrWorkloadNotFound。
-	Get(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
+	// WorkloadTenant は、Workload がどの Tenant のものかを返す。無ければ rule.ErrWorkloadNotFound。
+	WorkloadTenant(ctx context.Context, id sharedmodel.WorkloadID) (sharedmodel.TenantID, error)
+}
+
+// LogTenantReader は、ログを読む前に Tenant があるかを確かめる操作。
+type LogTenantReader interface {
+	// CheckTenant は、Tenant があるかを確かめる(削除中でもよい)。無ければ rule.ErrTenantNotFound。
+	CheckTenant(ctx context.Context, id sharedmodel.TenantID) error
 }
 
 // LogService はログの一覧の手順を組み立てる。
 type LogService struct {
 	logs      LogStore
 	workloads LogWorkloadReader
-	tenants   TenantReader
+	tenants   LogTenantReader
 }
 
 // NewLogService は LogService を作る。
-func NewLogService(logs LogStore, workloads LogWorkloadReader, tenants TenantReader) *LogService {
+func NewLogService(logs LogStore, workloads LogWorkloadReader, tenants LogTenantReader) *LogService {
 	return &LogService{logs: logs, workloads: workloads, tenants: tenants}
 }
 
@@ -43,11 +50,11 @@ func (svc *LogService) ListByWorkload(ctx context.Context, id sharedmodel.Worklo
 	if err != nil {
 		return model.LogPage{}, err
 	}
-	workload, err := svc.workloads.Get(ctx, id)
+	tenantID, err := svc.workloads.WorkloadTenant(ctx, id)
 	if err != nil {
 		return model.LogPage{}, fmt.Errorf("Workload の取得: %w", err)
 	}
-	query.TenantID, query.WorkloadID = workload.TenantID(), id
+	query.TenantID, query.WorkloadID = tenantID, id
 	return svc.list(ctx, query)
 }
 
@@ -60,7 +67,7 @@ func (svc *LogService) ListByTenant(ctx context.Context, id sharedmodel.TenantID
 	if err != nil {
 		return model.LogPage{}, err
 	}
-	if _, err := svc.tenants.Get(ctx, id); err != nil {
+	if err := svc.tenants.CheckTenant(ctx, id); err != nil {
 		return model.LogPage{}, fmt.Errorf("Tenant の取得: %w", err)
 	}
 	query.TenantID = id

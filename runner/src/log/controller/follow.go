@@ -11,16 +11,13 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/base/web"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/log/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
 // followWriteTimeout は、追尾の1回の送信を待つ上限。サーバー全体の書き込みの期限は、長く続く追尾には使えないので、
 // 送るたびに延ばす。
 const followWriteTimeout = 30 * time.Second
-
-// followRetryAfter は、追尾の上限で断ったときに、やり直すまで待ってもらう秒数。
-const followRetryAfter = "5"
 
 // LogFollowService は、controller が必要とする追尾の手順(service.LogFollowService が満たす)。
 type LogFollowService interface {
@@ -96,9 +93,9 @@ func (ctrl *LogController) follow(writer http.ResponseWriter, request *http.Requ
 		// 応答は始まっているので、閉じるだけ。相手は Last-Event-ID でつなぎ直す
 		slog.WarnContext(request.Context(), "ログの追尾が途中で終わりました", "error", err)
 	case errors.Is(err, model.ErrTooManyLogFollows):
-		writer.Header().Set("Retry-After", followRetryAfter)
+		writer.Header().Set("Retry-After", web.FollowRetryAfter)
 		web.WriteError(writer, http.StatusTooManyRequests, web.CodeRateLimited, "同時のログの追尾が多すぎます。しばらくしてからやり直してください")
 	default:
-		writeWorkloadError(request.Context(), writer, err)
+		web.WriteCommonError(request.Context(), writer, err)
 	}
 }

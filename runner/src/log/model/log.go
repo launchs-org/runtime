@@ -1,3 +1,4 @@
+// Package model は、ログの行と、一覧と追尾の条件、続きの位置を持つ。
 package model
 
 import (
@@ -124,14 +125,14 @@ type LogQuery struct {
 //
 // 向きは、cursor があれば cursor のもの、無ければ since があれば新しい方へ、無ければ新しい方から古い方へ。
 func NewLogQuery(input LogQueryInput) (LogQuery, error) {
-	var problems problemList
+	var problems rule.Problems
 	query := LogQuery{
 		Instance: input.Instance, Stream: LogStream(input.Stream), Limit: input.Limit,
 		Since: parseLogTime("since", input.Since, &problems),
 		Until: parseLogTime("until", input.Until, &problems),
 	}
 	checkLogFilters(input, &query, &problems)
-	if err := problems.err(); err != nil {
+	if err := problems.Err(); err != nil {
 		return LogQuery{}, err
 	}
 
@@ -151,7 +152,7 @@ func NewLogQuery(input LogQueryInput) (LogQuery, error) {
 }
 
 // checkLogFilters は、時刻と cursor 以外の絞り込みを確かめて、query に入れる。
-func checkLogFilters(input LogQueryInput, query *LogQuery, problems *problemList) {
+func checkLogFilters(input LogQueryInput, query *LogQuery, problems *rule.Problems) {
 	if query.Limit < 1 || query.Limit > MaxLogLimit {
 		problems.Add("limit", "1 以上 "+strconv.Itoa(MaxLogLimit)+" 以下の整数にしてください")
 	}
@@ -177,7 +178,7 @@ func checkLogFilters(input LogQueryInput, query *LogQuery, problems *problemList
 
 // parseLogTime は、RFC 3339 の時刻を読む。空なら指定なし。
 // DB の時刻はマイクロ秒までなので、より細かい指定は切り上げる(切り捨てると、since より前の行が混ざる)。
-func parseLogTime(field, raw string, problems *problemList) *time.Time {
+func parseLogTime(field, raw string, problems *rule.Problems) *time.Time {
 	if raw == "" {
 		return nil
 	}
