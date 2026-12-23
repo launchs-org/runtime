@@ -86,4 +86,4 @@
 | ログ | 済み | つなぎ続ける API の印(`Follow`)を一覧に足し、鍵ごとの追尾の制限は今までどおり `runner/src/controller/access.go` でかける |
 | API の鍵 | 済み | 呼び出し元と権限の値は、Spec と、どの機能の controller も使うので `base/auth` に置く。鍵の確かめ方と回数の制限だけが `runner/src/api_key` |
 | Tenant | 済み | Workload を作れるか(削除中か、数の上限)は、作成と同じトランザクションで Tenant をロックして確かめるので、Workload の側に、要る列だけを読む形で残す |
-| job | 移さない | 独立した機能ではなく、Workload の種類の 1 つ(Spec、台数、版の規則の中にある)。Workload と一緒に移す |
+| Workload | 済み | Spec、job(Workload の種類の 1 つ)、Instance も一緒に移した。設定とレジストリも使う値(上限、イメージ、クラスタのドメイン)は `base/rule` に置く。一覧のように、パスに Workload の無い API を Workload の鍵に開く印(`Filtered`)を足し、`access.go` から API ごとの登録を無くした |

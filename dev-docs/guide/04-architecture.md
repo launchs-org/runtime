@@ -1,6 +1,6 @@
 # 4. アーキテクチャ
 
-最終更新: 2026-12-22 18:48 JST
+最終更新: 2026-12-24 00:27 JST
 
 [← ファイルの場所](03-repository.md) | [目次](README.md) | [次: コーディング規約 →](05-coding.md)
 
@@ -54,12 +54,12 @@ flowchart TD
 | 順 | 場所 | すること |
 |---|---|---|
 | 1 | `runner/src/controller/auth.go` | 鍵を確かめる |
-| 2 | `runner/src/controller/deploy.go` | JSON を読む |
-| 3 | `runner/src/service/deploy.go` の `Deploy` | 手順の本体。ここから読むと早い |
-| 4 | `runner/src/model/spec.go` の `NewSpec` | 入力を検証する。誤りはまとめて返す |
+| 2 | `runner/src/workload/controller/deploy.go` | JSON を読む |
+| 3 | `runner/src/workload/service/deploy.go` の `Deploy` | 手順の本体。ここから読むと早い |
+| 4 | `runner/src/workload/model/spec.go` の `NewSpec` | 入力を検証する。誤りはまとめて返す |
 | 5 | `runner/src/registry/registry.go` | タグを digest に固定する(DB のロックの外で行う) |
-| 6 | `runner/src/repository/workload_change.go` | 行をロックし、今の版と比べ、違えば新しい版を保存する |
-| 7 | `runner/src/controller/deploy.go` | `202` を返す。**ここまでで、Kubernetes にはまだ何も起きていない** |
+| 6 | `runner/src/workload/repository/workload_change.go` | 行をロックし、今の版と比べ、違えば新しい版を保存する |
+| 7 | `runner/src/workload/controller/deploy.go` | `202` を返す。**ここまでで、Kubernetes にはまだ何も起きていない** |
 | 8 | `reconciler/src/service/workload.go` | 次の回で、DB の行を読む |
 | 9 | `reconciler/src/cluster/workload.go` | 今の Deployment と比べる |
 | 10 | `reconciler/src/cluster/workload_config.go` | 新しい版の ConfigMap と Secret を作る。秘密の値はここで初めて復号する |

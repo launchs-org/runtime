@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
 	routemodel "github.com/launchs-org/runner/route/model"
 	routerepository "github.com/launchs-org/runner/route/repository"
+	"github.com/launchs-org/runner/workload/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 

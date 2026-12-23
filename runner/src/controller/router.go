@@ -6,13 +6,6 @@ import (
 	"github.com/launchs-org/runner/base/web"
 )
 
-// Controllers は、/api/ の下を担当する controller の一式。引数が増えすぎないよう、まとめて渡す。
-type Controllers struct {
-	Workloads *WorkloadController
-	Instances *InstanceController
-	Features  []Feature // 機能ごとのパッケージに分けたもの
-}
-
 // Feature は、自分の API の一覧を持つ機能(volume/controller など)。
 // router は中身を知らずに並べるだけなので、機能の API を足しても、ここは変わらない。
 type Feature interface {
@@ -25,22 +18,10 @@ type Feature interface {
 //   - /api/ の下は、すべて鍵を確かめてから、鍵の種類ごとの対応表で振り分ける(Workload の鍵は access.go)
 //   - どれにも当たらないパスは 404(決まったエラーの形で返す)
 //
-// 機能の API は Features から並べる。まだ分けていない Workload の API だけを、ここに書く。
-func NewRouter(health *HealthController, access Access, controllers Controllers) http.Handler {
-	workloads, instances := controllers.Workloads, controllers.Instances
+// API の一覧は、機能ごとの controller(Feature)が持つ。
+func NewRouter(health *HealthController, access Access, features []Feature) http.Handler {
 	api := http.NewServeMux()
-	api.HandleFunc("POST /api/v1/tenants/{tenant_id}/workloads", workloads.create)
-	api.HandleFunc("GET /api/v1/tenants/{tenant_id}/workloads", workloads.list)
-	api.HandleFunc("GET /api/v1/workloads/{workload_id}", workloads.get)
-	api.HandleFunc("PATCH /api/v1/workloads/{workload_id}", workloads.scale)
-	api.HandleFunc("DELETE /api/v1/workloads/{workload_id}", workloads.remove)
-	api.HandleFunc("POST /api/v1/workloads/{workload_id}/specs", workloads.deploy)
-	api.HandleFunc("POST /api/v1/workloads/{workload_id}/rollback", workloads.rollback)
-	api.HandleFunc("POST /api/v1/workloads/{workload_id}/restart", workloads.restart)
-	api.HandleFunc("GET /api/v1/workloads/{workload_id}/specs", workloads.listSpecs)
-	api.HandleFunc("GET /api/v1/workloads/{workload_id}/specs/{version}", workloads.getSpec)
-	api.HandleFunc("GET /api/v1/workloads/{workload_id}/instances", instances.list)
-	for _, feature := range controllers.Features {
+	for _, feature := range features {
 		for _, route := range feature.Routes() {
 			api.HandleFunc(route.Pattern, route.Handler)
 		}
@@ -49,7 +30,7 @@ func NewRouter(health *HealthController, access Access, controllers Controllers)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", health.handle)
-	root.Handle("/api/", access.requireAuth(api, access.workloadKeyRoutes(controllers)))
+	root.Handle("/api/", access.requireAuth(api, access.workloadKeyRoutes(features)))
 	root.HandleFunc("/", notFound)
 	return root
 }

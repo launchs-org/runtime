@@ -10,13 +10,13 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
+
 	"github.com/distribution/reference"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
-
-	"github.com/launchs-org/runner/model"
 )
 
 // dockerHubHost は、go-containerregistry が Docker Hub を指す名前。API では docker.io と書く。
@@ -43,7 +43,7 @@ func NewClient(timeout time.Duration, guard *Guard, options ...remote.Option) *C
 //     (各ノードが自分のアーキテクチャのものを取れるようにするため)。
 //   - 書き方が不正なら ErrInvalidImage(項目の場所は呼ぶ側が付ける)。無ければ ErrImageNotFound、問い合わせの失敗は ErrRegistryUnavailable。
 //     エラーの文には、レジストリの応答の本文を入れない(HTTP の番号と種類だけ)。応答は他人が書けるので、ログに入れないため。
-func (client *Client) Resolve(ctx context.Context, image model.ImageRef) (model.ImageDigest, error) {
+func (client *Client) Resolve(ctx context.Context, image rule.ImageRef) (rule.ImageDigest, error) {
 	reference, err := parseReference(image.String())
 	if err != nil {
 		return "", err
@@ -68,22 +68,22 @@ func (client *Client) Resolve(ctx context.Context, image model.ImageRef) (model.
 func parseReference(image string) (name.Reference, error) {
 	parsed, err := name.ParseReference(image)
 	if err != nil {
-		return nil, model.ErrInvalidImage
+		return nil, rule.ErrInvalidImage
 	}
 	if _, err := reference.ParseNormalizedNamed(image); err != nil {
-		return nil, model.ErrInvalidImage
+		return nil, rule.ErrInvalidImage
 	}
 	return parsed, nil
 }
 
 // pinned は、レジストリの名前とリポジトリの名前に digest を付けた形にする。
 // Docker Hub は、省略せずに docker.io から書く(同じ名前で別のレジストリを指さないようにするため)。
-func pinned(reference name.Reference, digest string) model.ImageDigest {
+func pinned(reference name.Reference, digest string) rule.ImageDigest {
 	host := reference.Context().RegistryStr()
 	if host == dockerHubHost {
 		host = "docker.io"
 	}
-	return model.ImageDigest(fmt.Sprintf("%s/%s@%s", host, reference.Context().RepositoryStr(), digest))
+	return rule.ImageDigest(fmt.Sprintf("%s/%s@%s", host, reference.Context().RepositoryStr(), digest))
 }
 
 // classify は、レジストリの失敗を、API で区別するエラーにする。
@@ -95,16 +95,16 @@ func classify(err error) error {
 	if errors.As(err, &transportErr) {
 		switch transportErr.StatusCode {
 		case http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden:
-			return fmt.Errorf("%w: HTTP %d", model.ErrImageNotFound, transportErr.StatusCode)
+			return fmt.Errorf("%w: HTTP %d", rule.ErrImageNotFound, transportErr.StatusCode)
 		}
-		return fmt.Errorf("%w: HTTP %d", model.ErrRegistryUnavailable, transportErr.StatusCode)
+		return fmt.Errorf("%w: HTTP %d", rule.ErrRegistryUnavailable, transportErr.StatusCode)
 	}
 	switch {
 	case errors.Is(err, errBlockedAddress):
-		return fmt.Errorf("%w: 接続を許していない宛先", model.ErrRegistryUnavailable)
+		return fmt.Errorf("%w: 接続を許していない宛先", rule.ErrRegistryUnavailable)
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("%w: 時間切れ", model.ErrRegistryUnavailable)
+		return fmt.Errorf("%w: 時間切れ", rule.ErrRegistryUnavailable)
 	default:
-		return fmt.Errorf("%w: 接続か応答の失敗", model.ErrRegistryUnavailable)
+		return fmt.Errorf("%w: 接続か応答の失敗", rule.ErrRegistryUnavailable)
 	}
 }

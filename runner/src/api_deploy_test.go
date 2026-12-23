@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
-	"github.com/launchs-org/runner/service"
+	"github.com/launchs-org/runner/workload/model"
+	"github.com/launchs-org/runner/workload/service"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
 )
@@ -128,8 +128,8 @@ func TestAPI_DeploySecretsNeverLeak(test *testing.T) {
 		wantStatus int
 	}{
 		{"入力の不正(400)", stubImages{}, strings.Replace(deployBody("v"), `"image":"nginx:1.27"`, `"image":""`, 1), http.StatusBadRequest},
-		{"レジストリが使えない(502)", stubImages{err: model.ErrRegistryUnavailable}, deployBody("v"), http.StatusBadGateway},
-		{"イメージが無い(400)", stubImages{err: model.ErrImageNotFound}, deployBody("v"), http.StatusBadRequest},
+		{"レジストリが使えない(502)", stubImages{err: rule.ErrRegistryUnavailable}, deployBody("v"), http.StatusBadGateway},
+		{"イメージが無い(400)", stubImages{err: rule.ErrImageNotFound}, deployBody("v"), http.StatusBadRequest},
 		{"まだ使えない項目(400)", stubImages{}, strings.Replace(deployBody("v"), `"image"`, `"api_permissions":[{"action":"x"}],"image"`, 1), http.StatusBadRequest},
 	}
 	for _, testCase := range cases {

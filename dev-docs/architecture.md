@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-24 00:02 JST
+最終更新: 2026-12-24 00:27 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -72,7 +72,7 @@ dev-docs/             開発者向けドキュメント
 
 `controller` -> `service` -> `repository`(DB)と `cluster`(Kubernetes)。`model` はどの層からも使う。
 
-`service` は、イメージを digest に固定するとき、interface を通して `registry`(コンテナレジストリへの問い合わせ。runner の中のパッケージ)を使う。`registry` は DB と Kubernetes を扱わず、API の項目名を知らない(書き方の誤りは `model.ErrInvalidImage` で返し、項目の場所は `service` が付ける)。lint の層の規則(depguard)の対象には、まだ入っていない。
+`service` は、イメージを digest に固定するとき、interface を通して `registry`(コンテナレジストリへの問い合わせ。runner の中のパッケージ)を使う。`registry` は DB と Kubernetes を扱わず、API の項目名を知らない(書き方の誤りは `rule.ErrInvalidImage` で返し、項目の場所は `service` が付ける)。lint の層の規則(depguard)の対象には、まだ入っていない。
 
 接続先の確認(SSRF の防止): `registry` は、名前の解決の後、接続の直前に、実際の IP を確かめる(`net.Dialer` の `Control`)。公開のアドレス以外(ループバック、プライベート、リンクローカル、CGNAT、NAT64、6to4 など)には接続せず、リダイレクトと認証の取得先(token の realm)にも同じ確認を通す。環境変数のプロキシは使わない。断った接続は `registry_unavailable`(502)になる。許す範囲は環境変数 `REGISTRY_ALLOWED_CIDRS` で足す。
 
@@ -80,13 +80,13 @@ dev-docs/             開発者向けドキュメント
 
 ### 機能ごとの分割(段階 12)
 
-runner を、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に移している途中。残りは Workload(job と Instance を含む)だけ。
+runner は、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に分けてある(Tenant、Workload、Volume、Route、履歴、ログ、API の鍵。Spec、job、Instance は Workload の中)。機能の外に残すのは、入り口(`runner/src/controller` の router、鍵の確認、`/healthz`)、Kubernetes への接続(`runner/src/cluster`)、レジストリへの問い合わせ(`runner/src/registry`)、設定、組み立て。
 
 - 機能が使ってよいのは、`base` と自分の `model` だけ。ほかの機能のことは、使う側に interface を置き、`wire.go` でつなぐ(`tools/checks` が止める)。
-- `base` は、特定の機能を知らない小さな部品だけ: `rule`(入力の決まりとエラー、cursor、Tenant と Workload が無い・削除中)、`web`(HTTP の読み書きとエラーの形)、`table`(DB の部品)、`auth`(呼び出し元と権限)。変えると全部の機能に影響する。
-- 機能の controller は、API の一覧を `Routes()` で返す。`router.go` は並べるだけ。何も書かなければ PaaS の鍵だけで使え、Workload の鍵に開くには、その一覧に権限(`Action`)を書く(追尾のように、つなぎ続ける API は `Follow` も)。確かめるのは `runner/src/controller/access.go`。まだ分けていない機能は、`access.go` に権限と一緒に登録する。
+- `base` は、特定の機能を知らない小さな部品だけ: `rule`(入力の決まりとエラー、cursor、上限、イメージの値、Tenant と Workload が無い・削除中)、`web`(HTTP の読み書きとエラーの形)、`table`(DB の部品)、`auth`(呼び出し元と権限)。変えると全部の機能に影響する。
+- 機能の controller は、API の一覧を `Routes()` で返す。`router.go` は並べるだけ。何も書かなければ PaaS の鍵だけで使え、Workload の鍵に開くには、その一覧に権限(`Action`)を書く(追尾のように、つなぎ続ける API は `Follow` も)。確かめるのは `runner/src/controller/access.go`。パスに Workload の無い一覧は `Filtered` を書き、controller が `auth.PrincipalFrom` で絞る。
 - 2 つの機能にまたがるテストは `runner/src/crosstest` に置く。機能の中に置くと、片方を変えただけで、もう片方のテストが全部流れ直すため。
-- Volume の mount の確認(`runner/src/repository/mount.go`)は、Workload と Volume の行を1つのトランザクションでロックするので、Workload の側にある。向いている Route があるときに Workload の削除やポートを断る確認(`runner/src/repository/routed_ports.go`)と、Workload の数の上限の確認(`runner/src/model/tenant_room.go`)も同じ。
+- Volume の mount の確認(`runner/src/workload/repository/mount.go`)は、Workload と Volume の行を1つのトランザクションでロックするので、Workload の側にある。向いている Route があるときに Workload の削除やポートを断る確認(`runner/src/workload/repository/routed_ports.go`)と、Workload の数の上限の確認(`runner/src/workload/model/tenant_room.go`)も同じ。
 - 逆に、Route の向け先の確認(`runner/src/route/repository/target.go`)は、要る列だけを読む自分の問い合わせで、Workload の行をロックする。
 
 ## 起動の順番
@@ -123,7 +123,7 @@ runner を、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に移�
 - runner は Workload と Spec を DB に書くだけで、クラスタには何も作らない。反映は reconciler(下の「Workload の反映(段階 2b)」)、状態の書き戻しは watcher。
 - 作成は、入力の確認(model)→ Tenant の確認 → レジストリでイメージを digest に固定(`runner/src/registry`。DB のトランザクションの外)→ 秘密の値の暗号化 → 保存(Tenant を `FOR UPDATE` でロックして Workload の数を数え、Workload と Spec を1つのトランザクションで書く)の順。台数の変更と削除は Tenant を `FOR SHARE`、Workload を `FOR UPDATE` でロックする(順番は Tenant → Workload)。
 - 秘密の値(`secret: true` の env と files)は `shared/secret` の `Value` で持ち、出力(文字列、JSON、ログ)に値が出ない。DB には AES-GCM の暗号文と鍵の ID だけが入る。鍵は環境変数 `SECRET_ENCRYPTION_KEY`。
-- Instance の一覧は DB に持たず、runner が Kubernetes の Pod を読む(`runner/src/cluster`)。読めなければ 503。
+- Instance の一覧は DB に持たず、runner が Kubernetes の Pod を読む(`runner/src/workload/cluster`)。読めなければ 503。
 - 値の上限は環境変数 `MAX_*`(`runner/src/config`)で変えられる。
 - 暗号文は置き場所(Workload の ID、版、env か file、名前)に結び付ける(AES-GCM の追加認証データ。`shared/secret` の `Slot`)。DB に書ける人が、暗号文を別の場所に写しても復号できない。
 - `workloads.generation`(runner。台数を変えるたびに +1)と `observed_generation`(watcher)が違う間、API は `progressing` を返す(変えた直後に古い `running` が返らない)。同じ台数への変更は増やさない。
@@ -252,7 +252,7 @@ runner を、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に移�
 
 - `/api/` の下は、すべて `Authorization: Bearer <鍵>` を確かめる。鍵は、PaaS の鍵(環境変数 `PAAS_API_KEY`、32 文字以上)と、Workload の鍵(段階 8)。
 - 鍵はハッシュにして持ち、一定時間で比べる。
-- Workload の鍵で使える API は、`runner/src/controller/access.go` の対応表に、要る権限と一緒に登録したものだけ。PaaS の鍵の対応表とは別なので、API を足しても、登録しなければ 403 のまま。
+- Workload の鍵で使える API は、機能の API の一覧(`Routes()`)に、要る権限(`Action`)か、読めるものだけに自分で絞る印(`Filtered`。Workload の一覧だけ)を書いたものだけ。`runner/src/controller/access.go` が、PaaS の鍵とは別の対応表を作るので、API を足しても、書かなければ 403 のまま。
 - Workload の鍵の形(`lk_<鍵の ID>_<値>`)、作り方、ハッシュは `shared/secret`。値は、鍵の ID から `SECRET_ENCRYPTION_KEY` で導く(reconciler が Secret を読まずに、同じ鍵を渡し直せるように)。
 - 呼び出し回数は、認証を通った後に、鍵ごとに runner のメモリの中で数える(`service.KeyLimiter`)。
 - 鍵を用意するのは reconciler(`service.APIKeyIssuer`)。`api_permissions` のある版を反映するとき、DB に行(ハッシュ)を書いてから、鍵だけの Secret(`<設定の名前>-key-<鍵の ID>`)を作り、環境変数 `LAUNCHS_API_TOKEN` と `LAUNCHS_API_URL` で渡す。暗号化の鍵が変わって作り直せないときは、Secret を作る回だけが失敗し、台数を減らす回と 0 台にする回は通る。

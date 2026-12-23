@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	runnermodel "github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/base/rule"
 )
 
 // TestConfig_LoadRequiresSecrets は、接続文字列と鍵が無ければ起動を止めることを確かめる。
@@ -132,7 +132,7 @@ func TestConfig_LimitsInvalid(test *testing.T) {
 func TestConfig_ClusterDomain(test *testing.T) {
 	setRequiredEnv(test)
 	test.Setenv("CLUSTER_DOMAIN", "")
-	want, err := runnermodel.NewClusterDomain("cluster.local")
+	want, err := rule.NewClusterDomain("cluster.local")
 	if err != nil {
 		test.Fatal(err)
 	}

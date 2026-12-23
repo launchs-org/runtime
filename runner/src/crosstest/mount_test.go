@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/launchs-org/runner/model"
 	volumemodel "github.com/launchs-org/runner/volume/model"
 	volumerepository "github.com/launchs-org/runner/volume/repository"
+	"github.com/launchs-org/runner/workload/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 

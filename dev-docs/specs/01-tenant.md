@@ -29,10 +29,10 @@ PaaS が Tenant(= namespace)を作り、上限を変え、中身ごと消せる�
 | 層 | ファイル | 中身 |
 |---|---|---|
 | migrate | `migrate/migration` の 00002_tenants.sql | `tenants` テーブル(`database.md` の表のとおり。`namespace` は UNIQUE、`(created_at, id)` のインデックス) |
-| runner model | `runner/src/model` の tenant.go ほか | `Tenant`、`TenantID`、`TenantName`、`Quota`(コンストラクタで検証)、`DefaultQuota`、状態の導出(`Status()`) |
-| runner service | `runner/src/service` の tenant.go ほか | 作成(既定値の補完)、一覧、取得、変更(行をロックして、削除中は `ErrDeleting`)、削除 |
-| runner controller | `runner/src/controller` の tenant.go ほか | `POST/GET /api/v1/tenants`、`GET/PATCH/DELETE /api/v1/tenants/{tenant_id}`。エラーの `code` への対応 |
-| runner repository | `runner/src/repository` の tenant.go | `tenants` の行(runner が書く列だけ)。一覧の cursor |
+| runner model | `runner/src/tenant/model` の tenant.go ほか | `Tenant`、`TenantID`、`TenantName`、`Quota`(コンストラクタで検証)、`DefaultQuota`、状態の導出(`Status()`) |
+| runner service | `runner/src/tenant/service` の tenant.go ほか | 作成(既定値の補完)、一覧、取得、変更(行をロックして、削除中は `ErrDeleting`)、削除 |
+| runner controller | `runner/src/tenant/controller` の tenant.go ほか | `POST/GET /api/v1/tenants`、`GET/PATCH/DELETE /api/v1/tenants/{tenant_id}`。エラーの `code` への対応 |
+| runner repository | `runner/src/tenant/repository` の tenant.go | `tenants` の行(runner が書く列だけ)。一覧の cursor |
 | runner config | `runner/src/config` | `DEFAULT_QUOTA_*` |
 | reconciler model | `reconciler/src/model` の tenant.go | 反映するべき Tenant の姿(`Tenant`)と、通信の制限の決まり(`NetworkRules`。範囲の検証、メタデータを必ず加える) |
 | reconciler service | `reconciler/src/service` の tenant.go | Step `tenant`: 行を読み、作る・置き換える・消す(`shared/service` の `Step`) |

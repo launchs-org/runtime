@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/launchs-org/runner/base/auth"
+
 	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -30,6 +32,9 @@ type Route struct {
 	Action rule.Action
 	// Follow は、?follow=true でつなぎ続けられるか。Workload の鍵では、鍵ごとの同時の数と、1本の長さを制限する。
 	Follow bool
+	// Filtered は、Action の代わりに、Handler が自分で、呼び出し元の読めるものだけに絞るか(パスに {workload_id} の無い一覧)。
+	// true なら Workload の鍵にも開くので、Handler は必ず auth.PrincipalFrom の ReadableNames で絞る。
+	Filtered bool
 }
 
 // NextCursor は、次の cursor を応答の形にする。最後のページなら null。
@@ -75,7 +80,7 @@ func ListLimit(writer http.ResponseWriter, request *http.Request, fallback, maxi
 	return limit, true
 }
 
-// WriteCommonError は、どの機能でも起きるエラー(入力、cursor、Tenant、Workload)を、HTTP の番号とエラーの形にする。それ以外は 500。
+// WriteCommonError は、どの機能でも起きるエラー(入力、cursor、権限、Tenant、Workload)を、HTTP の番号とエラーの形にする。それ以外は 500。
 // 機能ごとのエラーは、その機能の controller が先に見分ける。
 func WriteCommonError(ctx context.Context, writer http.ResponseWriter, err error) {
 	var inputErr *rule.InputError
@@ -85,6 +90,8 @@ func WriteCommonError(ctx context.Context, writer http.ResponseWriter, err error
 	case errors.Is(err, rule.ErrInvalidCursor):
 		WriteError(writer, http.StatusBadRequest, CodeInvalidRequest, "cursor が正しくありません",
 			FieldDetail{Field: "cursor", Message: "前の応答の next_cursor をそのまま渡してください"})
+	case errors.Is(err, auth.ErrForbidden):
+		WriteError(writer, http.StatusForbidden, CodeForbidden, "この操作の権限がありません")
 	case errors.Is(err, rule.ErrTenantNotFound):
 		WriteError(writer, http.StatusNotFound, CodeNotFound, "Tenant が見つかりません")
 	case errors.Is(err, rule.ErrTenantDeleting):

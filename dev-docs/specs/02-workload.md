@@ -71,12 +71,12 @@ PR は2つに分ける。2a を取り込んだ時点では、API は DB に書�
 | migrate | `migrate/migration` の 00003_workloads.sql | `workloads`、`specs`(`dev-docs/database.md` の表のとおり。CHECK、`(id, spec_version)` の遅延する外部キー、`(tenant_id, created_at, id)` のインデックス)。`spec_mounts` は段階 5、`workload_api_keys` は段階 8 |
 | shared model | `shared/model` の workload.go ほか | `WorkloadID`、`WorkloadType`、状態の値、ラベル(`launchs.org/workload-id`、`launchs.org/spec-version`) |
 | shared | `shared/secret` | AES-GCM の暗号化と復号、鍵の読み込みと鍵の ID |
-| runner model | `runner/src/model` の workload.go、spec.go、env.go、file.go、port.go、resources.go、name.go、limits.go、instance.go ほか | 値の型と検証、状態の導出、`internal_address`、台数の変更、削除の受け付け |
-| runner service | `runner/src/service` の workload.go ほか | 作成、一覧、取得、台数の変更、削除、Spec の取得と一覧、Instance の一覧 |
+| runner model | `runner/src/workload/model` の workload.go、spec.go、env.go、file.go、port.go、resources.go、name.go、limits.go、instance.go ほか | 値の型と検証、状態の導出、`internal_address`、台数の変更、削除の受け付け |
+| runner service | `runner/src/workload/service` の workload.go ほか | 作成、一覧、取得、台数の変更、削除、Spec の取得と一覧、Instance の一覧 |
 | runner registry | `runner/src/registry` | digest への固定 |
-| runner repository | `runner/src/repository` の workload.go、spec.go ほか | `workloads` と `specs`(runner の列だけ)。秘密の値の暗号化は service で済ませ、repository は暗号文だけを扱う |
-| runner cluster | `runner/src/cluster` の instance.go | Pod の一覧から `Instance` を作る |
-| runner controller | `runner/src/controller` の workload.go、spec.go、instance.go ほか | API と、エラーの `code` への対応 |
+| runner repository | `runner/src/workload/repository` の workload.go、spec.go ほか | `workloads` と `specs`(runner の列だけ)。秘密の値の暗号化は service で済ませ、repository は暗号文だけを扱う |
+| runner cluster | `runner/src/workload/cluster` の instance.go | Pod の一覧から `Instance` を作る |
+| runner controller | `runner/src/workload/controller` の workload.go、spec.go、instance.go ほか | API と、エラーの `code` への対応 |
 | runner config | `runner/src/config` | `SECRET_ENCRYPTION_KEY`、`MAX_COUNT`、`MAX_CPU_MILLIS`、`MAX_MEMORY_MIB`、`MAX_EPHEMERAL_STORAGE_MIB`、`MAX_DEPLOY_TIMEOUT_SECONDS`(既定は `dev-docs/concepts.md` の「指定できる値の上限」) |
 | 環境 | `compose.yaml`、`compose.k3s.yaml` | `SECRET_ENCRYPTION_KEY`(compose.yaml は既定値なし。検証用は固定の値)、`MAX_*` |
 | ドキュメント | `openapi.yaml`、`api.http`、`architecture.md`、`memory.md` | まだ使えない項目を openapi の説明に書く |
