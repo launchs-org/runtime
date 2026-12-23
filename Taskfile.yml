@@ -100,10 +100,9 @@ tasks:
     env:
       TEST_DATABASE_URL: "{{.TEST_DATABASE_URL}}"
     cmds:
-      # モジュールごとに vet とテストを行う。1つでも失敗したら止まる。
+      # モジュールごとに vet とテストを、並べて行う。1つでも失敗したら失敗にする。
       # テストの結果を画面に出しつつ、カバレッジの下限を確かめる(dev-docs/testing.md)
-      - for: { var: GO_MODULES, split: " " }
-        cmd: set -o pipefail; cd {{.ITEM}} && go vet -tags dbtest ./... && go test -tags dbtest -cover ./... | tee /dev/stderr | {{.TOOLS_BIN}}/checks coverage
+      - bash tools/each_module.sh "{{.GO_MODULES}}" 'go vet -tags dbtest ./... && go test -tags dbtest -cover ./... | tee /dev/stderr | {{.TOOLS_BIN}}/checks coverage'
       # E2E テストは検証用の k3s が要るので、ここでは vet だけ行う(実行は task e2e)
       - cd e2e && go vet ./...
 
@@ -113,6 +112,8 @@ tasks:
       - python3 tools/list_tests.py
 
   tools:install:
+    # 並べて動かすタスクが、それぞれ入れ直さないようにする
+    run: once
     desc: 開発の道具(golangci-lint、govulncheck、gitleaks、checks)を .tools/bin に入れる
     env:
       GOBIN: "{{.TOOLS_BIN}}"
@@ -143,8 +144,8 @@ tasks:
     desc: golangci-lint(.golangci.yml)と、1文字の名前とディレクトリの形の確認(tools/checks)
     deps: [tools:install]
     cmds:
-      - for: { var: LINT_MODULES, split: " " }
-        cmd: cd {{.ITEM}} && {{.TOOLS_BIN}}/golangci-lint run ./...
+      # golangci-lint は、普段は同時に1つしか動かないので、並べて動かすことを許す
+      - bash tools/each_module.sh "{{.LINT_MODULES}}" '{{.TOOLS_BIN}}/golangci-lint run --allow-parallel-runners ./...'
       - "{{.TOOLS_BIN}}/checks rules ."
       - task: lint:docker
       - task: lint:openapi
@@ -173,8 +174,7 @@ tasks:
       # go.mod の依存と Go の版を見る(-scan module)。呼び出し元まで追う既定のモードは、
       # govulncheck v1.11.0 が Go 1.27 の標準ライブラリの型の確認でつまずくので使えない。
       # 呼んでいない関数の脆弱性も出るが、見逃しは無い
-      - for: { var: LINT_MODULES, split: " " }
-        cmd: cd {{.ITEM}} && {{.TOOLS_BIN}}/govulncheck -scan module
+      - bash tools/each_module.sh "{{.LINT_MODULES}}" '{{.TOOLS_BIN}}/govulncheck -scan module'
 
   secrets:
     desc: コミットの履歴に、鍵や kubeconfig などの秘密の値が入っていないかを確かめる(gitleaks)
@@ -206,13 +206,17 @@ tasks:
   check:
     desc: PR の前に確かめること全部(lint、テストとカバレッジ、hooks のテスト、脆弱性、秘密の値)。E2E は task e2e
     cmds:
+      # lint と test は、hooks:test より先に終える。hooks:test は、golangci-lint を使い、モジュールの中に一時的な Go の
+      # ファイルを作るので、同時に動かすと、互いに失敗させることがある。残りは並べて動かす
       - task: lint
       - task: test
-      - task: hooks:test
-      - task: vuln
-      - task: secrets
+      - task: check:rest
       # 全部通った印。Stop hook が、変えた Go のファイルがこの印より新しいかを見る
       - touch .tools/last-check-ok
+
+  check:rest:
+    internal: true
+    deps: [hooks:test, vuln, secrets]
 
   hooks:test:
     desc: 品質の仕組み(Claude Code の hooks と git の hooks)のテスト。テストケースは dev-docs/testing.md
