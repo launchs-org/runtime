@@ -1,3 +1,4 @@
+// Package model は、Tenant の値と、その中で決まる規則(name、上限、状態の判断)を持つ。
 package model
 
 import (
@@ -144,27 +145,4 @@ func (tenant *Tenant) RequestDelete(now time.Time) {
 	stamp := now.UTC().Truncate(time.Microsecond)
 	tenant.record.DeleteRequestedAt = &stamp
 	tenant.record.UpdatedAt = stamp
-}
-
-// CheckAcceptsWorkloads は、この Tenant が Workload の作成を受け付ける状態かを返す。
-// 削除中の Tenant には作れない(ErrTenantDeleting)。service(レジストリに問い合わせる前の早めの確認)と、
-// 保存のトランザクションの中の確認(AdmitWorkload)が、同じ判断を使うための唯一の場所。
-func (tenant Tenant) CheckAcceptsWorkloads() error {
-	if tenant.Status() == TenantDeleting {
-		return rule.ErrTenantDeleting
-	}
-	return nil
-}
-
-// AdmitWorkload は、この Tenant の中に Workload をもう1つ作ってよいかを決める。
-// existing は、今ある Workload の数(削除中も、消え終わるまで数える。Kubernetes ではまだ動いているため)。
-// 削除中の Tenant には作れず(ErrTenantDeleting)、上限に達していれば ErrQuotaExceeded。
-func (tenant Tenant) AdmitWorkload(existing int) error {
-	if err := tenant.CheckAcceptsWorkloads(); err != nil {
-		return err
-	}
-	if existing >= tenant.record.Quota.Workloads {
-		return ErrQuotaExceeded
-	}
-	return nil
 }

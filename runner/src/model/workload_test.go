@@ -326,26 +326,3 @@ func TestWorkloadID_Parse(test *testing.T) {
 		test.Errorf("発行した ID は UUID v7 のはずが %s、%v でした", id, err)
 	}
 }
-
-// TestTenant_AdmitWorkload は、Workload の数の上限と、削除中の Tenant への拒否を確かめる。
-func TestTenant_AdmitWorkload(test *testing.T) {
-	deleted := testNow()
-	cases := []struct {
-		name     string
-		record   TenantRecord
-		existing int
-		want     error
-	}{
-		{"上限の手前なら作れる", TenantRecord{Quota: sharedmodel.Quota{Workloads: 3}}, 2, nil},
-		{"上限ちょうどなら断る", TenantRecord{Quota: sharedmodel.Quota{Workloads: 3}}, 3, ErrQuotaExceeded},
-		{"上限が 0 ならどれも断る", TenantRecord{Quota: sharedmodel.Quota{Workloads: 0}}, 0, ErrQuotaExceeded},
-		{"削除中の Tenant には作れない", TenantRecord{Quota: sharedmodel.Quota{Workloads: 3}, DeleteRequestedAt: &deleted}, 0, rule.ErrTenantDeleting},
-	}
-	for _, testCase := range cases {
-		test.Run(testCase.name, func(test *testing.T) {
-			if err := RestoreTenant(testCase.record).AdmitWorkload(testCase.existing); !errors.Is(err, testCase.want) {
-				test.Errorf("%v のはずが %v でした", testCase.want, err)
-			}
-		})
-	}
-}

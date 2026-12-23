@@ -94,13 +94,11 @@ func (fake *memoryStore) ListSpecs(_ context.Context, id sharedmodel.WorkloadID,
 	return specs, false, nil
 }
 
-// readyTenants は、いつも使える Tenant を返す service.TenantReader の偽物。
+// readyTenants は、どの Tenant も使えるとする service.TenantChecker の偽物。
 type readyTenants struct{}
 
-// Get は使える Tenant を返す。
-func (readyTenants) Get(_ context.Context, id sharedmodel.TenantID) (model.Tenant, error) {
-	return model.RestoreTenant(model.TenantRecord{ID: id}), nil
-}
+// CheckTenant は、いつも受け付ける。
+func (readyTenants) CheckTenant(context.Context, sharedmodel.TenantID) error { return nil }
 
 // stubImages は、決めた結果を返す service.ImageResolver の偽物。
 type stubImages struct{ err error }
@@ -170,7 +168,7 @@ func newAPIHarnessOpening(test *testing.T, images service.ImageResolver, sealer 
 		Now:    func() time.Time { return time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC) },
 		Limits: model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600, MaxJobRetries: 10, MaxJobTimeoutSeconds: 86400},
 	})
-	router := controller.NewRouter(controller.NewHealthController(okPinger{}, okPinger{}), controller.Access{Authenticator: apikeyservice.NewAuthService(key, nil, nil)}, controller.Controllers{Tenants: controller.NewTenantController(nil), Workloads: controller.NewWorkloadController(workloads, model.ClusterDomain{}), Instances: controller.NewInstanceController(nil)})
+	router := controller.NewRouter(controller.NewHealthController(okPinger{}, okPinger{}), controller.Access{Authenticator: apikeyservice.NewAuthService(key, nil, nil)}, controller.Controllers{Workloads: controller.NewWorkloadController(workloads, model.ClusterDomain{}), Instances: controller.NewInstanceController(nil)})
 	return &apiHarness{router: router, store: store, logs: logs, images: swappable}
 }
 

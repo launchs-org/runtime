@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/base/table"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -28,19 +30,33 @@ func NewWorkloadRepository(db *gorm.DB) *WorkloadRepository {
 	return &WorkloadRepository{db: db}
 }
 
-// lockTenant は、Tenant の行をロックして読む。無ければ rule.ErrTenantNotFound。
+// lockTenant は、Tenant の行をロックして、Workload を作れるかの判断に要る列だけを読む。無ければ rule.ErrTenantNotFound。
 // strength はロックの強さ(clause.LockingStrengthUpdate か clause.LockingStrengthShare)。
 // Workload の変更は、いつも Tenant を先にロックする(Tenant → Workload の順番。dev-docs/database.md の「同時の要求の扱い」)。
-func lockTenant(tx *gorm.DB, id sharedmodel.TenantID, strength string) (model.Tenant, error) {
-	var view tenantView
-	err := tx.Table(tenantsTable).Clauses(clause.Locking{Strength: strength}).Where("id = ?", id.String()).Take(&view).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return model.Tenant{}, rule.ErrTenantNotFound
+func lockTenant(tx *gorm.DB, id sharedmodel.TenantID, strength string) (model.TenantRoom, error) {
+	var view struct {
+		DeleteRequestedAt *time.Time `gorm:"column:delete_requested_at"`
+		QuotaWorkloads    int        `gorm:"column:quota_workloads"`
 	}
+	err := tx.Table("tenants").Select("delete_requested_at, quota_workloads").
+		Clauses(clause.Locking{Strength: strength}).Where("id = ?", id.String()).Take(&view).Error
 	if err != nil {
-		return model.Tenant{}, fmt.Errorf("tenants のロック: %w", err)
+		return model.TenantRoom{}, table.MissingAs(err, rule.ErrTenantNotFound, "tenants のロック")
 	}
-	return model.RestoreTenant(view.record()), nil
+	return model.TenantRoom{Deleting: view.DeleteRequestedAt != nil, MaxWorkloads: view.QuotaWorkloads}, nil
+}
+
+// CheckTenant は、Tenant が Workload の作成を受け付ける状態かを、ロックせずに確かめる(保存のときに、ロックして確かめ直す)。
+// 無ければ rule.ErrTenantNotFound、削除中なら rule.ErrTenantDeleting。
+func (repo *WorkloadRepository) CheckTenant(ctx context.Context, id sharedmodel.TenantID) error {
+	deleting, err := table.TenantDeleting(repo.db.WithContext(ctx), id)
+	if err != nil {
+		return err
+	}
+	if deleting {
+		return rule.ErrTenantDeleting
+	}
+	return nil
 }
 
 // Create は、1つのトランザクションの中で、Tenant をロックし、Workload の数を数えて上限を確かめ、Workload と Spec(v1)を保存する。
@@ -59,7 +75,7 @@ func (repo *WorkloadRepository) Create(ctx context.Context, workload model.Workl
 		if err := tx.Table("workloads").Where("tenant_id = ? AND NOT (type = 'job' AND finished_at IS NOT NULL)", row.TenantID).Count(&existing).Error; err != nil {
 			return fmt.Errorf("workloads の数の取得: %w", err)
 		}
-		if err := tenant.AdmitWorkload(int(existing)); err != nil {
+		if err := tenant.Admit(int(existing)); err != nil {
 			return err
 		}
 		// 名前の重複を、mounts の確認より先に断る。作成を送り直した PaaS に、volume_in_use ではなく name_taken を返すため
@@ -128,7 +144,7 @@ func restoreWorkload(view workloadView, err error) (model.Workload, error) {
 // names が nil でなければ、その name のものだけを読む。
 func (repo *WorkloadRepository) List(ctx context.Context, tenantID sharedmodel.TenantID, after *model.WorkloadCursor, limit int, names []string) ([]model.Workload, error) {
 	db := repo.db.WithContext(ctx)
-	if _, err := readTenant(db, tenantID); err != nil {
+	if _, err := table.TenantDeleting(db, tenantID); err != nil {
 		return nil, err
 	}
 	query := workloadQuery(db).Where("w.tenant_id = ?", tenantID.String()).Order("w.created_at, w.id").Limit(limit)

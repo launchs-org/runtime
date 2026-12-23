@@ -1,3 +1,4 @@
+// Package controller は、Tenant の API の入出力を担当する。手順は service に任せる。
 package controller
 
 import (
@@ -6,15 +7,8 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/base/web"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/tenant/model"
 	sharedmodel "github.com/launchs-org/shared/model"
-)
-
-// 一覧の件数の範囲(runner/docs/openapi.yaml の Limit と SpecLimit)。
-// Spec の一覧は1件が大きい(env と files を含む)ので、小さくする。
-const (
-	defaultSpecListLimit = 10
-	maxSpecListLimit     = 20
 )
 
 // TenantService は、controller が必要とする Tenant の手順(service.TenantService が満たす)。
@@ -34,6 +28,17 @@ type TenantController struct {
 // NewTenantController は TenantController を作る。
 func NewTenantController(tenants TenantService) *TenantController {
 	return &TenantController{tenants: tenants}
+}
+
+// Routes は、Tenant の API の一覧を返す(すべて PaaS の鍵だけ)。
+func (ctrl *TenantController) Routes() []web.Route {
+	return []web.Route{
+		{Pattern: "POST /api/v1/tenants", Handler: ctrl.create},
+		{Pattern: "GET /api/v1/tenants", Handler: ctrl.list},
+		{Pattern: "GET /api/v1/tenants/{tenant_id}", Handler: ctrl.get},
+		{Pattern: "PATCH /api/v1/tenants/{tenant_id}", Handler: ctrl.update},
+		{Pattern: "DELETE /api/v1/tenants/{tenant_id}", Handler: ctrl.remove},
+	}
 }
 
 // quotaBody は、上限の JSON。要求では、省いた項目が nil になる。

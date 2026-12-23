@@ -256,14 +256,3 @@ func TestTenantCursor_Range(test *testing.T) {
 		}
 	}
 }
-
-// TestTenant_CheckAcceptsWorkloads は、削除中の Tenant だけが Workload の作成を受け付けないことを確かめる。
-func TestTenant_CheckAcceptsWorkloads(test *testing.T) {
-	deleted := testNow()
-	if err := RestoreTenant(TenantRecord{}).CheckAcceptsWorkloads(); err != nil {
-		test.Errorf("通常の Tenant は受け付けるはずが %v でした", err)
-	}
-	if err := RestoreTenant(TenantRecord{DeleteRequestedAt: &deleted}).CheckAcceptsWorkloads(); !errors.Is(err, rule.ErrTenantDeleting) {
-		test.Errorf("削除中は rule.ErrTenantDeleting のはずが %v でした", err)
-	}
-}

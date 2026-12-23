@@ -16,6 +16,9 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
+// validTenantID は、パスに入れる、UUID の形の Tenant の ID。
+const validTenantID = "0190a1b2-0000-7000-8000-000000000001"
+
 // workloadToken は、偽物の認証が Workload の鍵とみなす文字列。
 const workloadToken = "lk_test"
 
@@ -85,7 +88,7 @@ func (fakeFeature) Routes() []web.Route {
 func callWithKey(test *testing.T, access *fakeAccess, workloads *fakeWorkloadService, token, target string) *httptest.ResponseRecorder {
 	test.Helper()
 	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: access, Authorizer: access, Limiter: access}, Controllers{
-		Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(workloads, model.ClusterDomain{}),
+		Workloads: NewWorkloadController(workloads, model.ClusterDomain{}),
 		Instances: NewInstanceController(&fakeInstanceService{}), Features: []Feature{fakeFeature{}},
 	})
 	method, path, _ := strings.Cut(target, " ")
@@ -158,6 +161,21 @@ func TestAccess_WorkloadKeyRoutes(test *testing.T) {
 				test.Errorf("権限が無ければ 403 のはずが %d、%q でした", denied.Code, workloads.called)
 			}
 		})
+	}
+}
+
+// TestAccess_TenantAuth は、鍵が無いか違えば、機能の API に届く前に 401 になることを確かめる。
+func TestAccess_TenantAuth(test *testing.T) {
+	for _, header := range []string{"", "Bearer wrong"} {
+		request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/api/v1/tenants", nil)
+		if header != "" {
+			request.Header.Set("Authorization", header)
+		}
+		recorder := httptest.NewRecorder()
+		newTestRouter(nil, nil).ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusUnauthorized {
+			test.Errorf("鍵 %q は 401 のはずが %d でした", header, recorder.Code)
+		}
 	}
 }
 

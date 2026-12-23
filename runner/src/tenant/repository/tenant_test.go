@@ -12,7 +12,7 @@ import (
 
 	"github.com/launchs-org/migration/testdb"
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/tenant/model"
 	"github.com/launchs-org/shared/database"
 	sharedmodel "github.com/launchs-org/shared/model"
 )

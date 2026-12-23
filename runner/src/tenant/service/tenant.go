@@ -1,3 +1,4 @@
+// Package service は、Tenant の操作の手順を組み立てる。
 package service
 
 import (
@@ -5,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/tenant/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 

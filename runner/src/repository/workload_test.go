@@ -56,34 +56,6 @@ func newTestCipher(test *testing.T) *secret.Cipher {
 	return cipher
 }
 
-// workloadFixture は、DB と、その上の Tenant の repository と Workload の repository。
-type workloadFixture struct {
-	db      *gorm.DB
-	tenants *TenantRepository
-	repo    *WorkloadRepository
-	cipher  *secret.Cipher
-}
-
-// newWorkloadFixture は、使い捨ての DB に接続する。
-func newWorkloadFixture(test *testing.T) *workloadFixture {
-	test.Helper()
-	db := openTestDB(test)
-	return &workloadFixture{db: db, tenants: NewTenantRepository(db), repo: NewWorkloadRepository(db), cipher: newTestCipher(test)}
-}
-
-// createTenant は、Workload の数の上限を決めて Tenant を作る。
-func (fixture *workloadFixture) createTenant(test *testing.T, workloads int) model.Tenant {
-	test.Helper()
-	tenant := newTenant(test, "org", time.Now())
-	record := tenant.Record()
-	record.Quota.Workloads = workloads
-	tenant = model.RestoreTenant(record)
-	if err := fixture.tenants.Create(test.Context(), tenant); err != nil {
-		test.Fatal(err)
-	}
-	return tenant
-}
-
 // build は、Workload と Spec(v1)を作る。秘密の env と file を1つずつ持つ。
 func (fixture *workloadFixture) build(test *testing.T, tenantID sharedmodel.TenantID, name string, createdAt time.Time) (model.Workload, model.SpecRecord) {
 	test.Helper()
@@ -197,16 +169,27 @@ func TestWorkloadRepository_NameUnique(test *testing.T) {
 	}
 }
 
+// TestWorkloadRepository_CheckTenant は、作成の前の確認が、使える Tenant だけを通すことを確かめる。
+func TestWorkloadRepository_CheckTenant(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	tenant := fixture.createTenant(test, 10)
+	if err := fixture.repo.CheckTenant(test.Context(), tenant.ID()); err != nil {
+		test.Errorf("使える Tenant は通るはずが %v でした", err)
+	}
+	fixture.requestTenantDelete(test, tenant)
+	if err := fixture.repo.CheckTenant(test.Context(), tenant.ID()); !errors.Is(err, rule.ErrTenantDeleting) {
+		test.Errorf("ErrTenantDeleting のはずが %v でした", err)
+	}
+	if err := fixture.repo.CheckTenant(test.Context(), "00000000-0000-7000-8000-000000000000"); !errors.Is(err, rule.ErrTenantNotFound) {
+		test.Errorf("ErrTenantNotFound のはずが %v でした", err)
+	}
+}
+
 // TestWorkloadRepository_CreateTenantStates は、Tenant が無いか削除中なら作れないことを確かめる。
 func TestWorkloadRepository_CreateTenantStates(test *testing.T) {
 	fixture := newWorkloadFixture(test)
 	tenant := fixture.createTenant(test, 10)
-	if _, err := fixture.tenants.Update(test.Context(), tenant.ID(), func(target *model.Tenant) error {
-		target.RequestDelete(time.Now())
-		return nil
-	}); err != nil {
-		test.Fatal(err)
-	}
+	fixture.requestTenantDelete(test, tenant)
 	workload, spec := fixture.build(test, tenant.ID(), "api", time.Now())
 	if err := fixture.repo.Create(test.Context(), workload, spec); !errors.Is(err, rule.ErrTenantDeleting) {
 		test.Errorf("削除中の Tenant には ErrTenantDeleting のはずが %v でした", err)
@@ -356,12 +339,7 @@ func TestWorkloadRepository_UpdateStates(test *testing.T) {
 	if _, err := fixture.repo.Update(test.Context(), workload.ID(), func(*model.Workload) error { return boom }); !errors.Is(err, boom) {
 		test.Errorf("変更のエラーがそのまま返るはずが %v でした", err)
 	}
-	if _, err := fixture.tenants.Update(test.Context(), tenant.ID(), func(target *model.Tenant) error {
-		target.RequestDelete(time.Now())
-		return nil
-	}); err != nil {
-		test.Fatal(err)
-	}
+	fixture.requestTenantDelete(test, tenant)
 	if _, err := fixture.repo.Update(test.Context(), workload.ID(), func(target *model.Workload) error {
 		return target.Scale(model.Count(5), time.Now())
 	}); !errors.Is(err, rule.ErrTenantDeleting) {
@@ -437,12 +415,7 @@ func TestWorkloadRepository_TenantDeletingStatus(test *testing.T) {
 	fixture := newWorkloadFixture(test)
 	tenant := fixture.createTenant(test, 10)
 	workload := fixture.create(test, tenant.ID(), "api")
-	if _, err := fixture.tenants.Update(test.Context(), tenant.ID(), func(target *model.Tenant) error {
-		target.RequestDelete(time.Now())
-		return nil
-	}); err != nil {
-		test.Fatal(err)
-	}
+	fixture.requestTenantDelete(test, tenant)
 	got, err := fixture.repo.Get(test.Context(), workload.ID())
 	if err != nil || got.Status() != model.WorkloadDeleting {
 		test.Errorf("Tenant が削除中なら deleting のはずが %v、%v でした", got.Status(), err)

@@ -12,7 +12,7 @@ import (
 
 	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/tenant/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -73,18 +73,35 @@ func newFakeTenant(test *testing.T) model.Tenant {
 	return model.NewTenant(validTenantID, name, quota, time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC))
 }
 
-// callTenantAPI は、認証つきで Tenant の API を呼ぶ。
+// newMux は、Tenant の API の一覧だけを並べる。
+func newMux(fake *fakeTenantService) http.Handler {
+	mux := http.NewServeMux()
+	for _, route := range NewTenantController(fake).Routes() {
+		mux.HandleFunc(route.Pattern, route.Handler)
+	}
+	return mux
+}
+
+// decodeError は応答の本文をエラーの形として読む。形が違えばテストを失敗にする。
+func decodeError(test *testing.T, recorder *httptest.ResponseRecorder) web.ErrorContent {
+	test.Helper()
+	var body web.ErrorBody
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil || body.Error.Code == "" || body.Error.Message == "" {
+		test.Fatalf("エラーの形で読めません: %v(%s)", err, recorder.Body.String())
+	}
+	return body.Error
+}
+
+// callTenantAPI は、Tenant の API を呼ぶ。
 func callTenantAPI(test *testing.T, fake *fakeTenantService, method, path, body string) *httptest.ResponseRecorder {
 	test.Helper()
-	health := NewHealthController(fakePinger{}, fakePinger{})
-	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(fake), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
+	mux := newMux(fake)
 	request := httptest.NewRequestWithContext(test.Context(), method, path, strings.NewReader(body))
-	request.Header.Set("Authorization", "Bearer "+testToken)
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")
 	}
 	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
+	mux.ServeHTTP(recorder, request)
 	return recorder
 }
 
@@ -146,10 +163,9 @@ func TestTenantController_CreateRejects(test *testing.T) {
 	}
 	test.Run("JSON でなければ 415", func(test *testing.T) {
 		request := httptest.NewRequestWithContext(test.Context(), http.MethodPost, "/api/v1/tenants", strings.NewReader("name=a"))
-		request.Header.Set("Authorization", "Bearer "+testToken)
 		request.Header.Set("Content-Type", "text/plain")
 		recorder := httptest.NewRecorder()
-		NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})}).ServeHTTP(recorder, request)
+		newMux(&fakeTenantService{}).ServeHTTP(recorder, request)
 		if content := decodeError(test, recorder); recorder.Code != http.StatusUnsupportedMediaType || content.Code != web.CodeUnsupportedMediaType {
 			test.Errorf("415 のはずが %d %s でした", recorder.Code, content.Code)
 		}
@@ -293,21 +309,4 @@ func TestTenantController_ListRejects(test *testing.T) {
 			test.Errorf("400 で項目 cursor のはずが %d %+v でした", recorder.Code, content)
 		}
 	})
-}
-
-// TestTenantController_Auth は、Tenant の API にも既存の認証が効くことを確かめる。
-func TestTenantController_Auth(test *testing.T) {
-	health := NewHealthController(fakePinger{}, fakePinger{})
-	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
-	for _, header := range []string{"", "Bearer wrong"} {
-		request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/api/v1/tenants", nil)
-		if header != "" {
-			request.Header.Set("Authorization", header)
-		}
-		recorder := httptest.NewRecorder()
-		router.ServeHTTP(recorder, request)
-		if recorder.Code != http.StatusUnauthorized {
-			test.Errorf("鍵 %q は 401 のはずが %d でした", header, recorder.Code)
-		}
-	}
 }
