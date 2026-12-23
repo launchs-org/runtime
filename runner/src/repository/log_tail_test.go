@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -17,6 +18,30 @@ import (
 func insertXid(test *testing.T, tx *gorm.DB, second int, message string) {
 	test.Helper()
 	insertLog(test, tx, logTenant, logWorkload, second, "pod", "stdout", message)
+}
+
+// waitSettled は、今までに書いた行が、追尾で読めるようになるまで待つ。
+// 読めるかは、同じ PostgreSQL の、ほかのデータベース(並べて動いているテスト)で動いているトランザクションにもよるため。
+func waitSettled(test *testing.T, db *gorm.DB) {
+	test.Helper()
+	var written string
+	if err := db.Raw("SELECT pg_current_xact_id()::text").Scan(&written).Error; err != nil {
+		test.Fatal(err)
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var settled bool
+		if err := db.Raw("SELECT pg_snapshot_xmin(pg_current_snapshot()) > ?::xid8", written).Scan(&settled).Error; err != nil {
+			test.Fatal(err)
+		}
+		if settled {
+			return
+		}
+		if time.Now().After(deadline) {
+			test.Fatal("ほかのトランザクションが終わりません")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // TestLogTailRepository_ReadAfterInCommitOrder は、id の順とコミットの順が逆でも、抜けも重複も無いことを確かめる。
@@ -59,6 +84,7 @@ func TestLogTailRepository_ReadAfterInCommitOrder(test *testing.T) {
 	if err := first.Commit().Error; err != nil {
 		test.Fatal(err)
 	}
+	waitSettled(test, db)
 	if got := read(); !slices.Equal(got, []string{"first", "second"}) {
 		test.Fatalf("両方が順に返るはずが %v でした", got)
 	}
@@ -76,6 +102,7 @@ func TestLogTailRepository_ReadAfter(test *testing.T) {
 	}
 	insertLog(test, db, logTenant, logWorkload, 2000, "pod-b", "stderr", "err")
 	insertLog(test, db, logOtherTenant, logWorkload, 2000, "pod-b", "stderr", "other-tenant")
+	waitSettled(test, db)
 	query := model.LogQuery{TenantID: logTenant, WorkloadID: logWorkload}
 
 	batch, err := repo.ReadAfter(test.Context(), query, model.LogPosition{})
@@ -108,6 +135,7 @@ func TestLogTailRepository_ReadAfterBySize(test *testing.T) {
 	for second := range 2 {
 		insertLog(test, db, logTenant, logWorkload, second, "pod", "stdout", strings.Repeat("a", tailBytes+1))
 	}
+	waitSettled(test, db)
 	batch, err := repo.ReadAfter(test.Context(), model.LogQuery{TenantID: logTenant, WorkloadID: logWorkload}, model.LogPosition{})
 	if err != nil || len(batch.Entries) != 1 || !batch.Full {
 		test.Errorf("1行で残りありのはずが %d 行、%v、%v でした", len(batch.Entries), batch.Full, err)
