@@ -50,12 +50,26 @@ func TestWorkloadRepository_UpdateStateEvent(test *testing.T) {
 		test.Errorf("履歴が 1 件のはずが %+v でした", row)
 	}
 
+	// 前の状態が同じでも、直前の1件と同じ中身なら足さない(重なったリーダーが、同じ変化を2回残さない)。理由だけでも違えば足す
+	status, ready := model.WorkloadRunning, 2
+	event.PreviousStatus, event.PreviousReadyCount = &status, &ready
+	for _, step := range []struct {
+		reasons []model.Reason
+		want    int64
+	}{{event.Reasons, 1}, {nil, 2}, {nil, 2}} {
+		event.Reasons = step.reasons
+		if err := repo.UpdateState(test.Context(), workloadOne, state, event); err != nil {
+			test.Fatal(err)
+		}
+		if got := countRows(test, db, "workload_events"); got != step.want {
+			test.Errorf("%d 件のはずが %d 件でした", step.want, got)
+		}
+	}
+
 	// 履歴を書けなければ、状態も書かない(版が NULL になる event は作れないので、表を消して失敗させる)
 	if err := db.Exec("DROP TABLE workload_events").Error; err != nil {
 		test.Fatal(err)
 	}
-	status, ready := model.WorkloadRunning, 2
-	event.PreviousStatus, event.PreviousReadyCount = &status, &ready
 	state.Status = model.WorkloadDegraded
 	if err := repo.UpdateState(test.Context(), workloadOne, state, event); err == nil {
 		test.Fatal("履歴を書けなければ失敗するはずです")

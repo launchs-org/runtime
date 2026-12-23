@@ -42,8 +42,8 @@ func (collector *ExitCollector) PodChanged(before, after *corev1.Pod) {
 		}
 	}
 	exits := containerExits(after)
-	if len(exits) == 0 && after.Status.Phase == corev1.PodFailed && !wasFailed {
-		// コンテナの記録が無いまま失敗で終わった(追い出されたなど)。終了コードは分からない
+	if after.Status.Phase == corev1.PodFailed && !wasFailed && !currentExitKnown(after) {
+		// 今のコンテナの終わりが記録されないまま失敗になった(追い出された、ノードが消えたなど)。終了コードは分からない
 		exits = append(exits, exitWithoutCode(after, lastTransition(after)))
 	}
 	for _, exit := range exits {
@@ -58,13 +58,31 @@ func (collector *ExitCollector) PodGone(pod *corev1.Pod) {
 	for _, exit := range containerExits(pod) {
 		collector.add(exit)
 	}
+	// Failed の Pod の終わりは、Failed になったときに残してある
+	if runningSince(pod) != nil && pod.Status.Phase != corev1.PodFailed {
+		collector.add(exitWithoutCode(pod, collector.now()))
+	}
+}
+
+// currentExitKnown は、今のコンテナ(前回のものではない)の終わりが、時刻つきで記録されているかを返す。
+func currentExitKnown(pod *corev1.Pod) bool {
 	for index := range pod.Status.ContainerStatuses {
-		if running := pod.Status.ContainerStatuses[index].State.Running; running != nil && pod.Status.Phase != corev1.PodFailed {
-			exit := exitWithoutCode(pod, collector.now())
-			exit.StartedAt = knownTime(running.StartedAt.Time)
-			collector.add(exit)
+		if terminated := pod.Status.ContainerStatuses[index].State.Terminated; terminated != nil && !terminated.FinishedAt.IsZero() {
+			return true
 		}
 	}
+	return false
+}
+
+// runningSince は、動いていると記録されているコンテナの、始まりの時刻を返す。動いていなければ nil。
+func runningSince(pod *corev1.Pod) *time.Time {
+	for index := range pod.Status.ContainerStatuses {
+		if running := pod.Status.ContainerStatuses[index].State.Running; running != nil {
+			startedAt := running.StartedAt.Time
+			return &startedAt
+		}
+	}
+	return nil
 }
 
 // add は、終了を1つ溜める。Workload の ID が読めないものは、どの Workload のものか分からないので捨てる。
@@ -139,14 +157,18 @@ func exitReason(pod *corev1.Pod, containerName string, terminated *corev1.Contai
 
 // exitWithoutCode は、終了コードが分からない終了を作る。
 func exitWithoutCode(pod *corev1.Pod, finishedAt time.Time) model.InstanceExit {
+	reason := model.ExitUnknown
 	switch {
 	case evicted(pod):
-		return newExit(pod, finishedAt, model.ExitEvicted)
+		reason = model.ExitEvicted
 	case pod.DeletionTimestamp != nil:
-		return newExit(pod, finishedAt, model.ExitStopped)
-	default:
-		return newExit(pod, finishedAt, model.ExitUnknown)
+		reason = model.ExitStopped
 	}
+	exit := newExit(pod, finishedAt, reason)
+	if startedAt := runningSince(pod); startedAt != nil {
+		exit.StartedAt = knownTime(*startedAt)
+	}
+	return exit
 }
 
 // newExit は、Pod のラベルから、どの Workload のどの版かを入れた終了を作る。

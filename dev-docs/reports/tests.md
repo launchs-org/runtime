@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 743 本。うち E2E(検証用の k3s)が 66 本、本物の PostgreSQL を使うものが 131 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 744 本。うち E2E(検証用の k3s)が 66 本、本物の PostgreSQL を使うものが 131 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(66 本)
@@ -860,13 +860,14 @@ Go のテストの関数は 743 本。うち E2E(検証用の k3s)が 66 本、�
 | `TestIsHealthcheck_Args` | healthcheck の引数のときだけ true になることを確かめる。 |  |
 | `TestHealthcheck_WithoutTelemetry` | ヘルスチェックのときだけ、監視のデータを送らない設定になることを確かめる。 ヘルスチェックのプロセスが、動いているリーダーと同じ名前で gauge の 0 を送り、値を乱さないため。 |  |
 
-## watcher/src/cluster(18 本)
+## watcher/src/cluster(19 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
 | `TestClient_VersionRunning` | 消えている途中の Pod も残っているとみなし、終わった Pod と別の版は数えないことを確かめる。 |  |
 | `TestExitCollector_Reason` | 終わり方ごとの理由を確かめる。 |  |
 | `TestExitCollector_Changes` | 同じ終了を何度も足さず、消えた Pod と、コンテナの記録が無い失敗も残すことを確かめる。 |  |
+| `TestExitCollector_LostAfterRestart` | 前に再起動した Instance が、動いていると記録されたまま失敗になっても、 古い終了とは別に、終わりが残ることを確かめる(ノードが消えたときなど)。 |  |
 | `TestClient_ObserveJob` | Job の条件と、終わった Pod の終了コードを読むこと、持ち主の違うものは失敗にすることを確かめる。 |  |
 | `TestClient_ObserveRoute` | Ingress の世代を読むこと、読めない世代と持ち主の違うものの扱いを確かめる。 |  |
 | `TestClient_Observe` | あるものと無いものを読み分けることと、読むだけであることを確かめる。 |  |

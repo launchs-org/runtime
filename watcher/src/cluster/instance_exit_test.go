@@ -128,3 +128,27 @@ func TestExitCollector_Changes(test *testing.T) {
 		test.Error("Workload の ID の無い Pod は残さないはずです")
 	}
 }
+
+// TestExitCollector_LostAfterRestart は、前に再起動した Instance が、動いていると記録されたまま失敗になっても、
+// 古い終了とは別に、終わりが残ることを確かめる(ノードが消えたときなど)。
+func TestExitCollector_LostAfterRestart(test *testing.T) {
+	collector := NewExitCollector(exitBase)
+	restarted := exitPod(func(_ *corev1.Pod, status *corev1.ContainerStatus) {
+		status.LastTerminationState.Terminated = terminatedAt(5, 1, "Error")
+		status.State.Running = &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(exitBase().Add(6 * time.Second))}
+	})
+	lost := restarted.DeepCopy()
+	lost.Status.Phase = corev1.PodFailed
+	lost.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, LastTransitionTime: metav1.NewTime(exitBase().Add(time.Minute))}}
+	collector.PodChanged(restarted, lost)
+	collector.PodGone(lost)
+	var unknown []model.InstanceExit
+	for _, exit := range collector.Pending(10) {
+		if exit.Reason == model.ExitUnknown {
+			unknown = append(unknown, exit)
+		}
+	}
+	if len(unknown) != 1 || unknown[0].ExitCode != nil || unknown[0].StartedAt == nil || !unknown[0].FinishedAt.Equal(exitBase().Add(time.Minute)) {
+		test.Errorf("終わり方の分からない終了が 1 件のはずが %+v でした", unknown)
+	}
+}

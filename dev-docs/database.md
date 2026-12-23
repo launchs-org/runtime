@@ -212,7 +212,7 @@ Workload の鍵。DB にはハッシュだけを持つ。
 | `count` / `spec_version` / `restart_generation` | `integer` | watcher | 判断に使った、あるべき状態。`job` は `count` と `restart_generation` が NULL |
 | `reasons` | `jsonb` | watcher | `[{code, message}]` |
 
-- `workloads` の状態の更新と、同じトランザクションで足す。更新は、前の値が今の行と同じときだけ行う(リーダーが重なっても、同じ変化を2行にしない)。
+- `workloads` の状態の更新と、同じトランザクションで足す。更新は、前の値が今の行と同じときだけ行い、直前の1件と同じ中身なら足さない(リーダーが重なっても、同じ変化を2行にしないため)。
 - watcher が 10 分ごとに、`EVENT_RETENTION_DAYS`(既定 30)より古いものと、Workload ごとに新しい方から 1000 件に入らないものを消す。`instance_exits` も同じ。
 - インデックス `(workload_id, time, id)`、`(time)`。一覧の cursor は `(time, id)`。
 

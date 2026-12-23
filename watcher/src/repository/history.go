@@ -33,7 +33,7 @@ type workloadEventRow struct {
 // 別々に書くと、状態だけが変わって、いつ変わったかが残らないことがあるため。
 //
 // event があるときは、判断に使った前の状態が、今の行と同じときだけ書く。リーダーが重なって、もう1台が先に書いていれば、
-// 同じ変化を2回残さずに、次の回に読み直して判断し直す。
+// 書かずに、次の回に読み直して判断し直す。前の状態が同じでも、もう1台が同じ変化を残していることがあるので、直前の1件と同じなら足さない。
 func (repo *WorkloadRepository) updateWithEvent(ctx context.Context, id sharedmodel.WorkloadID, event *model.WorkloadEvent,
 	condition func(tx *gorm.DB) *gorm.DB, columns map[string]any) error {
 	return repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -57,11 +57,29 @@ func (repo *WorkloadRepository) updateWithEvent(ctx context.Context, id sharedmo
 			Status: event.Status, ReadyCount: event.ReadyCount, Count: event.Count, SpecVersion: event.SpecVersion,
 			RestartGeneration: event.RestartGeneration, Reasons: string(reasons),
 		}
-		if err := tx.Table(workloadEventsTable).Create(&row).Error; err != nil {
-			return fmt.Errorf("workload_events の書き込み: %w", err)
-		}
-		return nil
+		return row.append(tx)
 	})
+}
+
+// append は、直前の1件と中身が違うときだけ、履歴に足す。同じ Workload の行を更新した後に呼ぶ
+// (行のロックで、重なったリーダーが順番に通るため)。
+func (row workloadEventRow) append(tx *gorm.DB) error {
+	last := tx.Table(workloadEventsTable).Where("workload_id = ?", row.WorkloadID).Order("time DESC, id DESC").Limit(1)
+	var same int64
+	err := tx.Table("(?) AS last", last).
+		Where("status = ? AND ready_count = ? AND spec_version = ? AND reasons = ?::jsonb", row.Status, row.ReadyCount, row.SpecVersion, row.Reasons).
+		Where("count IS NOT DISTINCT FROM ? AND restart_generation IS NOT DISTINCT FROM ?", row.Count, row.RestartGeneration).
+		Count(&same).Error
+	if err != nil {
+		return fmt.Errorf("workload_events の読み込み: %w", err)
+	}
+	if same > 0 {
+		return nil
+	}
+	if err := tx.Table(workloadEventsTable).Create(&row).Error; err != nil {
+		return fmt.Errorf("workload_events の書き込み: %w", err)
+	}
+	return nil
 }
 
 // HistoryRepository は、終わった Instance の記録を書き、古い履歴を消す。

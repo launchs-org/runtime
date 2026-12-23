@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-23 15:30 JST
+最終更新: 2026-12-23 15:43 JST
 
 [← コードの索引](README.md)
 
@@ -68,6 +68,8 @@ watcher が使う Kubernetes の操作を持つ
 | `NewExitCollector` | 関数 | ExitCollector を作る |
 | `ExitCollector.PodChanged` | メソッド | Pod が増えたか変わったときに呼ばれる |
 | `ExitCollector.PodGone` | メソッド | Pod が消えたときに、最後に見た姿を受け取る |
+| `currentExitKnown` | 関数 | 今のコンテナ(前回のものではない)の終わりが、時刻つきで記録されているかを返す |
+| `runningSince` | 関数 | 動いていると記録されているコンテナの、始まりの時刻を返す |
 | `ExitCollector.add` | メソッド | 終了を1つ溜める |
 | `ExitCollector.Pending` | メソッド | まだ DB に書いていない終了を、limit 件まで返す |
 | `ExitCollector.Done` | メソッド | DB に書けた終了を除く |
@@ -306,6 +308,7 @@ watcher が使う DB の操作を持つ
 |---|---|---|
 | `workloadEventRow` | 構造体 | workload_events に足す1行 |
 | `WorkloadRepository.updateWithEvent` | メソッド | Workload の状態の列を書き、event があれば、同じトランザクションで履歴に足す |
+| `workloadEventRow.append` | メソッド | 直前の1件と中身が違うときだけ、履歴に足す |
 | `HistoryRepository` | 構造体 | 終わった Instance の記録を書き、古い履歴を消す |
 | `NewHistoryRepository` | 関数 | HistoryRepository を作る |
 | `HistoryRepository.RecordExit` | メソッド | 終わった Instance を1行足す |
