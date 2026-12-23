@@ -1,3 +1,4 @@
+// Package controller は、Route の API の入出力を担当する。手順は service に任せる。
 package controller
 
 import (
@@ -8,7 +9,7 @@ import (
 
 	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/route/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -29,6 +30,17 @@ type RouteController struct {
 // NewRouteController は RouteController を作る。
 func NewRouteController(routes RouteService) *RouteController {
 	return &RouteController{routes: routes}
+}
+
+// Routes は、Route の API の一覧を返す(すべて PaaS の鍵だけ)。
+func (ctrl *RouteController) Routes() []web.Route {
+	return []web.Route{
+		{Pattern: "POST /api/v1/tenants/{tenant_id}/routes", Handler: ctrl.create},
+		{Pattern: "GET /api/v1/tenants/{tenant_id}/routes", Handler: ctrl.list},
+		{Pattern: "GET /api/v1/routes/{route_id}", Handler: ctrl.get},
+		{Pattern: "PATCH /api/v1/routes/{route_id}", Handler: ctrl.retarget},
+		{Pattern: "DELETE /api/v1/routes/{route_id}", Handler: ctrl.remove},
+	}
 }
 
 // createRouteRequest は Route の作成の本文。
@@ -105,7 +117,7 @@ func (ctrl *RouteController) list(writer http.ResponseWriter, request *http.Requ
 	}
 	query := model.RouteQuery{TenantID: tenantID, Limit: limit}
 	if raw := request.URL.Query().Get("workload_id"); raw != "" {
-		workloadID, err := model.ParseWorkloadID(raw)
+		workloadID, err := rule.ParseWorkloadID(raw)
 		if err != nil {
 			writeRouteError(request.Context(), writer, rule.NewInputError("workload_id", "Workload の ID(UUID)にしてください"))
 			return
@@ -169,7 +181,7 @@ func routeIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmodel
 }
 
 // writeRouteError は、Route に関わるエラーを HTTP の番号とエラーの形にする。
-// 向け先の Workload のエラー(無い、削除中)と、それ以外は、writeWorkloadError に任せる。
+// 向け先の Workload のエラー(無い、削除中)と、それ以外は、web.WriteCommonError に任せる。
 func writeRouteError(ctx context.Context, writer http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, model.ErrRouteNotFound):
@@ -183,6 +195,6 @@ func writeRouteError(ctx context.Context, writer http.ResponseWriter, err error)
 	case errors.Is(err, model.ErrRouteTargetIsJob):
 		web.WriteError(writer, http.StatusConflict, web.CodeRouteTargetIsJob, "Route は job に向けられません")
 	default:
-		writeWorkloadError(ctx, writer, err)
+		web.WriteCommonError(ctx, writer, err)
 	}
 }

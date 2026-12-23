@@ -72,7 +72,7 @@ func callWithKey(test *testing.T, access *fakeAccess, workloads *fakeWorkloadSer
 	test.Helper()
 	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: access, Authorizer: access, Limiter: access}, Controllers{
 		Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(workloads, model.ClusterDomain{}),
-		Routes: NewRouteController(nil), Instances: NewInstanceController(&fakeInstanceService{}), History: NewHistoryController(&fakeHistoryService{}),
+		Instances: NewInstanceController(&fakeInstanceService{}), History: NewHistoryController(&fakeHistoryService{}),
 		Logs: NewLogController(&fakeLogService{}, &fakeFollowService{}, time.Now),
 	})
 	method, path, _ := strings.Cut(target, " ")

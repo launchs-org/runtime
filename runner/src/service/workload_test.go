@@ -50,7 +50,7 @@ func (fake *fakeWorkloadStore) Get(_ context.Context, id sharedmodel.WorkloadID)
 			return workload, nil
 		}
 	}
-	return model.Workload{}, model.ErrWorkloadNotFound
+	return model.Workload{}, rule.ErrWorkloadNotFound
 }
 
 // List は、受け取った件数を記録して、cursor の次から返す。
@@ -87,7 +87,7 @@ func (fake *fakeWorkloadStore) Update(_ context.Context, id sharedmodel.Workload
 			return updated, nil
 		}
 	}
-	return model.Workload{}, model.ErrWorkloadNotFound
+	return model.Workload{}, rule.ErrWorkloadNotFound
 }
 
 // GetSpec は、記録した Spec の中から探す。
@@ -389,13 +389,13 @@ func TestWorkloadService_Scale(test *testing.T) {
 			test.Errorf("範囲外は InputError のはずが %v でした", err)
 		}
 	}
-	if _, err := fixture.svc.Scale(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff", intPtr(1)); !errors.Is(err, model.ErrWorkloadNotFound) {
+	if _, err := fixture.svc.Scale(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff", intPtr(1)); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("無ければ ErrWorkloadNotFound のはずが %v でした", err)
 	}
 	if _, err := fixture.svc.Delete(test.Context(), created.ID()); err != nil {
 		test.Fatal(err)
 	}
-	if _, err := fixture.svc.Scale(test.Context(), created.ID(), intPtr(1)); !errors.Is(err, model.ErrWorkloadDeleting) {
+	if _, err := fixture.svc.Scale(test.Context(), created.ID(), intPtr(1)); !errors.Is(err, rule.ErrWorkloadDeleting) {
 		test.Errorf("削除中は ErrWorkloadDeleting のはずが %v でした", err)
 	}
 }
@@ -416,7 +416,7 @@ func TestWorkloadService_Delete(test *testing.T) {
 	if err != nil || !second.Record().DeleteRequestedAt.Equal(*first.Record().DeleteRequestedAt) {
 		test.Errorf("2回目も同じ時刻のはずが %v、%v でした", second.Record().DeleteRequestedAt, err)
 	}
-	if _, err := fixture.svc.Delete(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff"); !errors.Is(err, model.ErrWorkloadNotFound) {
+	if _, err := fixture.svc.Delete(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff"); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("無ければ ErrWorkloadNotFound のはずが %v でした", err)
 	}
 }
@@ -481,7 +481,7 @@ func TestWorkloadService_Get(test *testing.T) {
 	if got, err := fixture.svc.Get(test.Context(), created.ID()); err != nil || got.Name() != "api" {
 		test.Errorf("取得できるはずが %v、%v でした", got.Name(), err)
 	}
-	if _, err := fixture.svc.Get(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff"); !errors.Is(err, model.ErrWorkloadNotFound) {
+	if _, err := fixture.svc.Get(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff"); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("無ければ ErrWorkloadNotFound のはずが %v でした", err)
 	}
 }

@@ -14,7 +14,6 @@ type Controllers struct {
 	Logs      *LogController
 	History   *HistoryController
 	Features  []Feature // 機能ごとのパッケージに分けたもの
-	Routes    *RouteController
 }
 
 // Feature は、自分の API の一覧を持つ機能(volume/controller など)。
@@ -58,12 +57,6 @@ func NewRouter(health *HealthController, access Access, controllers Controllers)
 			api.HandleFunc(route.Pattern, route.Handler)
 		}
 	}
-	routes := controllers.Routes
-	api.HandleFunc("POST /api/v1/tenants/{tenant_id}/routes", routes.create)
-	api.HandleFunc("GET /api/v1/tenants/{tenant_id}/routes", routes.list)
-	api.HandleFunc("GET /api/v1/routes/{route_id}", routes.get)
-	api.HandleFunc("PATCH /api/v1/routes/{route_id}", routes.retarget)
-	api.HandleFunc("DELETE /api/v1/routes/{route_id}", routes.remove)
 	api.HandleFunc("/", notFound)
 
 	root := http.NewServeMux()

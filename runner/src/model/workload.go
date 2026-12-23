@@ -12,10 +12,6 @@ import (
 )
 
 var (
-	// ErrWorkloadNotFound は、Workload が無い(消え終わった)ことを表す(API では 404)。
-	ErrWorkloadNotFound = errors.New("Workload が見つかりません")
-	// ErrWorkloadDeleting は、削除中の Workload を変えようとしたことを表す(API では 409 deleting)。
-	ErrWorkloadDeleting = errors.New("Workload は削除中です")
 	// ErrQuotaExceeded は、Tenant の Workload の数の上限を超えることを表す(API では 409 quota_exceeded)。
 	ErrQuotaExceeded = errors.New("Tenant の Workload の数が上限に達しています")
 	// ErrNotSupportedForJob は、job にできない操作(台数の変更、デプロイ、再起動、巻き戻し)をしようとしたことを表す(API では 409 not_supported_for_job)。
@@ -50,16 +46,6 @@ func NewWorkloadID() (sharedmodel.WorkloadID, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return "", fmt.Errorf("UUID v7 の作成: %w", err)
-	}
-	return sharedmodel.WorkloadID(id.String()), nil
-}
-
-// ParseWorkloadID は、文字列を Workload の ID として読む。UUID でなければ ErrWorkloadNotFound を返す。
-// 形の違う ID は、あり得ない ID なので、「その Workload は無い」として扱う。
-func ParseWorkloadID(raw string) (sharedmodel.WorkloadID, error) {
-	id, err := uuid.Parse(raw)
-	if err != nil {
-		return "", ErrWorkloadNotFound
 	}
 	return sharedmodel.WorkloadID(id.String()), nil
 }
@@ -244,7 +230,7 @@ func (workload Workload) Cursor() WorkloadCursor {
 // 台数、デプロイ、巻き戻しが、保存の中で使う。レジストリに問い合わせる前に断るために、service も使う。
 func (workload Workload) CheckAcceptsChange() error {
 	if workload.record.DeleteRequestedAt != nil {
-		return ErrWorkloadDeleting
+		return rule.ErrWorkloadDeleting
 	}
 	if workload.record.TenantDeleting {
 		return rule.ErrTenantDeleting

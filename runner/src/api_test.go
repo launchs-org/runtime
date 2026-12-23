@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/controller"
 	"github.com/launchs-org/runner/model"
 	"github.com/launchs-org/runner/service"
@@ -49,7 +50,7 @@ func (fake *memoryStore) Get(_ context.Context, id sharedmodel.WorkloadID) (mode
 			return workload, nil
 		}
 	}
-	return model.Workload{}, model.ErrWorkloadNotFound
+	return model.Workload{}, rule.ErrWorkloadNotFound
 }
 
 // List は全部返す。
@@ -67,7 +68,7 @@ func (fake *memoryStore) Update(_ context.Context, id sharedmodel.WorkloadID, ch
 			return fake.workloads[index], nil
 		}
 	}
-	return model.Workload{}, model.ErrWorkloadNotFound
+	return model.Workload{}, rule.ErrWorkloadNotFound
 }
 
 // GetSpec は、保存した Spec を戻して返す。

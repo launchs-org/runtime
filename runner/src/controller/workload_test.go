@@ -342,8 +342,8 @@ func TestWorkloadController_GetScaleDelete(test *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{model.ErrWorkloadNotFound, 404, web.CodeNotFound},
-		{model.ErrWorkloadDeleting, 409, web.CodeDeleting},
+		{rule.ErrWorkloadNotFound, 404, web.CodeNotFound},
+		{rule.ErrWorkloadDeleting, 409, web.CodeDeleting},
 		{rule.ErrTenantDeleting, 409, web.CodeDeleting},
 		{&rule.InputError{Problems: []rule.FieldProblem{{Field: "count", Message: "必須です"}}}, 400, web.CodeInvalidRequest},
 	}
@@ -460,7 +460,7 @@ func TestInstanceController_List(test *testing.T) {
 	if content := decodeError(test, recorder); recorder.Code != http.StatusServiceUnavailable || content.Code != web.CodeClusterUnavailable {
 		test.Errorf("503 cluster_unavailable のはずが %d %s でした", recorder.Code, content.Code)
 	}
-	instances.err = model.ErrWorkloadNotFound
+	instances.err = rule.ErrWorkloadNotFound
 	if recorder := callWorkloadAPI(test, &fakeWorkloadService{}, instances, testRequest{http.MethodGet, path, ""}); recorder.Code != http.StatusNotFound {
 		test.Errorf("Workload が無ければ 404 のはずが %d でした", recorder.Code)
 	}

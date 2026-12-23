@@ -58,7 +58,7 @@ func ListLimit(writer http.ResponseWriter, request *http.Request, fallback, maxi
 	return limit, true
 }
 
-// WriteCommonError は、どの機能でも起きるエラー(入力、cursor、Tenant)を、HTTP の番号とエラーの形にする。それ以外は 500。
+// WriteCommonError は、どの機能でも起きるエラー(入力、cursor、Tenant、Workload)を、HTTP の番号とエラーの形にする。それ以外は 500。
 // 機能ごとのエラーは、その機能の controller が先に見分ける。
 func WriteCommonError(ctx context.Context, writer http.ResponseWriter, err error) {
 	var inputErr *rule.InputError
@@ -72,6 +72,10 @@ func WriteCommonError(ctx context.Context, writer http.ResponseWriter, err error
 		WriteError(writer, http.StatusNotFound, CodeNotFound, "Tenant が見つかりません")
 	case errors.Is(err, rule.ErrTenantDeleting):
 		WriteError(writer, http.StatusConflict, CodeDeleting, "Tenant は削除中なので変えられません")
+	case errors.Is(err, rule.ErrWorkloadNotFound):
+		WriteError(writer, http.StatusNotFound, CodeNotFound, "Workload が見つかりません")
+	case errors.Is(err, rule.ErrWorkloadDeleting):
+		WriteError(writer, http.StatusConflict, CodeDeleting, "Workload は削除中なので変えられません")
 	default:
 		// 原因はログにだけ出す(DB の中の様子を応答に出さない)
 		slog.ErrorContext(ctx, "API の処理に失敗しました", "error", err)

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -39,7 +40,7 @@ func (fake *fakeWorkloadStore) Deploy(_ context.Context, id sharedmodel.Workload
 		fake.writes++
 		return change.Workload, nil
 	}
-	return model.Workload{}, model.ErrWorkloadNotFound
+	return model.Workload{}, rule.ErrWorkloadNotFound
 }
 
 // Rollback は、指定した版の Spec の行(無ければ nil)を change に渡す。Workload が変わったときだけ保存して、writes を増やす。
@@ -70,5 +71,5 @@ func (fake *fakeWorkloadStore) Rollback(_ context.Context, id sharedmodel.Worklo
 		}
 		return changed, nil
 	}
-	return model.Workload{}, model.ErrWorkloadNotFound
+	return model.Workload{}, rule.ErrWorkloadNotFound
 }

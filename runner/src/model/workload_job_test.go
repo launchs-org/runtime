@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/launchs-org/runner/base/rule"
 )
 
 // TestSpec_Job は、job の項目の既定値、範囲の端、使えない項目を確かめる。
@@ -75,7 +77,7 @@ func TestWorkload_Job(test *testing.T) {
 			test.Errorf("%s は ErrNotSupportedForJob のはずが %v でした", name, err)
 		}
 		target.RequestDelete(now)
-		if err := operate(&target); !errors.Is(err, ErrWorkloadDeleting) {
+		if err := operate(&target); !errors.Is(err, rule.ErrWorkloadDeleting) {
 			test.Errorf("%s は、削除中なら ErrWorkloadDeleting のはずが %v でした", name, err)
 		}
 	}

@@ -52,7 +52,7 @@ func (fixture *workloadFixture) createTenant(test *testing.T) sharedmodel.Tenant
 	test.Helper()
 	const id = "01997a3e-0000-7000-8000-0000000000aa"
 	err := fixture.db.Exec(`INSERT INTO tenants (id, name, namespace, quota_cpu_millis, quota_memory_mib, quota_ephemeral_storage_mib,
-		quota_volume_gib, quota_workloads, created_at, updated_at) VALUES (?, 'tenant', 't-aa', 100000, 100000, 100000, 50, 10, now(), now())`, id).Error
+		quota_volume_gib, quota_workloads, created_at, updated_at) VALUES (?, 'tenant', 't-aa', 100000, 100000, 100000, 50, 20, now(), now())`, id).Error
 	if err != nil {
 		test.Fatal(err)
 	}

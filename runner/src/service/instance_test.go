@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -40,7 +41,7 @@ func TestInstanceService_List(test *testing.T) {
 	if err != nil || len(got) != 1 || reader.tenantID != testTenantID || reader.workloadID != created.ID() {
 		test.Errorf("Workload の Tenant と ID で読むはずが %v、%v、%v でした", got, reader.tenantID, err)
 	}
-	if _, err := svc.List(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff"); !errors.Is(err, model.ErrWorkloadNotFound) || reader.callCounter != 1 {
+	if _, err := svc.List(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff"); !errors.Is(err, rule.ErrWorkloadNotFound) || reader.callCounter != 1 {
 		test.Errorf("無ければ ErrWorkloadNotFound で、Kubernetes を呼ばないはずが %v、%d 回でした", err, reader.callCounter)
 	}
 	reader.err = model.ErrClusterUnavailable

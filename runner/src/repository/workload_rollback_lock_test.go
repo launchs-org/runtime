@@ -165,7 +165,7 @@ func TestWorkloadRepository_RollbackAfterDelete(test *testing.T) {
 	if err := resultOf(test, deleteResult); err != nil {
 		test.Fatal(err)
 	}
-	if err := resultOf(test, rollbackResult); !errors.Is(err, model.ErrWorkloadDeleting) {
+	if err := resultOf(test, rollbackResult); !errors.Is(err, rule.ErrWorkloadDeleting) {
 		test.Errorf("削除が確定した後の巻き戻しは ErrWorkloadDeleting のはずが %v でした", err)
 	}
 	if got, _ := fixture.repo.Get(test.Context(), workload.ID()); got.SpecVersion() != 2 {
@@ -186,7 +186,7 @@ func TestWorkloadRepository_RollbackRefusals(test *testing.T) {
 		}); err != nil {
 			test.Fatal(err)
 		}
-		if _, err := fixture.rollbackTo(test, workload.ID(), 1, nil); !errors.Is(err, model.ErrWorkloadDeleting) {
+		if _, err := fixture.rollbackTo(test, workload.ID(), 1, nil); !errors.Is(err, rule.ErrWorkloadDeleting) {
 			test.Errorf("ErrWorkloadDeleting のはずが %v でした", err)
 		}
 		if got, _ := fixture.repo.Get(test.Context(), workload.ID()); got.SpecVersion() != 2 {

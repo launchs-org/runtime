@@ -200,7 +200,7 @@ func TestWorkloadService_DeployDeletedMeanwhile(test *testing.T) {
 		deleting.RequestDelete(fixture.now)
 		fixture.store.workloads[0] = deleting
 	}
-	if _, err := fixture.svc.Deploy(test.Context(), workload.ID(), deployInput()); !errors.Is(err, model.ErrWorkloadDeleting) {
+	if _, err := fixture.svc.Deploy(test.Context(), workload.ID(), deployInput()); !errors.Is(err, rule.ErrWorkloadDeleting) {
 		test.Errorf("同じ中身でも ErrWorkloadDeleting のはずが %v でした", err)
 	}
 	if fixture.store.writes != 0 {
@@ -237,7 +237,7 @@ func TestWorkloadService_DeployRefusals(test *testing.T) {
 	test.Run("Workload が無ければ 404 相当で、レジストリに問い合わせない", func(test *testing.T) {
 		fixture := newWorkloadFixture(test)
 		_, err := fixture.svc.Deploy(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", deployInput())
-		if !errors.Is(err, model.ErrWorkloadNotFound) || len(fixture.images.images) != 0 {
+		if !errors.Is(err, rule.ErrWorkloadNotFound) || len(fixture.images.images) != 0 {
 			test.Errorf("ErrWorkloadNotFound で問い合わせないはずが %v、%v でした", err, fixture.images.images)
 		}
 	})
@@ -249,7 +249,7 @@ func TestWorkloadService_DeployRefusals(test *testing.T) {
 		}
 		fixture.images.images = nil // 作成のときの問い合わせは数えない
 		_, err := fixture.svc.Deploy(test.Context(), workload.ID(), deployInput())
-		if !errors.Is(err, model.ErrWorkloadDeleting) || len(fixture.images.images) != 0 || fixture.store.writes != 0 {
+		if !errors.Is(err, rule.ErrWorkloadDeleting) || len(fixture.images.images) != 0 || fixture.store.writes != 0 {
 			test.Errorf("ErrWorkloadDeleting で問い合わせず書かないはずが %v、%v でした", err, fixture.images.images)
 		}
 	})
@@ -260,7 +260,7 @@ func TestWorkloadService_DeployRefusals(test *testing.T) {
 			test.Fatal(err)
 		}
 		fixture.images.images = nil
-		if _, err := fixture.svc.Deploy(test.Context(), workload.ID(), deployInput()); !errors.Is(err, model.ErrWorkloadDeleting) {
+		if _, err := fixture.svc.Deploy(test.Context(), workload.ID(), deployInput()); !errors.Is(err, rule.ErrWorkloadDeleting) {
 			test.Errorf("ErrWorkloadDeleting のはずが %v でした", err)
 		}
 	})
@@ -348,13 +348,13 @@ func TestWorkloadService_Rollback(test *testing.T) {
 		if _, err := fixture.svc.Delete(test.Context(), id); err != nil {
 			test.Fatal(err)
 		}
-		if _, err := fixture.svc.Rollback(test.Context(), id, model.SpecVersion(1)); !errors.Is(err, model.ErrWorkloadDeleting) {
+		if _, err := fixture.svc.Rollback(test.Context(), id, model.SpecVersion(1)); !errors.Is(err, rule.ErrWorkloadDeleting) {
 			test.Errorf("ErrWorkloadDeleting のはずが %v でした", err)
 		}
 	})
 	test.Run("Workload が無ければ ErrWorkloadNotFound", func(test *testing.T) {
 		fixture := newWorkloadFixture(test)
-		if _, err := fixture.svc.Rollback(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", model.SpecVersion(1)); !errors.Is(err, model.ErrWorkloadNotFound) {
+		if _, err := fixture.svc.Rollback(test.Context(), "0190a1b2-0000-7000-8000-00000000ffff", model.SpecVersion(1)); !errors.Is(err, rule.ErrWorkloadNotFound) {
 			test.Errorf("ErrWorkloadNotFound のはずが %v でした", err)
 		}
 	})

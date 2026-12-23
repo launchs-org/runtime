@@ -101,7 +101,7 @@ func workloadQuery(db *gorm.DB) *gorm.DB {
 		Joins("LEFT JOIN specs AS s ON s.workload_id = w.id AND s.version = w.spec_version")
 }
 
-// Get は Workload を読む。無ければ model.ErrWorkloadNotFound。
+// Get は Workload を読む。無ければ rule.ErrWorkloadNotFound。
 func (repo *WorkloadRepository) Get(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error) {
 	var view workloadView
 	err := workloadQuery(repo.db.WithContext(ctx)).Where("w.id = ?", id.String()).Take(&view).Error
@@ -111,7 +111,7 @@ func (repo *WorkloadRepository) Get(ctx context.Context, id sharedmodel.Workload
 // restoreWorkload は、読んだ行と、読んだときのエラーから、Workload か適切なエラーを返す。
 func restoreWorkload(view workloadView, err error) (model.Workload, error) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return model.Workload{}, model.ErrWorkloadNotFound
+		return model.Workload{}, rule.ErrWorkloadNotFound
 	}
 	if err != nil {
 		return model.Workload{}, fmt.Errorf("workloads の読み込み: %w", err)

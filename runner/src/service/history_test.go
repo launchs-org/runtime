@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -56,7 +57,7 @@ func TestHistoryService_List(test *testing.T) {
 	}{
 		{name: "続きがある", count: 3, wantItems: 2, wantAfter: 2},
 		{name: "ちょうど最後", count: 2, wantItems: 2},
-		{name: "Workload が無い", workloadErr: model.ErrWorkloadNotFound, wantErr: model.ErrWorkloadNotFound},
+		{name: "Workload が無い", workloadErr: rule.ErrWorkloadNotFound, wantErr: rule.ErrWorkloadNotFound},
 		{name: "DB を読めない", storeErr: broken, wantErr: broken},
 	}
 	for _, testCase := range cases {

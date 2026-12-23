@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
@@ -15,7 +16,7 @@ import (
 type APIKeyStore interface {
 	// Find は、使える鍵を返す。無ければ model.ErrUnauthorized。
 	Find(ctx context.Context, id string) (model.APIKeyRecord, error)
-	// Target は、Workload の Tenant と name を返す。無ければ model.ErrWorkloadNotFound。
+	// Target は、Workload の Tenant と name を返す。無ければ rule.ErrWorkloadNotFound。
 	Target(ctx context.Context, id sharedmodel.WorkloadID) (sharedmodel.TenantID, string, error)
 }
 
@@ -59,7 +60,7 @@ func (svc *AuthService) Authorize(ctx context.Context, principal model.Principal
 		return nil
 	}
 	tenantID, name, err := svc.keys.Target(ctx, id)
-	if errors.Is(err, model.ErrWorkloadNotFound) {
+	if errors.Is(err, rule.ErrWorkloadNotFound) {
 		return model.ErrForbidden
 	}
 	if err != nil {

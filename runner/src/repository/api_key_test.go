@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -73,7 +74,7 @@ func TestAPIKeyRepository_Target(test *testing.T) {
 	if tenantID, name, err := repo.Target(test.Context(), workload.ID()); err != nil || tenantID != tenant.ID() || name != "api" {
 		test.Errorf("Tenant と name のはずが %s、%s、%v でした", tenantID, name, err)
 	}
-	if _, _, err := repo.Target(test.Context(), "00000000-0000-7000-8000-000000000000"); !errors.Is(err, model.ErrWorkloadNotFound) {
+	if _, _, err := repo.Target(test.Context(), "00000000-0000-7000-8000-000000000000"); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("ErrWorkloadNotFound のはずが %v でした", err)
 	}
 }

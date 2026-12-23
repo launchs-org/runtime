@@ -18,7 +18,7 @@ type LogStore interface {
 
 // LogWorkloadReader は、ログを読む前に Workload があるかと、どの Tenant のものかを確かめる操作。
 type LogWorkloadReader interface {
-	// Get は Workload を読む。無ければ model.ErrWorkloadNotFound。
+	// Get は Workload を読む。無ければ rule.ErrWorkloadNotFound。
 	Get(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
 }
 
@@ -35,7 +35,7 @@ func NewLogService(logs LogStore, workloads LogWorkloadReader, tenants TenantRea
 }
 
 // ListByWorkload は、Workload のログを1ページ分返す。
-// Workload の行が消えた後は model.ErrWorkloadNotFound(その後は Tenant のログとして読む)。
+// Workload の行が消えた後は rule.ErrWorkloadNotFound(その後は Tenant のログとして読む)。
 func (svc *LogService) ListByWorkload(ctx context.Context, id sharedmodel.WorkloadID, input model.LogQueryInput) (model.LogPage, error) {
 	// Tenant のログの API だけの絞り込みなので、ここでは使わない
 	input.WorkloadID = ""

@@ -1,3 +1,4 @@
+// Package repository は、runner が使う routes テーブルの操作を持つ。
 package repository
 
 import (
@@ -8,10 +9,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/table"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/route/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -97,12 +98,12 @@ func routeQuery(db *gorm.DB) *gorm.DB {
 func (repo *RouteRepository) Create(ctx context.Context, route model.Route) error {
 	row := newRouteRow(route)
 	return repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		tenant, err := lockTenant(tx, route.Record().TenantID, clause.LockingStrengthShare)
+		deleting, err := table.TenantDeleting(shareLock(tx), route.Record().TenantID)
 		if err != nil {
 			return err
 		}
-		if err := tenant.CheckAcceptsWorkloads(); err != nil {
-			return err
+		if deleting {
+			return rule.ErrTenantDeleting
 		}
 		if err := checkRouteTarget(tx, route); err != nil {
 			return err
@@ -148,35 +149,6 @@ func routeInsertError(err error) error {
 	return fmt.Errorf("routes の挿入: %w", err)
 }
 
-// checkRouteTarget は、向け先の Workload を FOR SHARE でロックし、Route を受けられるかを確かめる。
-// 向け先の削除やデプロイ(Workload を FOR UPDATE でロックする)と同時に走っても、宙に浮いた Route ができない。
-// ロックと読み込みを別の文にするのは、lockWorkload と同じ理由(ロックを待った後の、今の版のポートを読むため)。
-func checkRouteTarget(tx *gorm.DB, route model.Route) error {
-	record := route.Record()
-	var locked struct {
-		ID string `gorm:"column:id"`
-	}
-	err := tx.Table("workloads").Select("id").Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).
-		Where("id = ? AND tenant_id = ?", record.WorkloadID.String(), record.TenantID.String()).Take(&locked).Error
-	if err != nil {
-		return table.MissingAs(err, model.ErrWorkloadNotFound, "workloads のロック")
-	}
-	var view workloadView
-	err = workloadQuery(tx).Where("w.id = ?", locked.ID).Take(&view).Error
-	workload, err := restoreWorkload(view, err)
-	if err != nil {
-		return err
-	}
-	spec, err := readSpecRecord(tx, workload.ID(), workload.SpecVersion())
-	if err != nil {
-		return err
-	}
-	if spec == nil {
-		return specRowMissing(tx.Statement.Context, workload.ID(), workload.SpecVersion())
-	}
-	return model.RouteTarget{Type: workload.Type(), Deleting: workload.Record().DeleteRequestedAt != nil, Ports: spec.Ports}.Accept(record.Port)
-}
-
 // Get は Route を読む。無ければ model.ErrRouteNotFound。
 func (repo *RouteRepository) Get(ctx context.Context, id sharedmodel.RouteID) (model.Route, error) {
 	var view routeView
@@ -189,7 +161,7 @@ func (repo *RouteRepository) Get(ctx context.Context, id sharedmodel.RouteID) (m
 // List は、条件に合う Route を、作った順に cursor の続きから最大 Limit 件読む。Tenant が無ければ rule.ErrTenantNotFound。
 func (repo *RouteRepository) List(ctx context.Context, query model.RouteQuery) ([]model.Route, error) {
 	db := repo.db.WithContext(ctx)
-	if _, err := readTenant(db, query.TenantID); err != nil {
+	if _, err := table.TenantDeleting(db, query.TenantID); err != nil {
 		return nil, err
 	}
 	find := routeQuery(db).Where("r.tenant_id = ?", query.TenantID.String()).Order("r.created_at, r.id").Limit(query.Limit)

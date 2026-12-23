@@ -1,3 +1,4 @@
+// Package model は、Route の値と、その中で決まる規則(host と path の形、付け替え、状態の判断)を持つ。
 package model
 
 import (
@@ -22,10 +23,6 @@ var (
 	ErrRouteConflict = errors.New("同じ host と path の Route があります")
 	// ErrRouteTargetIsJob は、job に向けようとしたことを表す(API では 409 route_target_not_long_running)。
 	ErrRouteTargetIsJob = errors.New("Route は job に向けられません")
-	// ErrRouteTargetsWorkload は、Route が向いている Workload を消そうとしたことを表す(API では 409 route_targets_workload)。
-	ErrRouteTargetsWorkload = errors.New("Route が向いている Workload は削除できません")
-	// ErrPortUsedByRoute は、Route が使っているポートを無くそうとしたことを表す(API では 409 port_used_by_route)。
-	ErrPortUsedByRoute = errors.New("Route が使っているポートは無くせません")
 )
 
 // RouteStatus は、API で返す Route の状態。
@@ -98,13 +95,13 @@ type Route struct {
 // NewRoute は、作成の要求を確かめて、Route を作る。誤りはまとめて返す。
 // 向け先が受けられるかは、他の行を見ないと決まらないので、RouteTarget.Accept で別に確かめる。
 func NewRoute(id sharedmodel.RouteID, tenantID sharedmodel.TenantID, input RouteInput, now time.Time) (Route, error) {
-	list := &problemList{}
+	list := &rule.Problems{}
 	host, path := newRouteHost(list, input.Host), newRoutePath(list, input.Path)
 	workloadID := routeWorkloadID(list, input.WorkloadID)
 	if message := rule.Name(input.Port); message != "" {
 		list.Add("port", message)
 	}
-	if err := list.err(); err != nil {
+	if err := list.Err(); err != nil {
 		return Route{}, err
 	}
 	stamp := now.UTC().Truncate(time.Microsecond)
@@ -114,8 +111,8 @@ func NewRoute(id sharedmodel.RouteID, tenantID sharedmodel.TenantID, input Route
 }
 
 // routeWorkloadID は、本文の workload_id を読む。UUID でなければ、書き間違いなので、理由を list に足す。
-func routeWorkloadID(list *problemList, raw string) sharedmodel.WorkloadID {
-	id, err := ParseWorkloadID(raw)
+func routeWorkloadID(list *rule.Problems, raw string) sharedmodel.WorkloadID {
+	id, err := rule.ParseWorkloadID(raw)
 	if err != nil {
 		list.Add("workload_id", "Workload の ID(UUID)にしてください")
 	}
@@ -155,7 +152,7 @@ func (route Route) Cursor() RouteCursor {
 // Retarget は、向け先を付け替える。何も変わらなければ、世代も時刻も動かさない。
 // 削除中なら ErrRouteDeleting か ErrTenantDeleting。
 func (route *Route) Retarget(change RouteChange, now time.Time) error {
-	list := &problemList{}
+	list := &rule.Problems{}
 	if change.WorkloadID == nil && change.Port == nil {
 		list.Add("", "workload_id と port のどちらかを指定してください")
 	}
@@ -169,7 +166,7 @@ func (route *Route) Retarget(change RouteChange, now time.Time) error {
 		}
 		next.Port = *change.Port
 	}
-	if err := list.err(); err != nil {
+	if err := list.Err(); err != nil {
 		return err
 	}
 	if route.record.DeleteRequestedAt != nil {

@@ -24,7 +24,7 @@ type InstanceService struct {
 
 // WorkloadFinder は、Instance を読む前に Workload があるかを確かめる操作(WorkloadStore の一部)。
 type WorkloadFinder interface {
-	// Get は Workload を読む。無ければ model.ErrWorkloadNotFound。
+	// Get は Workload を読む。無ければ rule.ErrWorkloadNotFound。
 	Get(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
 }
 
@@ -34,7 +34,7 @@ func NewInstanceService(workloads WorkloadFinder, instances InstanceReader, time
 	return &InstanceService{workloads: workloads, instances: instances, timeout: timeout}
 }
 
-// List は、Workload の Instance を返す。Workload が無ければ model.ErrWorkloadNotFound。
+// List は、Workload の Instance を返す。Workload が無ければ rule.ErrWorkloadNotFound。
 // 削除中の Workload でも読める(消え終わるまでの Pod が見える)。
 func (svc *InstanceService) List(ctx context.Context, id sharedmodel.WorkloadID) ([]model.Instance, error) {
 	workload, err := svc.workloads.Get(ctx, id)

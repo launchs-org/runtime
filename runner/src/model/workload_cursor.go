@@ -28,7 +28,7 @@ func DecodeWorkloadCursor(encoded string) (WorkloadCursor, error) {
 	if err != nil {
 		return WorkloadCursor{}, err
 	}
-	parsedID, err := ParseWorkloadID(id)
+	parsedID, err := rule.ParseWorkloadID(id)
 	if err != nil {
 		return WorkloadCursor{}, rule.ErrInvalidCursor
 	}

@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-23 18:19 JST
+最終更新: 2026-12-23 22:46 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -80,13 +80,14 @@ dev-docs/             開発者向けドキュメント
 
 ### 機能ごとの分割(段階 12)
 
-runner を、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に移している途中。今は Volume だけ。
+runner を、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に移している途中。今は Volume と Route。
 
 - 機能が使ってよいのは、`base` と自分の `model` だけ。ほかの機能のことは、使う側に interface を置き、`wire.go` でつなぐ(`tools/checks` が止める)。
-- `base` は、特定の機能を知らない小さな部品だけ: `rule`(入力の決まりとエラー、cursor、Tenant が無い・削除中)、`web`(HTTP の読み書きとエラーの形)、`table`(DB の部品)。変えると全部の機能に影響する。
+- `base` は、特定の機能を知らない小さな部品だけ: `rule`(入力の決まりとエラー、cursor、Tenant と Workload が無い・削除中)、`web`(HTTP の読み書きとエラーの形)、`table`(DB の部品)。変えると全部の機能に影響する。
 - 機能の controller は、API の一覧を `Routes()` で返す。`router.go` は並べるだけ。すべて PaaS の鍵だけで使え、Workload の鍵に開くには `runner/src/controller/access.go` に権限と一緒に登録する。
 - 2 つの機能にまたがるテストは `runner/src/crosstest` に置く。機能の中に置くと、片方を変えただけで、もう片方のテストが全部流れ直すため。
-- Volume の mount の確認(`runner/src/repository/mount.go`)は、Workload と Volume の行を1つのトランザクションでロックするので、Workload の側にある。
+- Volume の mount の確認(`runner/src/repository/mount.go`)は、Workload と Volume の行を1つのトランザクションでロックするので、Workload の側にある。向いている Route があるときに Workload の削除やポートを断る確認(`runner/src/repository/routed_ports.go`)も同じ。
+- 逆に、Route の向け先の確認(`runner/src/route/repository/target.go`)は、要る列だけを読む自分の問い合わせで、Workload の行をロックする。
 
 ## 起動の順番
 
@@ -206,7 +207,7 @@ runner を、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に移�
 
 ## Route(段階 6)
 
-- runner は `routes` を DB に書く。host と path は使える文字を並べて許す(`runner/src/model/route_address.go`)。Ingress コントローラーが path をルールの文にそのまま埋め込むので、バッククォートなどを通すと、他の Tenant の host を奪えるため。
+- runner は `routes` を DB に書く。host と path は使える文字を並べて許す(`runner/src/route/model/address.go`)。Ingress コントローラーが path をルールの文にそのまま埋め込むので、バッククォートなどを通すと、他の Tenant の host を奪えるため。
 - 作成と付け替えは、向け先の Workload を `FOR SHARE` でロックし、今の版の http のポートかを確かめる。Workload の削除、デプロイ、巻き戻しは、Workload を `FOR UPDATE` でロックした後に、向いている Route(削除を受け付けたものは除く)を確かめて 409 にする。
 - `generation` と `observed_generation` が違う間、API は `creating` を返す(付け替えた直後に、古い向け先のまま `ready` と返さないため)。
 - reconciler の Step `route`(Volume の後、Workload の前): Ingress(名前は `r-` + ID)を作る、置き換える、消す。path は `Exact` の `/api` と `Prefix` の `/api/` の2つに分ける(Traefik の `Prefix` は文字列の前方一致のため)。優先順位は注釈 `traefik.ingress.kubernetes.io/router.priority` で、path の長い方を勝たせる。種類は `INGRESS_CLASS_NAME`(空ならクラスタの既定)。向け先のポートの番号は、反映し終わった版(`observed_spec_version`)のものを先に使う。

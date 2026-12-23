@@ -62,8 +62,8 @@ func TestLogService_ListByWorkload(test *testing.T) {
 		test.Errorf("Workload の Tenant と ID で絞るはずが %+v でした", query)
 	}
 
-	workloads.err = model.ErrWorkloadNotFound
-	if _, err := svc.ListByWorkload(test.Context(), "w-1", model.LogQueryInput{Limit: 1}); !errors.Is(err, model.ErrWorkloadNotFound) || len(logs.queries) != 1 {
+	workloads.err = rule.ErrWorkloadNotFound
+	if _, err := svc.ListByWorkload(test.Context(), "w-1", model.LogQueryInput{Limit: 1}); !errors.Is(err, rule.ErrWorkloadNotFound) || len(logs.queries) != 1 {
 		test.Errorf("無い Workload はログを読まずに ErrWorkloadNotFound のはずが %v でした", err)
 	}
 }

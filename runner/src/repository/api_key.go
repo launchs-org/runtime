@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/table"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -53,7 +54,7 @@ func (repo *APIKeyRepository) Find(ctx context.Context, id string) (model.APIKey
 	return record, nil
 }
 
-// Target は、Workload の Tenant と name を返す(権限の対象かを確かめるため)。無ければ model.ErrWorkloadNotFound。
+// Target は、Workload の Tenant と name を返す(権限の対象かを確かめるため)。無ければ rule.ErrWorkloadNotFound。
 func (repo *APIKeyRepository) Target(ctx context.Context, id sharedmodel.WorkloadID) (sharedmodel.TenantID, string, error) {
 	var view struct {
 		TenantID string `gorm:"column:tenant_id"`
@@ -61,7 +62,7 @@ func (repo *APIKeyRepository) Target(ctx context.Context, id sharedmodel.Workloa
 	}
 	err := repo.db.WithContext(ctx).Table("workloads").Select("tenant_id, name").Where("id = ?", id.String()).Take(&view).Error
 	if err != nil {
-		return "", "", table.MissingAs(err, model.ErrWorkloadNotFound, "workloads の読み込み")
+		return "", "", table.MissingAs(err, rule.ErrWorkloadNotFound, "workloads の読み込み")
 	}
 	return sharedmodel.TenantID(view.TenantID), view.Name, nil
 }

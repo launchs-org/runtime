@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -147,7 +148,7 @@ func (ctrl *WorkloadController) restart(writer http.ResponseWriter, request *htt
 
 // workloadIDFrom は、パスの workload_id を読む。UUID でなければ、あり得ない ID なので 404 を返す。
 func workloadIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmodel.WorkloadID, bool) {
-	id, err := model.ParseWorkloadID(request.PathValue("workload_id"))
+	id, err := rule.ParseWorkloadID(request.PathValue("workload_id"))
 	if err != nil {
 		writeWorkloadError(request.Context(), writer, err)
 		return "", false
@@ -177,12 +178,8 @@ func writeSpecError(ctx context.Context, writer http.ResponseWriter, err error, 
 	switch {
 	case errors.Is(err, model.ErrForbidden):
 		web.WriteError(writer, http.StatusForbidden, web.CodeForbidden, "この操作の権限がありません")
-	case errors.Is(err, model.ErrWorkloadNotFound):
-		web.WriteError(writer, http.StatusNotFound, web.CodeNotFound, "Workload が見つかりません")
 	case errors.Is(err, model.ErrSpecNotFound):
 		web.WriteError(writer, http.StatusNotFound, web.CodeNotFound, "Spec の版が見つかりません")
-	case errors.Is(err, model.ErrWorkloadDeleting):
-		web.WriteError(writer, http.StatusConflict, web.CodeDeleting, "Workload は削除中なので変えられません")
 	case errors.Is(err, model.ErrNotSupportedForJob):
 		web.WriteError(writer, http.StatusConflict, web.CodeNotSupportedForJob, "job にはできない操作です")
 	case errors.Is(err, model.ErrNameTaken):

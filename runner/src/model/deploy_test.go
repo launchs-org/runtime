@@ -61,7 +61,7 @@ func TestWorkload_Deploy(test *testing.T) {
 		workload := deployTarget(test)
 		workload.RequestDelete(testNow())
 		before := workload.Record().Generation
-		if err := workload.Deploy(publishedWith(test, 2, false), later); !errors.Is(err, ErrWorkloadDeleting) || workload.Record().Generation != before || workload.SpecVersion() != 1 {
+		if err := workload.Deploy(publishedWith(test, 2, false), later); !errors.Is(err, rule.ErrWorkloadDeleting) || workload.Record().Generation != before || workload.SpecVersion() != 1 {
 			test.Errorf("ErrWorkloadDeleting で変わらないはずが %v でした", err)
 		}
 	})
@@ -120,7 +120,7 @@ func TestWorkload_Rollback(test *testing.T) {
 	test.Run("削除中は、版が無くても削除中として断る", func(test *testing.T) {
 		workload := deployTarget(test)
 		workload.RequestDelete(testNow())
-		if err := workload.Rollback(9, nil, later); !errors.Is(err, ErrWorkloadDeleting) {
+		if err := workload.Rollback(9, nil, later); !errors.Is(err, rule.ErrWorkloadDeleting) {
 			test.Errorf("ErrWorkloadDeleting のはずが %v でした", err)
 		}
 	})

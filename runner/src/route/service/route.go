@@ -1,3 +1,4 @@
+// Package service は、Route の操作の手順を組み立てる。
 package service
 
 import (
@@ -6,7 +7,7 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/route/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 

@@ -50,7 +50,7 @@ func TestLogController_Follow(test *testing.T) {
 				`"message":"<a>\nb"`, "}\n\n",
 			}},
 		{name: "上限", fake: &fakeFollowService{err: model.ErrTooManyLogFollows}, status: http.StatusTooManyRequests, want: []string{"rate_limited"}},
-		{name: "Workload が無い", fake: &fakeFollowService{err: model.ErrWorkloadNotFound}, status: http.StatusNotFound},
+		{name: "Workload が無い", fake: &fakeFollowService{err: rule.ErrWorkloadNotFound}, status: http.StatusNotFound},
 		{name: "入力の不正", fake: &fakeFollowService{err: rule.NewInputError("cursor", "x")}, status: http.StatusBadRequest, want: []string{"cursor"}},
 	}
 	for _, testCase := range cases {

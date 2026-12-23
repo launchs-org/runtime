@@ -17,23 +17,23 @@ type WorkloadStore interface {
 	// Tenant が無ければ rule.ErrTenantNotFound、削除中なら rule.ErrTenantDeleting、
 	// 上限に達していれば model.ErrQuotaExceeded、同じ name があれば model.ErrNameTaken。
 	Create(ctx context.Context, workload model.Workload, spec model.SpecRecord) error
-	// Get は Workload を読む。無ければ model.ErrWorkloadNotFound。
+	// Get は Workload を読む。無ければ rule.ErrWorkloadNotFound。
 	Get(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
 	// List は、Tenant の中の Workload を作った順に、cursor の続きから最大 limit 件返す。Tenant が無ければ rule.ErrTenantNotFound。
 	List(ctx context.Context, tenantID sharedmodel.TenantID, after *model.WorkloadCursor, limit int, names []string) ([]model.Workload, error)
 	// Update は、1つのトランザクションの中で Tenant と Workload の行をロックして読み、change を適用して保存する。
-	// 無ければ model.ErrWorkloadNotFound。change がエラーを返したら、何も保存しない。
+	// 無ければ rule.ErrWorkloadNotFound。change がエラーを返したら、何も保存しない。
 	Update(ctx context.Context, id sharedmodel.WorkloadID, change func(workload *model.Workload) error) (model.Workload, error)
 	// Deploy は、1つのトランザクションの中で、Tenant を FOR SHARE、Workload を FOR UPDATE でロックしてから、
 	// 今の版と一番大きい版を読んで plan に渡し、plan が返した変更(新しい版の Spec と切り替えた Workload)を保存する。
-	// plan が nil を返したら、何も書かない(updated_at も)。無ければ model.ErrWorkloadNotFound。
+	// plan が nil を返したら、何も書かない(updated_at も)。無ければ rule.ErrWorkloadNotFound。
 	Deploy(ctx context.Context, id sharedmodel.WorkloadID, mounts []sharedmodel.MountRecord, plan func(state model.DeployState) (*model.DeployChange, error)) (model.Workload, error)
 	// Rollback は、Update と同じロックの下で、指定した版の Spec の行(無ければ nil)を change に渡す。
-	// change が何も変えなかったときは、何も書かない。無ければ model.ErrWorkloadNotFound。
+	// change が何も変えなかったときは、何も書かない。無ければ rule.ErrWorkloadNotFound。
 	Rollback(ctx context.Context, id sharedmodel.WorkloadID, version int, change func(workload *model.Workload, target *model.SpecRecord) error) (model.Workload, error)
-	// GetSpec は Spec の1つの版を読む。無ければ model.ErrSpecNotFound(Workload が無ければ model.ErrWorkloadNotFound)。
+	// GetSpec は Spec の1つの版を読む。無ければ model.ErrSpecNotFound(Workload が無ければ rule.ErrWorkloadNotFound)。
 	GetSpec(ctx context.Context, id sharedmodel.WorkloadID, version int) (model.Spec, error)
-	// ListSpecs は、版の新しい順に、cursor の次から最大 limit 件返す。Workload が無ければ model.ErrWorkloadNotFound。
+	// ListSpecs は、版の新しい順に、cursor の次から最大 limit 件返す。Workload が無ければ rule.ErrWorkloadNotFound。
 	// 中身(env の値と files の中身)の合計が maxContentBytes を超える手前で切る(最低 1 件は返す)。
 	// 続きがあれば 2つ目の戻り値が true。
 	ListSpecs(ctx context.Context, id sharedmodel.WorkloadID, after *model.SpecCursor, limit int, maxContentBytes int64) ([]model.Spec, bool, error)

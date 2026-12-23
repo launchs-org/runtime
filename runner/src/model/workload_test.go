@@ -209,9 +209,9 @@ func TestWorkload_Scale(test *testing.T) {
 		{"台数が変われば generation が 1 増え、updated_at が変わる", WorkloadRecord{Count: &two, Generation: 4, UpdatedAt: testNow()}, 5, nil, 5, 5, testNow().Add(time.Hour)},
 		{"0 に変えても 1 増える", WorkloadRecord{Count: &two, Generation: 1, UpdatedAt: testNow()}, 0, nil, 0, 2, testNow().Add(time.Hour)},
 		{"同じ台数なら generation も updated_at も変えない", WorkloadRecord{Count: &two, Generation: 4, UpdatedAt: testNow()}, 2, nil, 2, 4, testNow()},
-		{"削除中の Workload は ErrWorkloadDeleting", WorkloadRecord{Count: &two, Generation: 4, DeleteRequestedAt: &deleted, UpdatedAt: testNow()}, 5, ErrWorkloadDeleting, 2, 4, testNow()},
+		{"削除中の Workload は ErrWorkloadDeleting", WorkloadRecord{Count: &two, Generation: 4, DeleteRequestedAt: &deleted, UpdatedAt: testNow()}, 5, rule.ErrWorkloadDeleting, 2, 4, testNow()},
 		{"削除中の Tenant の中は rule.ErrTenantDeleting", WorkloadRecord{Count: &two, Generation: 4, TenantDeleting: true, UpdatedAt: testNow()}, 5, rule.ErrTenantDeleting, 2, 4, testNow()},
-		{"削除中なら、同じ台数でも断る", WorkloadRecord{Count: &two, Generation: 4, DeleteRequestedAt: &deleted, UpdatedAt: testNow()}, 2, ErrWorkloadDeleting, 2, 4, testNow()},
+		{"削除中なら、同じ台数でも断る", WorkloadRecord{Count: &two, Generation: 4, DeleteRequestedAt: &deleted, UpdatedAt: testNow()}, 2, rule.ErrWorkloadDeleting, 2, 4, testNow()},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -315,14 +315,14 @@ func TestWorkloadCursor_Encode(test *testing.T) {
 
 // TestWorkloadID_Parse は、UUID の形でない ID が「無い」扱いになることを確かめる。
 func TestWorkloadID_Parse(test *testing.T) {
-	if _, err := ParseWorkloadID("abc"); !errors.Is(err, ErrWorkloadNotFound) {
+	if _, err := rule.ParseWorkloadID("abc"); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("ErrWorkloadNotFound のはずが %v でした", err)
 	}
 	id, err := NewWorkloadID()
 	if err != nil {
 		test.Fatal(err)
 	}
-	if _, err := ParseWorkloadID(id.String()); err != nil || len(id) != 36 || !strings.Contains(id.String(), "-7") {
+	if _, err := rule.ParseWorkloadID(id.String()); err != nil || len(id) != 36 || !strings.Contains(id.String(), "-7") {
 		test.Errorf("発行した ID は UUID v7 のはずが %s、%v でした", id, err)
 	}
 }
