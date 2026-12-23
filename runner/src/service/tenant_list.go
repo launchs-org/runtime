@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 )
 
@@ -12,7 +13,7 @@ import (
 func (svc *TenantService) List(ctx context.Context, limit int, cursor string) (model.TenantPage, error) {
 	// 範囲の確認は controller が行うが、0 以下で呼ばれると、続きの位置の計算で範囲外を読んで panic するので、ここでも守る
 	if limit < 1 {
-		return model.TenantPage{}, &model.InputError{Problems: []model.FieldProblem{{Field: "limit", Message: "1 以上にしてください"}}}
+		return model.TenantPage{}, &rule.InputError{Problems: []rule.FieldProblem{{Field: "limit", Message: "1 以上にしてください"}}}
 	}
 	var after *model.TenantCursor
 	if cursor != "" {

@@ -67,14 +67,14 @@ func NewLogFollow(input LogQueryInput, lastEventID string) (LogFollow, error) {
 		{"limit", input.LimitGiven},
 	} {
 		if item.given {
-			problems.add(item.field, "follow と一緒には使えません")
+			problems.Add(item.field, "follow と一緒には使えません")
 		}
 	}
 	var follow LogFollow
 	if lastEventID != "" {
 		position, ok := decodeLogPosition(lastEventID)
 		if !ok {
-			problems.add("Last-Event-ID", "受け取った id をそのまま渡してください")
+			problems.Add("Last-Event-ID", "受け取った id をそのまま渡してください")
 		}
 		follow.Resume = &position
 	}

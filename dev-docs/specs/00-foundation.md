@@ -75,7 +75,7 @@
 | 認証: 鍵なし、違う鍵、`Bearer` なし、`Basic`、`Bearer` の後が空は 401 | ある | 同上 |
 | 認証: 正しい鍵なら通る。`bearer`(小文字)も通る | ある | 同上 |
 | 知らないパスは 404(`/api/` の中と外の両方) | ある | 同上 |
-| JSON の本文: Content-Type が無い、`text/plain` は 415 | ある | `runner/src/controller/request_test.go` |
+| JSON の本文: Content-Type が無い、`text/plain` は 415 | ある | `runner/src/base/web/request_test.go` |
 | JSON の本文: 壊れた、空、知らない項目、型の違い、値が2つ、大きすぎるものは 400(項目名が入る) | ある | 同上 |
 
 ### repository(本物の PostgreSQL)

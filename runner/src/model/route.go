@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -100,8 +101,8 @@ func NewRoute(id sharedmodel.RouteID, tenantID sharedmodel.TenantID, input Route
 	list := &problemList{}
 	host, path := newRouteHost(list, input.Host), newRoutePath(list, input.Path)
 	workloadID := routeWorkloadID(list, input.WorkloadID)
-	if message := nameProblem(input.Port); message != "" {
-		list.add("port", message)
+	if message := rule.Name(input.Port); message != "" {
+		list.Add("port", message)
 	}
 	if err := list.err(); err != nil {
 		return Route{}, err
@@ -116,7 +117,7 @@ func NewRoute(id sharedmodel.RouteID, tenantID sharedmodel.TenantID, input Route
 func routeWorkloadID(list *problemList, raw string) sharedmodel.WorkloadID {
 	id, err := ParseWorkloadID(raw)
 	if err != nil {
-		list.add("workload_id", "Workload の ID(UUID)にしてください")
+		list.Add("workload_id", "Workload の ID(UUID)にしてください")
 	}
 	return id
 }
@@ -156,15 +157,15 @@ func (route Route) Cursor() RouteCursor {
 func (route *Route) Retarget(change RouteChange, now time.Time) error {
 	list := &problemList{}
 	if change.WorkloadID == nil && change.Port == nil {
-		list.add("", "workload_id と port のどちらかを指定してください")
+		list.Add("", "workload_id と port のどちらかを指定してください")
 	}
 	next := route.record
 	if change.WorkloadID != nil {
 		next.WorkloadID = routeWorkloadID(list, *change.WorkloadID)
 	}
 	if change.Port != nil {
-		if message := nameProblem(*change.Port); message != "" {
-			list.add("port", message)
+		if message := rule.Name(*change.Port); message != "" {
+			list.Add("port", message)
 		}
 		next.Port = *change.Port
 	}
@@ -175,7 +176,7 @@ func (route *Route) Retarget(change RouteChange, now time.Time) error {
 		return ErrRouteDeleting
 	}
 	if route.record.TenantDeleting {
-		return ErrTenantDeleting
+		return rule.ErrTenantDeleting
 	}
 	if next.WorkloadID == route.record.WorkloadID && next.Port == route.record.Port {
 		return nil

@@ -3,6 +3,7 @@ package model
 import (
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -14,18 +15,18 @@ type RouteCursor struct {
 
 // Encode は、中身を見せない文字列にする。
 func (cursor RouteCursor) Encode() string {
-	return encodeCursor(cursor.CreatedAt, cursor.ID.String())
+	return rule.EncodeCursor(cursor.CreatedAt, cursor.ID.String())
 }
 
 // DecodeRouteCursor は、Encode した文字列を元に戻す。壊れていれば ErrInvalidCursor。
 func DecodeRouteCursor(encoded string) (RouteCursor, error) {
-	createdAt, id, err := decodeCursor(encoded)
+	createdAt, id, err := rule.DecodeCursor(encoded)
 	if err != nil {
 		return RouteCursor{}, err
 	}
 	parsedID, err := ParseRouteID(id)
 	if err != nil {
-		return RouteCursor{}, ErrInvalidCursor
+		return RouteCursor{}, rule.ErrInvalidCursor
 	}
 	return RouteCursor{CreatedAt: createdAt, ID: parsedID}, nil
 }

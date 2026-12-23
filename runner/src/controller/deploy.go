@@ -2,6 +2,8 @@ package controller
 
 import (
 	"net/http"
+
+	"github.com/launchs-org/runner/base/web"
 )
 
 // deploy は POST /api/v1/workloads/{workload_id}/specs。新しい Spec を送る(デプロイ)。
@@ -13,8 +15,8 @@ func (ctrl *WorkloadController) deploy(writer http.ResponseWriter, request *http
 		return
 	}
 	var body specRequest
-	if failure := decodeJSON(writer, request, &body); failure != nil {
-		failure.write(writer)
+	if failure := web.DecodeJSON(writer, request, &body); failure != nil {
+		failure.Write(writer)
 		return
 	}
 	workload, err := ctrl.workloads.Deploy(request.Context(), id, body.input())
@@ -22,5 +24,5 @@ func (ctrl *WorkloadController) deploy(writer http.ResponseWriter, request *http
 		writeSpecError(request.Context(), writer, err, specFields{tooLarge: "env", image: "image"})
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
+	web.WriteJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }

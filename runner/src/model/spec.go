@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -132,10 +133,10 @@ func (spec *Spec) addLongRunningFields(list *problemList, prefix string, input S
 	spec.healthCheck = newHealthCheck(list, fieldPath(prefix, "health_check"), input.HealthCheck,
 		probeContext{ports: spec.ports, timeout: spec.deployTimeoutSeconds})
 	if input.Retries != nil {
-		list.add(fieldPath(prefix, "retries"), "long_running では使えません(job だけの項目です)")
+		list.Add(fieldPath(prefix, "retries"), "long_running では使えません(job だけの項目です)")
 	}
 	if input.TimeoutSeconds != nil {
-		list.add(fieldPath(prefix, "timeout_seconds"), "long_running では使えません(job だけの項目です)")
+		list.Add(fieldPath(prefix, "timeout_seconds"), "long_running では使えません(job だけの項目です)")
 	}
 }
 
@@ -144,11 +145,11 @@ func (spec *Spec) addLongRunningFields(list *problemList, prefix string, input S
 func newImage(list *problemList, field, raw string) ImageRef {
 	switch {
 	case raw == "":
-		list.add(field, "必須です")
+		list.Add(field, "必須です")
 	case len(raw) > maxImageLength:
-		list.add(field, "1024 バイト以下にしてください")
+		list.Add(field, "1024 バイト以下にしてください")
 	case strings.ContainsRune(raw, 0):
-		list.add(field, "NUL 文字は使えません")
+		list.Add(field, "NUL 文字は使えません")
 	}
 	return ImageRef(raw)
 }
@@ -171,19 +172,19 @@ func checkCommand(list *problemList, prefix string, input SpecInput) {
 		items += len(group.values)
 	}
 	if items > maxCommandItems {
-		list.add(fieldPath(prefix, "command"), fmt.Sprintf("command と args とヘルスチェックの command は合わせて %d 個までにしてください", maxCommandItems))
+		list.Add(fieldPath(prefix, "command"), fmt.Sprintf("command と args とヘルスチェックの command は合わせて %d 個までにしてください", maxCommandItems))
 		return
 	}
 	for _, group := range groups {
 		for index, value := range group.values {
 			total += len(value)
 			if strings.ContainsRune(value, 0) {
-				list.add(fmt.Sprintf("%s[%d]", group.field, index), "NUL 文字は使えません")
+				list.Add(fmt.Sprintf("%s[%d]", group.field, index), "NUL 文字は使えません")
 			}
 		}
 	}
 	if total > maxCommandBytes {
-		list.add(fieldPath(prefix, "command"), "command と args とヘルスチェックの command は合わせて 64KiB 以下にしてください")
+		list.Add(fieldPath(prefix, "command"), "command と args とヘルスチェックの command は合わせて 64KiB 以下にしてください")
 	}
 }
 
@@ -200,8 +201,8 @@ func pickSeconds(list *problemList, field string, given *int, allowed secondsRan
 		// 既定値が上限(環境変数で下げられる)を超えるときは、上限の値にする
 		return min(allowed.fallback, allowed.maximum)
 	}
-	if message := rangeProblem(*given, allowed.minimum, allowed.maximum); message != "" {
-		list.add(field, message)
+	if message := rule.Range(*given, allowed.minimum, allowed.maximum); message != "" {
+		list.Add(field, message)
 		return min(allowed.fallback, allowed.maximum)
 	}
 	return *given
@@ -210,7 +211,7 @@ func pickSeconds(list *problemList, field string, given *int, allowed secondsRan
 // checkUnsupported は、まだ使えない項目が送られたら断る。
 func checkUnsupported(list *problemList, prefix string, input SpecInput) {
 	if input.ImagePullAuthGiven {
-		list.add(fieldPath(prefix, "image_pull_auth"), "この項目はまだ使えません")
+		list.Add(fieldPath(prefix, "image_pull_auth"), "この項目はまだ使えません")
 	}
 }
 

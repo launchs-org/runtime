@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/launchs-org/runner/base/rule"
 )
 
 // maxTenantNameLength は、Tenant の name の最大の文字数。
@@ -18,11 +20,11 @@ func NewTenantName(raw string) (TenantName, error) {
 	trimmed := strings.TrimSpace(raw)
 	length := utf8.RuneCountInString(trimmed)
 	if length < 1 || length > maxTenantNameLength {
-		return "", newInputError("name", "1 文字以上 255 文字以下にしてください")
+		return "", rule.NewInputError("name", "1 文字以上 255 文字以下にしてください")
 	}
 	// 制御文字(NUL を含む)は、表示に使えず、PostgreSQL の text に入らない(入れると保存が失敗して 500 になる)ので、先に断る
 	if strings.ContainsFunc(trimmed, unicode.IsControl) {
-		return "", newInputError("name", "制御文字は使えません")
+		return "", rule.NewInputError("name", "制御文字は使えません")
 	}
 	return TenantName(trimmed), nil
 }

@@ -8,7 +8,7 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// Update は Tenant の name や上限を変える。削除中なら model.ErrTenantDeleting。
+// Update は Tenant の name や上限を変える。削除中なら rule.ErrTenantDeleting。
 // 反映(ResourceQuota の更新)は reconciler が行う。
 func (svc *TenantService) Update(ctx context.Context, id sharedmodel.TenantID, change model.TenantChange) (model.Tenant, error) {
 	tenant, err := svc.store.Update(ctx, id, func(tenant *model.Tenant) error {

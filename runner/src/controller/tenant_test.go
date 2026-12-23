@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -75,7 +77,7 @@ func newFakeTenant(test *testing.T) model.Tenant {
 func callTenantAPI(test *testing.T, fake *fakeTenantService, method, path, body string) *httptest.ResponseRecorder {
 	test.Helper()
 	health := NewHealthController(fakePinger{}, fakePinger{})
-	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(fake), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
+	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(fake), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
 	request := httptest.NewRequestWithContext(test.Context(), method, path, strings.NewReader(body))
 	request.Header.Set("Authorization", "Bearer "+testToken)
 	if body != "" {
@@ -121,10 +123,10 @@ func TestTenantController_CreateRejects(test *testing.T) {
 		wantCode   string
 		wantField  string
 	}{
-		{"知らない項目は 400", `{"name":"a","extra":1}`, http.StatusBadRequest, codeInvalidRequest, "extra"},
-		{"name が無ければ 400", `{}`, http.StatusBadRequest, codeInvalidRequest, "name"},
-		{"型が違えば 400", `{"name":1}`, http.StatusBadRequest, codeInvalidRequest, "name"},
-		{"上限の型が違えば 400", `{"name":"a","quota":{"cpu_millis":"x"}}`, http.StatusBadRequest, codeInvalidRequest, "quota.cpu_millis"},
+		{"知らない項目は 400", `{"name":"a","extra":1}`, http.StatusBadRequest, web.CodeInvalidRequest, "extra"},
+		{"name が無ければ 400", `{}`, http.StatusBadRequest, web.CodeInvalidRequest, "name"},
+		{"型が違えば 400", `{"name":1}`, http.StatusBadRequest, web.CodeInvalidRequest, "name"},
+		{"上限の型が違えば 400", `{"name":"a","quota":{"cpu_millis":"x"}}`, http.StatusBadRequest, web.CodeInvalidRequest, "quota.cpu_millis"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -147,13 +149,13 @@ func TestTenantController_CreateRejects(test *testing.T) {
 		request.Header.Set("Authorization", "Bearer "+testToken)
 		request.Header.Set("Content-Type", "text/plain")
 		recorder := httptest.NewRecorder()
-		NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})}).ServeHTTP(recorder, request)
-		if content := decodeError(test, recorder); recorder.Code != http.StatusUnsupportedMediaType || content.Code != codeUnsupportedMediaType {
+		NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})}).ServeHTTP(recorder, request)
+		if content := decodeError(test, recorder); recorder.Code != http.StatusUnsupportedMediaType || content.Code != web.CodeUnsupportedMediaType {
 			test.Errorf("415 のはずが %d %s でした", recorder.Code, content.Code)
 		}
 	})
 	test.Run("service の入力エラーは 400 で、項目ごとの理由を返す", func(test *testing.T) {
-		fake := &fakeTenantService{err: &model.InputError{Problems: []model.FieldProblem{{Field: "quota.workloads", Message: "範囲の外"}}}}
+		fake := &fakeTenantService{err: &rule.InputError{Problems: []rule.FieldProblem{{Field: "quota.workloads", Message: "範囲の外"}}}}
 		recorder := callTenantAPI(test, fake, http.MethodPost, "/api/v1/tenants", `{"name":"a"}`)
 		content := decodeError(test, recorder)
 		if recorder.Code != http.StatusBadRequest || content.Details[0].Field != "quota.workloads" {
@@ -172,9 +174,9 @@ func TestTenantController_Get(test *testing.T) {
 		wantCode   string
 	}{
 		{"取得できれば 200", "/api/v1/tenants/" + validTenantID, nil, http.StatusOK, ""},
-		{"無ければ 404", "/api/v1/tenants/" + validTenantID, model.ErrTenantNotFound, http.StatusNotFound, codeNotFound},
-		{"ID が UUID でなければ 404", "/api/v1/tenants/abc", nil, http.StatusNotFound, codeNotFound},
-		{"想定外の失敗は 500 で、中身を出さない", "/api/v1/tenants/" + validTenantID, errors.New("password=secret"), http.StatusInternalServerError, codeInternal},
+		{"無ければ 404", "/api/v1/tenants/" + validTenantID, rule.ErrTenantNotFound, http.StatusNotFound, web.CodeNotFound},
+		{"ID が UUID でなければ 404", "/api/v1/tenants/abc", nil, http.StatusNotFound, web.CodeNotFound},
+		{"想定外の失敗は 500 で、中身を出さない", "/api/v1/tenants/" + validTenantID, errors.New("password=secret"), http.StatusInternalServerError, web.CodeInternal},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -203,14 +205,14 @@ func TestTenantController_Update(test *testing.T) {
 		}
 	})
 	test.Run("削除中は 409 の deleting", func(test *testing.T) {
-		fake := &fakeTenantService{err: model.ErrTenantDeleting}
+		fake := &fakeTenantService{err: rule.ErrTenantDeleting}
 		recorder := callTenantAPI(test, fake, http.MethodPatch, "/api/v1/tenants/"+validTenantID, `{"name":"x"}`)
-		if content := decodeError(test, recorder); recorder.Code != http.StatusConflict || content.Code != codeDeleting {
+		if content := decodeError(test, recorder); recorder.Code != http.StatusConflict || content.Code != web.CodeDeleting {
 			test.Errorf("409 deleting のはずが %d %s でした", recorder.Code, content.Code)
 		}
 	})
 	test.Run("本文が空の JSON なら、service の入力エラーを 400 にする", func(test *testing.T) {
-		fake := &fakeTenantService{err: &model.InputError{Problems: []model.FieldProblem{{Field: "body", Message: "変える項目を1つ以上送ってください"}}}}
+		fake := &fakeTenantService{err: &rule.InputError{Problems: []rule.FieldProblem{{Field: "body", Message: "変える項目を1つ以上送ってください"}}}}
 		if recorder := callTenantAPI(test, fake, http.MethodPatch, "/api/v1/tenants/"+validTenantID, `{}`); recorder.Code != http.StatusBadRequest {
 			test.Errorf("400 のはずが %d でした", recorder.Code)
 		}
@@ -228,7 +230,7 @@ func TestTenantController_Delete(test *testing.T) {
 	if recorder := callTenantAPI(test, fake, http.MethodDelete, "/api/v1/tenants/"+validTenantID, ""); recorder.Code != http.StatusAccepted || fake.called != "delete" {
 		test.Errorf("202 のはずが %d(%s)でした", recorder.Code, fake.called)
 	}
-	fake.err = model.ErrTenantNotFound
+	fake.err = rule.ErrTenantNotFound
 	if recorder := callTenantAPI(test, fake, http.MethodDelete, "/api/v1/tenants/"+validTenantID, ""); recorder.Code != http.StatusNotFound {
 		test.Errorf("404 のはずが %d でした", recorder.Code)
 	}
@@ -286,7 +288,7 @@ func rejectLimits(test *testing.T) {
 // TestTenantController_ListRejects は、一覧の limit と cursor が不正なときの断り方を確かめる。
 func TestTenantController_ListRejects(test *testing.T) {
 	test.Run("壊れた cursor は 400", func(test *testing.T) {
-		recorder := callTenantAPI(test, &fakeTenantService{err: model.ErrInvalidCursor}, http.MethodGet, "/api/v1/tenants?cursor=zzz", "")
+		recorder := callTenantAPI(test, &fakeTenantService{err: rule.ErrInvalidCursor}, http.MethodGet, "/api/v1/tenants?cursor=zzz", "")
 		if content := decodeError(test, recorder); recorder.Code != http.StatusBadRequest || content.Details[0].Field != "cursor" {
 			test.Errorf("400 で項目 cursor のはずが %d %+v でした", recorder.Code, content)
 		}
@@ -296,7 +298,7 @@ func TestTenantController_ListRejects(test *testing.T) {
 // TestTenantController_Auth は、Tenant の API にも既存の認証が効くことを確かめる。
 func TestTenantController_Auth(test *testing.T) {
 	health := NewHealthController(fakePinger{}, fakePinger{})
-	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
+	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
 	for _, header := range []string{"", "Bearer wrong"} {
 		request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/api/v1/tenants", nil)
 		if header != "" {

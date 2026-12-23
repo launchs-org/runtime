@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-23 15:26 JST
+最終更新: 2026-12-23 18:19 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -42,6 +42,7 @@ runner/
   docs/openapi.yaml   API 仕様(新しい設計の全体。まだ一部しか実装していない)
   docs/api.http       REST Client 用リクエスト(実装済みの API だけ)
   src/                main.go / wire.go / healthcheck.go / config / model / controller / service / registry(イメージの digest への固定) / repository / cluster(Instance の読み出し)
+                      base(どの機能も使う部品: rule、web、table) / volume(機能ごとに分けたもの。controller、service、model、repository)
 reconciler/
   Dockerfile / docs/
   src/                main.go / wire.go / healthcheck.go / config / model(Tenant と通信の制限の決まり、反映する Workload と Spec の復元) / service(Step) / repository(読むだけ) / cluster(manifest の組み立てと、作る、置き換える、消す)
@@ -76,6 +77,16 @@ dev-docs/             開発者向けドキュメント
 接続先の確認(SSRF の防止): `registry` は、名前の解決の後、接続の直前に、実際の IP を確かめる(`net.Dialer` の `Control`)。公開のアドレス以外(ループバック、プライベート、リンクローカル、CGNAT、NAT64、6to4 など)には接続せず、リダイレクトと認証の取得先(token の realm)にも同じ確認を通す。環境変数のプロキシは使わない。断った接続は `registry_unavailable`(502)になる。許す範囲は環境変数 `REGISTRY_ALLOWED_CIDRS` で足す。
 
 呼び出し先は interface で受け取る。`/healthz` は業務ロジックが無いので `controller` から `repository` と `cluster` を直接呼ぶ。
+
+### 機能ごとの分割(段階 12)
+
+runner を、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に移している途中。今は Volume だけ。
+
+- 機能が使ってよいのは、`base` と自分の `model` だけ。ほかの機能のことは、使う側に interface を置き、`wire.go` でつなぐ(`tools/checks` が止める)。
+- `base` は、特定の機能を知らない小さな部品だけ: `rule`(入力の決まりとエラー、cursor、Tenant が無い・削除中)、`web`(HTTP の読み書きとエラーの形)、`table`(DB の部品)。変えると全部の機能に影響する。
+- 機能の controller は、API の一覧を `Routes()` で返す。`router.go` は並べるだけ。すべて PaaS の鍵だけで使え、Workload の鍵に開くには `runner/src/controller/access.go` に権限と一緒に登録する。
+- 2 つの機能にまたがるテストは `runner/src/crosstest` に置く。機能の中に置くと、片方を変えただけで、もう片方のテストが全部流れ直すため。
+- Volume の mount の確認(`runner/src/repository/mount.go`)は、Workload と Volume の行を1つのトランザクションでロックするので、Workload の側にある。
 
 ## 起動の順番
 

@@ -51,6 +51,13 @@ class E2ETest(unittest.TestCase):
                      ".github/workflows/ci.yml", "runner/src/go.mod", "runner/src/main.go", "runner/src/service/routes_other.go"]:
             self.assertEqual(e2e("runner/src/service/route.go", path), "all", path)
 
+    def test_機能のパッケージならその機能だけ(self):
+        pattern = e2e("runner/src/volume/model/cursor.go", "runner/src/volume/repository/tenant.go")
+        self.assertTrue(re.match(pattern, "TestVolume_Lifecycle"))
+        self.assertFalse(re.match(pattern, "TestRoute_Traffic"))
+        self.assertEqual(e2e("runner/src/base/web/error.go"), "all")
+        self.assertEqual(e2e("runner/src/unknown/service/volume.go"), "all")
+
     def test_組み立てだけなら全部(self):
         self.assertEqual(e2e("runner/src/wire.go"), "all")
 

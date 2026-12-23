@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
@@ -206,11 +207,11 @@ func TestWorkloadRepository_CreateTenantStates(test *testing.T) {
 		test.Fatal(err)
 	}
 	workload, spec := fixture.build(test, tenant.ID(), "api", time.Now())
-	if err := fixture.repo.Create(test.Context(), workload, spec); !errors.Is(err, model.ErrTenantDeleting) {
+	if err := fixture.repo.Create(test.Context(), workload, spec); !errors.Is(err, rule.ErrTenantDeleting) {
 		test.Errorf("削除中の Tenant には ErrTenantDeleting のはずが %v でした", err)
 	}
 	missing, spec := fixture.build(test, "00000000-0000-7000-8000-000000000000", "api", time.Now())
-	if err := fixture.repo.Create(test.Context(), missing, spec); !errors.Is(err, model.ErrTenantNotFound) {
+	if err := fixture.repo.Create(test.Context(), missing, spec); !errors.Is(err, rule.ErrTenantNotFound) {
 		test.Errorf("無い Tenant には ErrTenantNotFound のはずが %v でした", err)
 	}
 }
@@ -362,7 +363,7 @@ func TestWorkloadRepository_UpdateStates(test *testing.T) {
 	}
 	if _, err := fixture.repo.Update(test.Context(), workload.ID(), func(target *model.Workload) error {
 		return target.Scale(model.Count(5), time.Now())
-	}); !errors.Is(err, model.ErrTenantDeleting) {
+	}); !errors.Is(err, rule.ErrTenantDeleting) {
 		test.Errorf("削除中の Tenant の中の変更は ErrTenantDeleting のはずが %v でした", err)
 	}
 	deleted, err := fixture.repo.Update(test.Context(), workload.ID(), func(target *model.Workload) error {
@@ -425,7 +426,7 @@ func TestWorkloadRepository_List(test *testing.T) {
 			test.Errorf("%d 番目が作った順になるはずが %s でした", index, read[index])
 		}
 	}
-	if _, err := fixture.repo.List(test.Context(), "00000000-0000-7000-8000-000000000000", nil, 10, nil); !errors.Is(err, model.ErrTenantNotFound) {
+	if _, err := fixture.repo.List(test.Context(), "00000000-0000-7000-8000-000000000000", nil, 10, nil); !errors.Is(err, rule.ErrTenantNotFound) {
 		test.Errorf("Tenant が無ければ ErrTenantNotFound のはずが %v でした", err)
 	}
 }

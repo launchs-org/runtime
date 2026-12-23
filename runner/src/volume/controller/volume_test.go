@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/volume/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -70,21 +71,19 @@ func TestVolumeController_API(test *testing.T) {
 		{"name の重複", http.MethodPost, "/api/v1/tenants/" + id + "/volumes", `{}`, model.ErrVolumeNameTaken, http.StatusConflict, "name_taken"},
 		{"上限", http.MethodPost, "/api/v1/tenants/" + id + "/volumes", `{}`, model.ErrVolumeQuotaExceeded, http.StatusConflict, "quota_exceeded"},
 		{"増やしている途中", http.MethodPatch, "/api/v1/volumes/" + id, `{"size_gib":4}`, model.ErrVolumeResizing, http.StatusConflict, "volume_resizing"},
-		{"一覧の Tenant が無い", http.MethodGet, "/api/v1/tenants/" + id + "/volumes", "", model.ErrTenantNotFound, http.StatusNotFound, "not_found"},
+		{"一覧の Tenant が無い", http.MethodGet, "/api/v1/tenants/" + id + "/volumes", "", rule.ErrTenantNotFound, http.StatusNotFound, "not_found"},
 		{"一覧の limit", http.MethodGet, "/api/v1/tenants/" + id + "/volumes?limit=0", "", nil, http.StatusBadRequest, "limit"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
-				Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
-				Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(&fakeLogService{}, nil, nil),
-				Volumes: NewVolumeController(&fakeVolumeService{err: testCase.err}),
-			})
+			mux := http.NewServeMux()
+			for _, route := range NewVolumeController(&fakeVolumeService{err: testCase.err}).Routes() {
+				mux.HandleFunc(route.Pattern, route.Handler)
+			}
 			request := httptest.NewRequestWithContext(test.Context(), testCase.method, testCase.path, strings.NewReader(testCase.body))
-			request.Header.Set("Authorization", "Bearer "+testToken)
 			request.Header.Set("Content-Type", "application/json")
 			recorder := httptest.NewRecorder()
-			router.ServeHTTP(recorder, request)
+			mux.ServeHTTP(recorder, request)
 			if recorder.Code != testCase.status || !strings.Contains(recorder.Body.String(), testCase.want) {
 				test.Errorf("%d と %s のはずが %d %s でした", testCase.status, testCase.want, recorder.Code, recorder.Body.String())
 			}

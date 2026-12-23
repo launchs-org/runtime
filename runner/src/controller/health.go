@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/launchs-org/runner/base/web"
 )
 
 // healthTimeout は /healthz で DB と Kubernetes の応答を待つ上限。
@@ -41,13 +43,13 @@ func (ctrl *HealthController) handle(writer http.ResponseWriter, request *http.R
 	if err := ctrl.database.Ping(ctx); err != nil {
 		// 原因はログにだけ出す(認証なしで呼べる API なので、中の様子を応答に出さない)
 		slog.WarnContext(ctx, "DB に接続できません", "error", err)
-		writeError(writer, http.StatusServiceUnavailable, codeDatabaseUnavailable, "DB に接続できません")
+		web.WriteError(writer, http.StatusServiceUnavailable, web.CodeDatabaseUnavailable, "DB に接続できません")
 		return
 	}
 	if err := ctrl.cluster.Ping(ctx); err != nil {
 		slog.WarnContext(ctx, "Kubernetes に接続できません", "error", err)
-		writeError(writer, http.StatusServiceUnavailable, codeClusterUnavailable, "Kubernetes に接続できません")
+		web.WriteError(writer, http.StatusServiceUnavailable, web.CodeClusterUnavailable, "Kubernetes に接続できません")
 		return
 	}
-	writeJSON(writer, http.StatusOK, map[string]string{"status": "ok"})
+	web.WriteJSON(writer, http.StatusOK, map[string]string{"status": "ok"})
 }

@@ -9,9 +9,30 @@ import (
 	"testing"
 	"time"
 
-	"github.com/launchs-org/runner/model"
+	"gorm.io/gorm"
+
+	"github.com/launchs-org/migration/testdb"
+	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/volume/model"
+	"github.com/launchs-org/shared/database"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
+
+// newTenantRow は、使い捨てのデータベースと、容量の上限が volumeGiB の Tenant を作る。
+func newTenantRow(test *testing.T, volumeGiB int) (*gorm.DB, sharedmodel.TenantID) {
+	test.Helper()
+	db, err := database.Open(testdb.Create(test))
+	if err != nil {
+		test.Fatal(err)
+	}
+	const id = "01997a3e-0000-7000-8000-0000000000aa"
+	err = db.Exec(`INSERT INTO tenants (id, name, namespace, quota_cpu_millis, quota_memory_mib, quota_ephemeral_storage_mib,
+		quota_volume_gib, quota_workloads, created_at, updated_at) VALUES (?, 'tenant', 't-aa', 1, 1, 1, ?, 1, now(), now())`, id, volumeGiB).Error
+	if err != nil {
+		test.Fatal(err)
+	}
+	return db, id
+}
 
 // buildVolume は、決めた容量の Volume を作る。
 func buildVolume(test *testing.T, tenantID sharedmodel.TenantID, name string, size int) model.Volume {
@@ -20,7 +41,7 @@ func buildVolume(test *testing.T, tenantID sharedmodel.TenantID, name string, si
 	if err != nil {
 		test.Fatal(err)
 	}
-	volume, err := model.NewVolume(id, tenantID, model.VolumeInput{Name: name, SizeGiB: &size}, model.Limits{MaxVolumeGiB: 1000}, time.Now())
+	volume, err := model.NewVolume(id, tenantID, model.VolumeInput{Name: name, SizeGiB: &size}, 1000, time.Now())
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -29,29 +50,28 @@ func buildVolume(test *testing.T, tenantID sharedmodel.TenantID, name string, si
 
 // TestVolumeRepository_Operations は、保存、一覧、容量の変更、削除の受け付け、name の一意を確かめる。
 func TestVolumeRepository_Operations(test *testing.T) {
-	fixture := newWorkloadFixture(test)
-	tenant := fixture.createTenant(test, 1) // 容量の上限は 50GiB
-	repo := NewVolumeRepository(fixture.db)
-	volume := buildVolume(test, tenant.ID(), "data", 20)
+	db, tenantID := newTenantRow(test, 50)
+	repo := NewVolumeRepository(db)
+	volume := buildVolume(test, tenantID, "data", 20)
 	if err := repo.Create(test.Context(), volume); err != nil {
 		test.Fatal(err)
 	}
-	if err := repo.Create(test.Context(), buildVolume(test, tenant.ID(), "data", 1)); !errors.Is(err, model.ErrVolumeNameTaken) {
+	if err := repo.Create(test.Context(), buildVolume(test, tenantID, "data", 1)); !errors.Is(err, model.ErrVolumeNameTaken) {
 		test.Errorf("ErrVolumeNameTaken のはずが %v でした", err)
 	}
-	listed, err := repo.List(test.Context(), tenant.ID(), nil, 10)
+	listed, err := repo.List(test.Context(), tenantID, nil, 10)
 	if err != nil || len(listed) != 1 || listed[0].Status() != model.VolumeCreating {
 		test.Fatalf("1件のはずが %d 件、%v でした", len(listed), err)
 	}
 	cursor := listed[0].Cursor()
-	if rest, err := repo.List(test.Context(), tenant.ID(), &cursor, 10); err != nil || len(rest) != 0 {
+	if rest, err := repo.List(test.Context(), tenantID, &cursor, 10); err != nil || len(rest) != 0 {
 		test.Errorf("続きは無いはずが %d 件、%v でした", len(rest), err)
 	}
 
 	id := volume.Record().ID
 	resize := func(size int) error {
 		_, err := repo.Update(test.Context(), id, func(volume *model.Volume, budget model.VolumeBudget) error {
-			return volume.Resize(&size, budget, model.Limits{MaxVolumeGiB: 1000}, time.Now())
+			return volume.Resize(&size, budget, 1000, time.Now())
 		})
 		return err
 	}
@@ -62,7 +82,7 @@ func TestVolumeRepository_Operations(test *testing.T) {
 		test.Fatal(err)
 	}
 	// watcher の列は、runner の更新で消えない
-	if err := fixture.db.Exec("UPDATE volumes SET status = 'ready', observed_size_gib = 50 WHERE id = ?", id.String()).Error; err != nil {
+	if err := db.Exec("UPDATE volumes SET status = 'ready', observed_size_gib = 50 WHERE id = ?", id.String()).Error; err != nil {
 		test.Fatal(err)
 	}
 	if _, err := repo.Update(test.Context(), id, func(volume *model.Volume, _ model.VolumeBudget) error {
@@ -76,7 +96,7 @@ func TestVolumeRepository_Operations(test *testing.T) {
 		test.Errorf("削除中で watcher の列が残るはずが %+v、%v でした", got.Record(), err)
 	}
 	// 削除中も、消え終わるまで合計に数える
-	if err := repo.Create(test.Context(), buildVolume(test, tenant.ID(), "more", 1)); !errors.Is(err, model.ErrVolumeQuotaExceeded) {
+	if err := repo.Create(test.Context(), buildVolume(test, tenantID, "more", 1)); !errors.Is(err, model.ErrVolumeQuotaExceeded) {
 		test.Errorf("削除中も数えるので ErrVolumeQuotaExceeded のはずが %v でした", err)
 	}
 
@@ -86,20 +106,19 @@ func TestVolumeRepository_Operations(test *testing.T) {
 	if _, err := repo.Update(test.Context(), "01997a3e-0000-7000-8000-000000000009", nil); !errors.Is(err, model.ErrVolumeNotFound) {
 		test.Errorf("ErrVolumeNotFound のはずが %v でした", err)
 	}
-	if _, err := repo.List(test.Context(), "01997a3e-0000-7000-8000-000000000009", nil, 1); !errors.Is(err, model.ErrTenantNotFound) {
+	if _, err := repo.List(test.Context(), "01997a3e-0000-7000-8000-000000000009", nil, 1); !errors.Is(err, rule.ErrTenantNotFound) {
 		test.Errorf("ErrTenantNotFound のはずが %v でした", err)
 	}
 }
 
 // TestVolumeRepository_QuotaConcurrent は、同時に作っても、合計の上限を超えないことを確かめる。
 func TestVolumeRepository_QuotaConcurrent(test *testing.T) {
-	fixture := newWorkloadFixture(test)
-	tenant := fixture.createTenant(test, 1) // 容量の上限は 50GiB
-	repo := NewVolumeRepository(fixture.db)
+	db, tenantID := newTenantRow(test, 50)
+	repo := NewVolumeRepository(db)
 	var group sync.WaitGroup
 	results := make(chan error, 10)
 	for number := range 10 {
-		volume := buildVolume(test, tenant.ID(), fmt.Sprintf("v%d", number), 20)
+		volume := buildVolume(test, tenantID, fmt.Sprintf("v%d", number), 20)
 		group.Go(func() { results <- repo.Create(test.Context(), volume) })
 	}
 	group.Wait()

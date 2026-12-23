@@ -1,3 +1,4 @@
+// Package repository は、runner が使う volumes テーブルの操作を持つ。
 package repository
 
 import (
@@ -11,7 +12,9 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/base/table"
+	"github.com/launchs-org/runner/volume/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -61,9 +64,9 @@ func NewVolumeRepository(db *gorm.DB) *VolumeRepository {
 	return &VolumeRepository{db: db}
 }
 
-// mountedBySQL は、Volume を使っている(mountInUseSQL)Workload の ID の一覧(JSON)。終わった job は数えない。
+// mountedBySQL は、Volume を使っている(table.MountInUseSQL)Workload の ID の一覧(JSON)。終わった job は数えない。
 const mountedBySQL = `(SELECT COALESCE(json_agg(used.id ORDER BY used.id), '[]') FROM (
-	SELECT DISTINCT w.id FROM workloads w JOIN spec_mounts m ON ` + mountInUseSQL + `
+	SELECT DISTINCT w.id FROM workloads w JOIN spec_mounts m ON ` + table.MountInUseSQL + `
 	WHERE w.tenant_id = v.tenant_id AND m.volume_name = v.name AND NOT (w.type = 'job' AND w.finished_at IS NOT NULL)
 ) AS used) AS mounted_by`
 
@@ -81,7 +84,7 @@ func (view volumeView) volume() model.Volume {
 	return model.RestoreVolume(model.VolumeRecord{
 		MountedBy: mountedBy,
 		ID:        sharedmodel.VolumeID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name,
-		SizeGiB: view.SizeGiB, Shared: view.Shared, DeleteRequestedAt: utcPointer(view.DeleteRequestedAt),
+		SizeGiB: view.SizeGiB, Shared: view.Shared, DeleteRequestedAt: table.UTCPointer(view.DeleteRequestedAt),
 		CreatedAt: view.CreatedAt.UTC(), UpdatedAt: view.UpdatedAt.UTC(),
 		Status: view.Status, Reason: view.Reason, ObservedSizeGiB: view.ObservedSizeGiB, TenantDeleting: view.TenantDeleting,
 	})
@@ -97,14 +100,14 @@ func newVolumeRow(volume model.Volume) volumeRow {
 }
 
 // volumeBudget は、Tenant の容量の上限と、except 以外の Volume の合計を読む。Tenant の行をロックした後で呼ぶ。
-func volumeBudget(tx *gorm.DB, tenant model.Tenant, except sharedmodel.VolumeID) (model.VolumeBudget, error) {
+func volumeBudget(tx *gorm.DB, tenant tenantView, except sharedmodel.VolumeID) (model.VolumeBudget, error) {
 	var total int
 	err := tx.Table("volumes").Select("COALESCE(SUM(size_gib), 0)").
-		Where("tenant_id = ? AND id <> ?", tenant.ID().String(), except.String()).Scan(&total).Error
+		Where("tenant_id = ? AND id <> ?", tenant.ID, except.String()).Scan(&total).Error
 	if err != nil {
 		return model.VolumeBudget{}, fmt.Errorf("volumes の容量の合計: %w", err)
 	}
-	return model.VolumeBudget{QuotaGiB: tenant.Record().Quota.VolumeGiB, OtherGiB: total}, nil
+	return model.VolumeBudget{QuotaGiB: tenant.QuotaVolumeGiB, OtherGiB: total}, nil
 }
 
 // Create は、Tenant を FOR UPDATE でロックし、容量の合計の上限を確かめて、Volume を保存する。
@@ -112,12 +115,12 @@ func volumeBudget(tx *gorm.DB, tenant model.Tenant, except sharedmodel.VolumeID)
 func (repo *VolumeRepository) Create(ctx context.Context, volume model.Volume) error {
 	row := newVolumeRow(volume)
 	return repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		tenant, err := lockTenant(tx, volume.Record().TenantID, clause.LockingStrengthUpdate)
+		tenant, err := lockTenant(tx, volume.Record().TenantID)
 		if err != nil {
 			return err
 		}
-		if err := tenant.CheckAcceptsWorkloads(); err != nil {
-			return err
+		if tenant.DeleteRequestedAt != nil {
+			return rule.ErrTenantDeleting
 		}
 		budget, err := volumeBudget(tx, tenant, volume.Record().ID)
 		if err != nil {
@@ -141,12 +144,12 @@ func (repo *VolumeRepository) Create(ctx context.Context, volume model.Volume) e
 func (repo *VolumeRepository) Get(ctx context.Context, id sharedmodel.VolumeID) (model.Volume, error) {
 	var view volumeView
 	if err := volumeQuery(repo.db.WithContext(ctx)).Where("v.id = ?", id.String()).Take(&view).Error; err != nil {
-		return model.Volume{}, missingAs(err, model.ErrVolumeNotFound, "volumes の読み込み")
+		return model.Volume{}, table.MissingAs(err, model.ErrVolumeNotFound, "volumes の読み込み")
 	}
 	return view.volume(), nil
 }
 
-// List は、Tenant の中の Volume を、作った順に cursor の続きから最大 limit 件読む。Tenant が無ければ model.ErrTenantNotFound。
+// List は、Tenant の中の Volume を、作った順に cursor の続きから最大 limit 件読む。Tenant が無ければ rule.ErrTenantNotFound。
 func (repo *VolumeRepository) List(ctx context.Context, tenantID sharedmodel.TenantID, after *model.VolumeCursor, limit int) ([]model.Volume, error) {
 	db := repo.db.WithContext(ctx)
 	if _, err := readTenant(db, tenantID); err != nil {
@@ -177,7 +180,7 @@ func (repo *VolumeRepository) Update(ctx context.Context, id sharedmodel.VolumeI
 		if err != nil {
 			return err
 		}
-		tenant, err := lockTenant(tx, before.Record().TenantID, clause.LockingStrengthUpdate)
+		tenant, err := lockTenant(tx, before.Record().TenantID)
 		if err != nil {
 			return err
 		}
@@ -217,7 +220,7 @@ func (repo *VolumeRepository) lockedRead(tx *gorm.DB, id sharedmodel.VolumeID, s
 	}
 	var view volumeView
 	if err := query.Where("v.id = ?", id.String()).Take(&view).Error; err != nil {
-		return model.Volume{}, missingAs(err, model.ErrVolumeNotFound, "volumes の読み込み")
+		return model.Volume{}, table.MissingAs(err, model.ErrVolumeNotFound, "volumes の読み込み")
 	}
 	return view.volume(), nil
 }

@@ -128,6 +128,10 @@ func run(root string) ([]finding, error) {
 			return err
 		}
 		findings = append(findings, found...)
+		if found, err = checkFeatureImports(root, path, services); err != nil {
+			return err
+		}
+		findings = append(findings, found...)
 		source, err := checkSource(path, packages)
 		if err != nil {
 			return err

@@ -1,6 +1,9 @@
 package model
 
-import sharedmodel "github.com/launchs-org/shared/model"
+import (
+	"github.com/launchs-org/runner/base/rule"
+	sharedmodel "github.com/launchs-org/shared/model"
+)
 
 // WorkloadInput は、API で受け取った Workload の作成の要求。
 type WorkloadInput struct {
@@ -26,24 +29,24 @@ func NewWorkloadRequest(input WorkloadInput, limits Limits) (WorkloadRequest, er
 	kind := sharedmodel.WorkloadType(input.Type)
 	request := WorkloadRequest{kind: kind, spec: newSpec(list, "spec", input.Spec, limits, kind)}
 
-	if message := nameProblem(input.Name); message != "" {
-		list.add("name", message)
+	if message := rule.Name(input.Name); message != "" {
+		list.Add("name", message)
 	}
 	request.name = Name(input.Name)
 
 	switch kind {
 	case sharedmodel.WorkloadTypeLongRunning:
 		if message := countProblem(input.Count, limits); message != "" {
-			list.add("count", message)
+			list.Add("count", message)
 		} else {
 			request.count = Count(*input.Count)
 		}
 	case sharedmodel.WorkloadTypeJob:
 		if input.Count != nil {
-			list.add("count", "job では使えません")
+			list.Add("count", "job では使えません")
 		}
 	default:
-		list.add("type", "long_running か job にしてください")
+		list.Add("type", "long_running か job にしてください")
 	}
 	if err := list.err(); err != nil {
 		return WorkloadRequest{}, err

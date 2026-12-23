@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 DOCUMENTS = ("runner/docs/openapi.yaml", "runner/docs/api.http")
-CONTROLLER = re.compile(r"(^|/)runner/src/controller/[^/]+\.go$")
+CONTROLLER = re.compile(r"(^|/)runner/src/(?:[a-z_]+/)?controller/[^/]+\.go$")
 
 
 def is_controller_source(path):

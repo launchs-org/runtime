@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	"github.com/launchs-org/shared/httpauth"
 )
@@ -32,5 +33,5 @@ func bearerToken(request *http.Request) (string, bool) {
 func unauthorized(writer http.ResponseWriter) {
 	// どの方式で認証すればよいかを伝える(RFC 9110)
 	writer.Header().Set("WWW-Authenticate", `Bearer realm="launchs"`)
-	writeError(writer, http.StatusUnauthorized, codeUnauthorized, "Authorization: Bearer <鍵> を正しく付けてください")
+	web.WriteError(writer, http.StatusUnauthorized, web.CodeUnauthorized, "Authorization: Bearer <鍵> を正しく付けてください")
 }

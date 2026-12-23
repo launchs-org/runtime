@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -68,13 +70,13 @@ func newRouteResponse(route model.Route) routeResponse {
 
 // create は POST /api/v1/tenants/{tenant_id}/routes。
 func (ctrl *RouteController) create(writer http.ResponseWriter, request *http.Request) {
-	tenantID, ok := tenantIDFrom(writer, request)
+	tenantID, ok := web.TenantIDFrom(writer, request)
 	if !ok {
 		return
 	}
 	var body createRouteRequest
-	if failure := decodeJSON(writer, request, &body); failure != nil {
-		failure.write(writer)
+	if failure := web.DecodeJSON(writer, request, &body); failure != nil {
+		failure.Write(writer)
 		return
 	}
 	route, err := ctrl.routes.Create(request.Context(), tenantID, model.RouteInput(body))
@@ -93,11 +95,11 @@ func (ctrl *RouteController) get(writer http.ResponseWriter, request *http.Reque
 
 // list は GET /api/v1/tenants/{tenant_id}/routes。workload_id で、向け先を絞れる。
 func (ctrl *RouteController) list(writer http.ResponseWriter, request *http.Request) {
-	tenantID, ok := tenantIDFrom(writer, request)
+	tenantID, ok := web.TenantIDFrom(writer, request)
 	if !ok {
 		return
 	}
-	limit, ok := listLimit(writer, request, defaultListLimit, maxListLimit)
+	limit, ok := web.ListLimit(writer, request, web.DefaultListLimit, web.MaxListLimit)
 	if !ok {
 		return
 	}
@@ -105,7 +107,7 @@ func (ctrl *RouteController) list(writer http.ResponseWriter, request *http.Requ
 	if raw := request.URL.Query().Get("workload_id"); raw != "" {
 		workloadID, err := model.ParseWorkloadID(raw)
 		if err != nil {
-			writeRouteError(request.Context(), writer, model.NewInputError("workload_id", "Workload の ID(UUID)にしてください"))
+			writeRouteError(request.Context(), writer, rule.NewInputError("workload_id", "Workload の ID(UUID)にしてください"))
 			return
 		}
 		query.WorkloadID = workloadID
@@ -119,7 +121,7 @@ func (ctrl *RouteController) list(writer http.ResponseWriter, request *http.Requ
 	for _, route := range page.Items {
 		items = append(items, newRouteResponse(route))
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
+	web.WriteJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": web.NextCursor(page.NextCursor)})
 }
 
 // retarget は PATCH /api/v1/routes/{route_id}。
@@ -129,8 +131,8 @@ func (ctrl *RouteController) retarget(writer http.ResponseWriter, request *http.
 		return
 	}
 	var body retargetRouteRequest
-	if failure := decodeJSON(writer, request, &body); failure != nil {
-		failure.write(writer)
+	if failure := web.DecodeJSON(writer, request, &body); failure != nil {
+		failure.Write(writer)
 		return
 	}
 	route, err := ctrl.routes.Retarget(request.Context(), id, model.RouteChange(body))
@@ -153,7 +155,7 @@ func respondRoute(writer http.ResponseWriter, request *http.Request, status int,
 		writeRouteError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, status, newRouteResponse(route))
+	web.WriteJSON(writer, status, newRouteResponse(route))
 }
 
 // routeIDFrom は、パスの route_id を読む。
@@ -171,15 +173,15 @@ func routeIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmodel
 func writeRouteError(ctx context.Context, writer http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, model.ErrRouteNotFound):
-		writeError(writer, http.StatusNotFound, codeNotFound, "Route が見つかりません")
+		web.WriteError(writer, http.StatusNotFound, web.CodeNotFound, "Route が見つかりません")
 	case errors.Is(err, model.ErrRouteDeleting):
-		writeError(writer, http.StatusConflict, codeDeleting, "Route は削除中なので変えられません")
+		web.WriteError(writer, http.StatusConflict, web.CodeDeleting, "Route は削除中なので変えられません")
 	case errors.Is(err, model.ErrHostTaken):
-		writeError(writer, http.StatusConflict, codeHostTaken, "この host は他の Tenant が使っています")
+		web.WriteError(writer, http.StatusConflict, web.CodeHostTaken, "この host は他の Tenant が使っています")
 	case errors.Is(err, model.ErrRouteConflict):
-		writeError(writer, http.StatusConflict, codeRouteConflict, "同じ host と path の Route があります(削除中のものも含みます)")
+		web.WriteError(writer, http.StatusConflict, web.CodeRouteConflict, "同じ host と path の Route があります(削除中のものも含みます)")
 	case errors.Is(err, model.ErrRouteTargetIsJob):
-		writeError(writer, http.StatusConflict, codeRouteTargetIsJob, "Route は job に向けられません")
+		web.WriteError(writer, http.StatusConflict, web.CodeRouteTargetIsJob, "Route は job に向けられません")
 	default:
 		writeWorkloadError(ctx, writer, err)
 	}

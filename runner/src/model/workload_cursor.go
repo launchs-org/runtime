@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -18,18 +19,18 @@ type WorkloadCursor struct {
 
 // Encode は、中身を見せない文字列にする。
 func (cursor WorkloadCursor) Encode() string {
-	return encodeCursor(cursor.CreatedAt, cursor.ID.String())
+	return rule.EncodeCursor(cursor.CreatedAt, cursor.ID.String())
 }
 
 // DecodeWorkloadCursor は、Encode した文字列を元に戻す。壊れていれば ErrInvalidCursor。
 func DecodeWorkloadCursor(encoded string) (WorkloadCursor, error) {
-	createdAt, id, err := decodeCursor(encoded)
+	createdAt, id, err := rule.DecodeCursor(encoded)
 	if err != nil {
 		return WorkloadCursor{}, err
 	}
 	parsedID, err := ParseWorkloadID(id)
 	if err != nil {
-		return WorkloadCursor{}, ErrInvalidCursor
+		return WorkloadCursor{}, rule.ErrInvalidCursor
 	}
 	return WorkloadCursor{CreatedAt: createdAt, ID: parsedID}, nil
 }
@@ -54,12 +55,12 @@ func (cursor SpecCursor) Encode() string {
 func DecodeSpecCursor(encoded string) (SpecCursor, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil || !strings.HasPrefix(string(raw), "v") {
-		return SpecCursor{}, ErrInvalidCursor
+		return SpecCursor{}, rule.ErrInvalidCursor
 	}
 	version, err := strconv.Atoi(strings.TrimPrefix(string(raw), "v"))
 	// DB の版は int32 なので、超える値は DB への問い合わせが失敗して 500 になる。ここで 400 にする
 	if err != nil || version < 1 || version > math.MaxInt32 {
-		return SpecCursor{}, ErrInvalidCursor
+		return SpecCursor{}, rule.ErrInvalidCursor
 	}
 	return SpecCursor{Version: version}, nil
 }

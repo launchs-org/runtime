@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -27,14 +28,14 @@ func NewWorkloadRepository(db *gorm.DB) *WorkloadRepository {
 	return &WorkloadRepository{db: db}
 }
 
-// lockTenant は、Tenant の行をロックして読む。無ければ model.ErrTenantNotFound。
+// lockTenant は、Tenant の行をロックして読む。無ければ rule.ErrTenantNotFound。
 // strength はロックの強さ(clause.LockingStrengthUpdate か clause.LockingStrengthShare)。
 // Workload の変更は、いつも Tenant を先にロックする(Tenant → Workload の順番。dev-docs/database.md の「同時の要求の扱い」)。
 func lockTenant(tx *gorm.DB, id sharedmodel.TenantID, strength string) (model.Tenant, error) {
 	var view tenantView
 	err := tx.Table(tenantsTable).Clauses(clause.Locking{Strength: strength}).Where("id = ?", id.String()).Take(&view).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return model.Tenant{}, model.ErrTenantNotFound
+		return model.Tenant{}, rule.ErrTenantNotFound
 	}
 	if err != nil {
 		return model.Tenant{}, fmt.Errorf("tenants のロック: %w", err)
@@ -123,7 +124,7 @@ func restoreWorkload(view workloadView, err error) (model.Workload, error) {
 }
 
 // List は、Tenant の中の Workload を、作った順(created_at、id)に、cursor の続きから最大 limit 件読む。
-// created_at が同じ行があっても、id で順番が決まるので、抜けも重複も起きない。Tenant が無ければ model.ErrTenantNotFound。
+// created_at が同じ行があっても、id で順番が決まるので、抜けも重複も起きない。Tenant が無ければ rule.ErrTenantNotFound。
 // names が nil でなければ、その name のものだけを読む。
 func (repo *WorkloadRepository) List(ctx context.Context, tenantID sharedmodel.TenantID, after *model.WorkloadCursor, limit int, names []string) ([]model.Workload, error) {
 	db := repo.db.WithContext(ctx)
@@ -150,12 +151,4 @@ func (repo *WorkloadRepository) List(ctx context.Context, tenantID sharedmodel.T
 		workloads = append(workloads, model.RestoreWorkload(record))
 	}
 	return workloads, nil
-}
-
-// missingAs は、行が無いときのエラー(gorm.ErrRecordNotFound)を missing に変え、他のエラーは action を付けて包む。
-func missingAs(err, missing error, action string) error {
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return missing
-	}
-	return fmt.Errorf("%s: %w", action, err)
 }

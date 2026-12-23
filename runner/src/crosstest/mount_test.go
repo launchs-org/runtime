@@ -1,6 +1,6 @@
 //go:build dbtest
 
-package repository
+package crosstest
 
 import (
 	"errors"
@@ -9,50 +9,46 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/model"
+	volumemodel "github.com/launchs-org/runner/volume/model"
+	volumerepository "github.com/launchs-org/runner/volume/repository"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// buildMounting は、data をマウントする Workload と Spec を作る。
-func (fixture *workloadFixture) buildMounting(test *testing.T, tenantID sharedmodel.TenantID, name, kind string, count *int) (model.Workload, model.SpecRecord) {
+// buildVolume は、決めた容量の Volume を作る。
+func buildVolume(test *testing.T, tenantID sharedmodel.TenantID, name string, size int) volumemodel.Volume {
 	test.Helper()
-	request, err := model.NewWorkloadRequest(model.WorkloadInput{Name: name, Type: kind, Count: count, Spec: model.SpecInput{
-		Image: "nginx:1.27", Mounts: []model.MountInput{{Volume: "data", Path: "/data"}},
-	}}, testLimits())
+	id, err := volumemodel.NewVolumeID()
 	if err != nil {
 		test.Fatal(err)
 	}
-	id, err := model.NewWorkloadID()
+	volume, err := volumemodel.NewVolume(id, tenantID, volumemodel.VolumeInput{Name: name, SizeGiB: &size}, 1000, time.Now())
 	if err != nil {
 		test.Fatal(err)
 	}
-	spec, err := request.Spec().Publish(1, model.ImageDigest("docker.io/library/nginx@sha256:aaa"), time.Now()).Record(id, fixture.cipher.Seal)
-	if err != nil {
-		test.Fatal(err)
-	}
-	return model.NewWorkload(id, tenantID, request, time.Now()), spec
+	return volume
 }
 
 // deleteVolume は、Volume の削除を受け付ける。
-func deleteVolume(test *testing.T, repo *VolumeRepository, id sharedmodel.VolumeID) error {
+func deleteVolume(test *testing.T, repo *volumerepository.VolumeRepository, id sharedmodel.VolumeID) error {
 	test.Helper()
-	_, err := repo.Update(test.Context(), id, func(volume *model.Volume, _ model.VolumeBudget) error {
+	_, err := repo.Update(test.Context(), id, func(volume *volumemodel.Volume, _ volumemodel.VolumeBudget) error {
 		return volume.RequestDelete(time.Now())
 	})
 	return err
 }
 
-// TestWorkloadRepository_Mounts は、保存と読み出し、専有の決まり、使っている間の削除、終わった job を数えないことを確かめる。
-func TestWorkloadRepository_Mounts(test *testing.T) {
+// TestMount_Dedicated は、保存と読み出し、専有の決まり、使っている間の削除、終わった job を数えないことを確かめる。
+func TestMount_Dedicated(test *testing.T) {
 	fixture := newWorkloadFixture(test)
-	tenant := fixture.createTenant(test, 10)
-	volumes := NewVolumeRepository(fixture.db)
+	tenantID := fixture.createTenant(test)
+	volumes := volumerepository.NewVolumeRepository(fixture.db)
 	one, two := 1, 2
 
-	job, spec := fixture.buildMounting(test, tenant.ID(), "seed", "job", nil)
+	job, spec := fixture.buildMounting(test, tenantID, "seed", "job", nil)
 	if err := fixture.repo.Create(test.Context(), job, spec); !errors.Is(err, model.ErrMountVolumeMissing) {
 		test.Fatalf("Volume が無ければ ErrMountVolumeMissing のはずが %v でした", err)
 	}
-	data := buildVolume(test, tenant.ID(), "data", 1)
+	data := buildVolume(test, tenantID, "data", 1)
 	if err := volumes.Create(test.Context(), data); err != nil {
 		test.Fatal(err)
 	}
@@ -67,10 +63,10 @@ func TestWorkloadRepository_Mounts(test *testing.T) {
 	if err != nil || len(got.Record().MountedBy) != 1 || got.Record().MountedBy[0] != job.ID().String() {
 		test.Fatalf("job が使っているはずが %+v、%v でした", got.Record().MountedBy, err)
 	}
-	if err := deleteVolume(test, volumes, data.Record().ID); !errors.Is(err, model.ErrVolumeInUse) {
+	if err := deleteVolume(test, volumes, data.Record().ID); !errors.Is(err, volumemodel.ErrVolumeInUse) {
 		test.Errorf("使っている間は ErrVolumeInUse のはずが %v でした", err)
 	}
-	web, webSpec := fixture.buildMounting(test, tenant.ID(), "web", "long_running", &one)
+	web, webSpec := fixture.buildMounting(test, tenantID, "web", "long_running", &one)
 	if err := fixture.repo.Create(test.Context(), web, webSpec); !errors.Is(err, model.ErrVolumeInUse) {
 		test.Errorf("2つ目は ErrVolumeInUse のはずが %v でした", err)
 	}
@@ -79,7 +75,7 @@ func TestWorkloadRepository_Mounts(test *testing.T) {
 	if err := fixture.db.Exec("UPDATE workloads SET finished_at = now() WHERE id = ?", job.ID().String()).Error; err != nil {
 		test.Fatal(err)
 	}
-	big, bigSpec := fixture.buildMounting(test, tenant.ID(), "big", "long_running", &two)
+	big, bigSpec := fixture.buildMounting(test, tenantID, "big", "long_running", &two)
 	if err := fixture.repo.Create(test.Context(), big, bigSpec); !errors.Is(err, model.ErrDedicatedVolumeCount) {
 		test.Errorf("2 台は ErrDedicatedVolumeCount のはずが %v でした", err)
 	}
@@ -94,30 +90,30 @@ func TestWorkloadRepository_Mounts(test *testing.T) {
 	}
 }
 
-// TestWorkloadRepository_RollbackToDeletedVolume は、消した Volume を使う版に戻せず、同じ name で作り直すと戻せることを確かめる。
-func TestWorkloadRepository_RollbackToDeletedVolume(test *testing.T) {
+// TestMount_RollbackToDeletedVolume は、消した Volume を使う版に戻せず、同じ name で作り直すと戻せることを確かめる。
+func TestMount_RollbackToDeletedVolume(test *testing.T) {
 	fixture := newWorkloadFixture(test)
-	tenant := fixture.createTenant(test, 10)
-	volumes := NewVolumeRepository(fixture.db)
-	data := buildVolume(test, tenant.ID(), "data", 1)
+	tenantID := fixture.createTenant(test)
+	volumes := volumerepository.NewVolumeRepository(fixture.db)
+	data := buildVolume(test, tenantID, "data", 1)
 	if err := volumes.Create(test.Context(), data); err != nil {
 		test.Fatal(err)
 	}
 	one := 1
-	web, spec := fixture.buildMounting(test, tenant.ID(), "web", "long_running", &one)
+	web, spec := fixture.buildMounting(test, tenantID, "web", "long_running", &one)
 	if err := fixture.repo.Create(test.Context(), web, spec); err != nil {
 		test.Fatal(err)
 	}
 	// mounts の無い v2 に切り替えてから、Volume を消す
-	if _, err := fixture.repo.Deploy(test.Context(), web.ID(), nil, fixture.deployPlan(test, "v2", nil)); err != nil {
+	if _, err := fixture.repo.Deploy(test.Context(), web.ID(), nil, fixture.deployPlan(test, "v2")); err != nil {
 		test.Fatal(err)
 	}
 	// v2 への反映が終わるまでは、v1 の Instance が書いているので、まだ使用中
 	settle(test, fixture, web.ID(), 1, 1)
-	if err := deleteVolume(test, volumes, data.Record().ID); !errors.Is(err, model.ErrVolumeInUse) {
+	if err := deleteVolume(test, volumes, data.Record().ID); !errors.Is(err, volumemodel.ErrVolumeInUse) {
 		test.Fatalf("古い版が動く間は ErrVolumeInUse のはずが %v でした", err)
 	}
-	other, otherSpec := fixture.buildMounting(test, tenant.ID(), "other", "long_running", &one)
+	other, otherSpec := fixture.buildMounting(test, tenantID, "other", "long_running", &one)
 	if err := fixture.repo.Create(test.Context(), other, otherSpec); !errors.Is(err, model.ErrVolumeInUse) {
 		test.Fatalf("古い版が動く間は、他はマウントできないはずが %v でした", err)
 	}
@@ -126,7 +122,7 @@ func TestWorkloadRepository_RollbackToDeletedVolume(test *testing.T) {
 		test.Fatal(err)
 	}
 	// 作成の送り直しは、mounts の確認より先に name の重複になる
-	resent, resentSpec := fixture.buildMounting(test, tenant.ID(), "web", "long_running", &one)
+	resent, resentSpec := fixture.buildMounting(test, tenantID, "web", "long_running", &one)
 	if err := fixture.repo.Create(test.Context(), resent, resentSpec); !errors.Is(err, model.ErrNameTaken) {
 		test.Fatalf("ErrNameTaken のはずが %v でした", err)
 	}
@@ -139,10 +135,10 @@ func TestWorkloadRepository_RollbackToDeletedVolume(test *testing.T) {
 	if err := rollback(); !errors.Is(err, model.ErrMountVolumeMissing) {
 		test.Fatalf("削除中の Volume を使う版には ErrMountVolumeMissing のはずが %v でした", err)
 	}
-	if err := volumes.db.Exec("DELETE FROM volumes").Error; err != nil {
+	if err := fixture.db.Exec("DELETE FROM volumes").Error; err != nil {
 		test.Fatal(err)
 	}
-	if err := volumes.Create(test.Context(), buildVolume(test, tenant.ID(), "data", 1)); err != nil {
+	if err := volumes.Create(test.Context(), buildVolume(test, tenantID, "data", 1)); err != nil {
 		test.Fatal(err)
 	}
 	if err := rollback(); err != nil {
@@ -150,18 +146,18 @@ func TestWorkloadRepository_RollbackToDeletedVolume(test *testing.T) {
 	}
 }
 
-// TestWorkloadRepository_MountConcurrent は、同時に作っても、専有の Volume は1つの Workload だけが使うことを確かめる。
-func TestWorkloadRepository_MountConcurrent(test *testing.T) {
+// TestMount_Concurrent は、同時に作っても、専有の Volume は1つの Workload だけが使うことを確かめる。
+func TestMount_Concurrent(test *testing.T) {
 	fixture := newWorkloadFixture(test)
-	tenant := fixture.createTenant(test, 10)
-	if err := NewVolumeRepository(fixture.db).Create(test.Context(), buildVolume(test, tenant.ID(), "data", 1)); err != nil {
+	tenantID := fixture.createTenant(test)
+	if err := volumerepository.NewVolumeRepository(fixture.db).Create(test.Context(), buildVolume(test, tenantID, "data", 1)); err != nil {
 		test.Fatal(err)
 	}
 	one := 1
 	var group sync.WaitGroup
 	results := make(chan error, 4)
 	for _, name := range []string{"a", "b", "c", "d"} {
-		workload, spec := fixture.buildMounting(test, tenant.ID(), name, "long_running", &one)
+		workload, spec := fixture.buildMounting(test, tenantID, name, "long_running", &one)
 		group.Go(func() { results <- fixture.repo.Create(test.Context(), workload, spec) })
 	}
 	group.Wait()
@@ -189,13 +185,13 @@ func settle(test *testing.T, fixture *workloadFixture, id sharedmodel.WorkloadID
 	}
 }
 
-// TestWorkloadRepository_UnsettledMounts は、反映が終わらないまま切り替えられた途中の版の Volume も、
+// TestMount_Unsettled は、反映が終わらないまま切り替えられた途中の版の Volume も、
 // 今の版への反映が終わるまで、使用中とみなすことを確かめる。
-func TestWorkloadRepository_UnsettledMounts(test *testing.T) {
+func TestMount_Unsettled(test *testing.T) {
 	mounts := []sharedmodel.MountRecord{{Volume: "data", Path: "/data"}}
 	for name, leave := range map[string]func(fixture *workloadFixture, id sharedmodel.WorkloadID) error{
 		"次の版へ": func(fixture *workloadFixture, id sharedmodel.WorkloadID) error {
-			_, err := fixture.repo.Deploy(test.Context(), id, nil, fixture.deployPlan(test, "v3", nil))
+			_, err := fixture.repo.Deploy(test.Context(), id, nil, fixture.deployPlan(test, "v3"))
 			return err
 		},
 		"前の版への巻き戻し": func(fixture *workloadFixture, id sharedmodel.WorkloadID) error {
@@ -207,23 +203,21 @@ func TestWorkloadRepository_UnsettledMounts(test *testing.T) {
 	} {
 		test.Run(name, func(test *testing.T) {
 			fixture := newWorkloadFixture(test)
-			tenant := fixture.createTenant(test, 10)
-			volumes := NewVolumeRepository(fixture.db)
-			data := buildVolume(test, tenant.ID(), "data", 1)
+			tenantID := fixture.createTenant(test)
+			volumes := volumerepository.NewVolumeRepository(fixture.db)
+			data := buildVolume(test, tenantID, "data", 1)
 			if err := volumes.Create(test.Context(), data); err != nil {
 				test.Fatal(err)
 			}
-			web, spec := fixture.build(test, tenant.ID(), "web", time.Now())
+			one := 1
+			web, spec := fixture.build(test, tenantID, model.WorkloadInput{Name: "web", Type: "long_running", Count: &one})
 			if err := fixture.repo.Create(test.Context(), web, spec); err != nil {
-				test.Fatal(err)
-			}
-			if err := fixture.db.Exec("UPDATE workloads SET count = 1").Error; err != nil {
 				test.Fatal(err)
 			}
 			settle(test, fixture, web.ID(), 1, 1)
 			// data を使う v2 は、反映が終わらないまま、使わない版に切り替えられる
 			if _, err := fixture.repo.Deploy(test.Context(), web.ID(), mounts, func(state model.DeployState) (*model.DeployChange, error) {
-				change, err := fixture.deployPlan(test, "v2", nil)(state)
+				change, err := fixture.deployPlan(test, "v2")(state)
 				if change != nil {
 					change.Spec.Mounts = mounts
 				}
@@ -234,12 +228,11 @@ func TestWorkloadRepository_UnsettledMounts(test *testing.T) {
 			if err := leave(fixture, web.ID()); err != nil {
 				test.Fatal(err)
 			}
-			one := 1
-			other, otherSpec := fixture.buildMounting(test, tenant.ID(), "other", "long_running", &one)
+			other, otherSpec := fixture.buildMounting(test, tenantID, "other", "long_running", &one)
 			if err := fixture.repo.Create(test.Context(), other, otherSpec); !errors.Is(err, model.ErrVolumeInUse) {
 				test.Errorf("途中の版が動いている間は ErrVolumeInUse のはずが %v でした", err)
 			}
-			if err := deleteVolume(test, volumes, data.Record().ID); !errors.Is(err, model.ErrVolumeInUse) {
+			if err := deleteVolume(test, volumes, data.Record().ID); !errors.Is(err, volumemodel.ErrVolumeInUse) {
 				test.Errorf("途中の版が動いている間は、消せないはずが %v でした", err)
 			}
 			current, err := fixture.repo.Get(test.Context(), web.ID())
@@ -255,7 +248,7 @@ func TestWorkloadRepository_UnsettledMounts(test *testing.T) {
 				test.Fatal(err)
 			}
 			if _, err := fixture.repo.Deploy(test.Context(), other.ID(), mounts, func(state model.DeployState) (*model.DeployChange, error) {
-				change, err := fixture.deployPlan(test, "next", nil)(state)
+				change, err := fixture.deployPlan(test, "next")(state)
 				if change != nil {
 					change.Spec.Mounts = mounts
 				}

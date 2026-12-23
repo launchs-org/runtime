@@ -9,6 +9,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/base/table"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -61,19 +63,10 @@ func (view tenantView) record() model.TenantRecord {
 			CPUMillis: view.QuotaCPUMillis, MemoryMiB: view.QuotaMemoryMiB, EphemeralStorageMiB: view.QuotaEphemeralStorageMiB,
 			VolumeGiB: view.QuotaVolumeGiB, Workloads: view.QuotaWorkloads,
 		},
-		DeleteRequestedAt: utcPointer(view.DeleteRequestedAt),
+		DeleteRequestedAt: table.UTCPointer(view.DeleteRequestedAt),
 		Status:            view.Status, Reason: view.Reason,
 		CreatedAt: view.CreatedAt.UTC(), UpdatedAt: view.UpdatedAt.UTC(),
 	}
-}
-
-// utcPointer は、時刻の指す先を UTC にそろえる。
-func utcPointer(value *time.Time) *time.Time {
-	if value == nil {
-		return nil
-	}
-	utc := value.UTC()
-	return &utc
 }
 
 // newTenantRow は、model の Tenant から、書く行を作る。
@@ -107,7 +100,7 @@ func (repo *TenantRepository) Create(ctx context.Context, tenant model.Tenant) e
 	return nil
 }
 
-// Get は Tenant を読む。無ければ model.ErrTenantNotFound。
+// Get は Tenant を読む。無ければ rule.ErrTenantNotFound。
 func (repo *TenantRepository) Get(ctx context.Context, id sharedmodel.TenantID) (model.Tenant, error) {
 	return readTenant(repo.db.WithContext(ctx), id)
 }
@@ -117,7 +110,7 @@ func readTenant(db *gorm.DB, id sharedmodel.TenantID) (model.Tenant, error) {
 	var view tenantView
 	err := db.Table(tenantsTable).Where("id = ?", id.String()).Take(&view).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return model.Tenant{}, model.ErrTenantNotFound
+		return model.Tenant{}, rule.ErrTenantNotFound
 	}
 	if err != nil {
 		return model.Tenant{}, fmt.Errorf("tenants の読み込み: %w", err)
@@ -152,7 +145,7 @@ func (repo *TenantRepository) Update(ctx context.Context, id sharedmodel.TenantI
 		err := tx.Table(tenantsTable).Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
 			Where("id = ?", id.String()).Take(&view).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.ErrTenantNotFound
+			return rule.ErrTenantNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("tenants のロック: %w", err)

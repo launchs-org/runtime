@@ -1,5 +1,7 @@
 package model
 
+import "github.com/launchs-org/runner/base/rule"
+
 // 資源の既定値(dev-docs/concepts.md の「Spec」)。
 const (
 	defaultCPUMillis           = 250
@@ -33,8 +35,8 @@ func newResources(list *problemList, prefix string, input ResourcesInput, limits
 			// 上限を超えた値で通ってしまう
 			return min(fallback, maximum)
 		}
-		if message := rangeProblem(*given, minimum, maximum); message != "" {
-			list.add(prefix+"."+field, message)
+		if message := rule.Range(*given, minimum, maximum); message != "" {
+			list.Add(prefix+"."+field, message)
 			return min(fallback, maximum)
 		}
 		return *given

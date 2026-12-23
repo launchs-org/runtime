@@ -18,7 +18,7 @@ func (spec *Spec) addJobFields(list *problemList, prefix string, input SpecInput
 		{"health_check", health != nil && (health.Readiness != nil || health.Liveness != nil)},
 	} {
 		if item.given {
-			list.add(fieldPath(prefix, item.field), "job では使えません")
+			list.Add(fieldPath(prefix, item.field), "job では使えません")
 		}
 	}
 }

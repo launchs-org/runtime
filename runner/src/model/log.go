@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -69,21 +70,21 @@ func (cursor LogCursor) Encode() string {
 func DecodeLogCursor(encoded string) (LogCursor, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
-		return LogCursor{}, ErrInvalidCursor
+		return LogCursor{}, rule.ErrInvalidCursor
 	}
 	parts := strings.Split(string(raw), "|")
 	if len(parts) != 3 || (parts[0] != "f" && parts[0] != "b") {
-		return LogCursor{}, ErrInvalidCursor
+		return LogCursor{}, rule.ErrInvalidCursor
 	}
 	micro, timeErr := strconv.ParseInt(parts[1], 10, 64)
 	id, idErr := strconv.ParseInt(parts[2], 10, 64)
 	if timeErr != nil || idErr != nil || id < 1 {
-		return LogCursor{}, ErrInvalidCursor
+		return LogCursor{}, rule.ErrInvalidCursor
 	}
 	at := time.UnixMicro(micro).UTC()
 	// DB が扱えない時刻を渡すと 500 になるので、ここで断る
 	if !validLogTime(at) {
-		return LogCursor{}, ErrInvalidCursor
+		return LogCursor{}, rule.ErrInvalidCursor
 	}
 	return LogCursor{Backward: parts[0] == "b", Time: at, ID: id}, nil
 }
@@ -142,7 +143,7 @@ func NewLogQuery(input LogQueryInput) (LogQuery, error) {
 		}
 		// since の有無と向きが合わない cursor は、別の条件で取ったものなので断る
 		if cursor.Backward != query.Backward {
-			return LogQuery{}, ErrInvalidCursor
+			return LogQuery{}, rule.ErrInvalidCursor
 		}
 		query.After = &cursor
 	}
@@ -152,25 +153,25 @@ func NewLogQuery(input LogQueryInput) (LogQuery, error) {
 // checkLogFilters は、時刻と cursor 以外の絞り込みを確かめて、query に入れる。
 func checkLogFilters(input LogQueryInput, query *LogQuery, problems *problemList) {
 	if query.Limit < 1 || query.Limit > MaxLogLimit {
-		problems.add("limit", "1 以上 "+strconv.Itoa(MaxLogLimit)+" 以下の整数にしてください")
+		problems.Add("limit", "1 以上 "+strconv.Itoa(MaxLogLimit)+" 以下の整数にしてください")
 	}
 	// NUL と壊れた UTF-8 は、DB が受け付けず 500 になるので、ここで断る
 	if len(input.Instance) > maxLogInstanceBytes || !utf8.ValidString(input.Instance) || strings.ContainsRune(input.Instance, 0) {
-		problems.add("instance", "Instance の ID の形ではありません")
+		problems.Add("instance", "Instance の ID の形ではありません")
 	}
 	if input.Stream != "" && query.Stream != LogStdout && query.Stream != LogStderr {
-		problems.add("stream", "stdout か stderr にしてください")
+		problems.Add("stream", "stdout か stderr にしてください")
 	}
 	if input.WorkloadID != "" {
 		id, err := uuid.Parse(input.WorkloadID)
 		if err != nil {
-			problems.add("workload_id", "UUID にしてください")
+			problems.Add("workload_id", "UUID にしてください")
 		}
 		query.WorkloadID = sharedmodel.WorkloadID(id.String())
 	}
 	// true は controller が追尾に振り分けるので、ここに来るのは一覧だけ
 	if input.Follow != "" && input.Follow != "false" {
-		problems.add("follow", "true か false にしてください")
+		problems.Add("follow", "true か false にしてください")
 	}
 }
 
@@ -185,7 +186,7 @@ func parseLogTime(field, raw string, problems *problemList) *time.Time {
 		at = at.UTC().Add(time.Microsecond - time.Nanosecond).Truncate(time.Microsecond)
 	}
 	if err != nil || !validLogTime(at) {
-		problems.add(field, "RFC 3339 の時刻にしてください(例: 2026-12-19T03:00:00Z)")
+		problems.Add(field, "RFC 3339 の時刻にしてください(例: 2026-12-19T03:00:00Z)")
 		return nil
 	}
 	return &at

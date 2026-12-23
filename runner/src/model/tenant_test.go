@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/shared/model"
 )
 
@@ -37,7 +38,7 @@ func TestTenantName_New(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			got, err := NewTenantName(testCase.input)
-			var inputErr *InputError
+			var inputErr *rule.InputError
 			if testCase.wantErr != errors.As(err, &inputErr) {
 				test.Fatalf("エラーの有無が違います: %v", err)
 			}
@@ -63,7 +64,7 @@ func TestQuotaInput_Overlay(test *testing.T) {
 	})
 	test.Run("負の値と int32 を超える値は、項目名つきで断る", func(test *testing.T) {
 		_, err := QuotaInput{CPUMillis: intPointer(-1), MemoryMiB: intPointer(2147483648), VolumeGiB: intPointer(2147483647)}.Overlay(base)
-		var inputErr *InputError
+		var inputErr *rule.InputError
 		if !errors.As(err, &inputErr) || len(inputErr.Problems) != 2 {
 			test.Fatalf("2 項目の不正のはずが %v でした", err)
 		}
@@ -101,8 +102,8 @@ func TestTenantID_New(test *testing.T) {
 		}
 		previous = id
 	}
-	if _, err := ParseTenantID("not-a-uuid"); !errors.Is(err, ErrTenantNotFound) {
-		test.Errorf("UUID でなければ ErrTenantNotFound のはずが %v でした", err)
+	if _, err := rule.ParseTenantID("not-a-uuid"); !errors.Is(err, rule.ErrTenantNotFound) {
+		test.Errorf("UUID でなければ rule.ErrTenantNotFound のはずが %v でした", err)
 	}
 }
 
@@ -183,30 +184,30 @@ func TestTenant_Apply(test *testing.T) {
 		tenant := newTestTenant(test)
 		before := tenant.Record()
 		err := tenant.Apply(TenantChange{Name: stringPointer("ok"), Quota: QuotaInput{CPUMillis: intPointer(-5)}}, later)
-		var inputErr *InputError
+		var inputErr *rule.InputError
 		if !errors.As(err, &inputErr) || tenant.Record() != before {
 			test.Errorf("断って、何も変えないはずが %v、%+v でした", err, tenant.Record())
 		}
 	})
 	test.Run("name が不正なら断る", func(test *testing.T) {
 		tenant := newTestTenant(test)
-		var inputErr *InputError
+		var inputErr *rule.InputError
 		if err := tenant.Apply(TenantChange{Name: stringPointer("  ")}, later); !errors.As(err, &inputErr) {
-			test.Errorf("InputError のはずが %v でした", err)
+			test.Errorf("rule.InputError のはずが %v でした", err)
 		}
 	})
 	test.Run("何も送らなければ断る", func(test *testing.T) {
 		tenant := newTestTenant(test)
-		var inputErr *InputError
+		var inputErr *rule.InputError
 		if err := tenant.Apply(TenantChange{}, later); !errors.As(err, &inputErr) {
-			test.Errorf("InputError のはずが %v でした", err)
+			test.Errorf("rule.InputError のはずが %v でした", err)
 		}
 	})
 	test.Run("削除中は変えられない", func(test *testing.T) {
 		tenant := newTestTenant(test)
 		tenant.RequestDelete(later)
-		if err := tenant.Apply(TenantChange{Name: stringPointer("x")}, later); !errors.Is(err, ErrTenantDeleting) {
-			test.Errorf("ErrTenantDeleting のはずが %v でした", err)
+		if err := tenant.Apply(TenantChange{Name: stringPointer("x")}, later); !errors.Is(err, rule.ErrTenantDeleting) {
+			test.Errorf("rule.ErrTenantDeleting のはずが %v でした", err)
 		}
 	})
 }
@@ -238,8 +239,8 @@ func TestTenantCursor_Decode(test *testing.T) {
 		test.Error("Tenant の cursor は自分の ID を指すはずです")
 	}
 	for _, broken := range []string{"", "!!!", "YWJj", "MSwx", "MSw"} {
-		if _, err := DecodeTenantCursor(broken); !errors.Is(err, ErrInvalidCursor) {
-			test.Errorf("%q は ErrInvalidCursor のはずが %v でした", broken, err)
+		if _, err := DecodeTenantCursor(broken); !errors.Is(err, rule.ErrInvalidCursor) {
+			test.Errorf("%q は rule.ErrInvalidCursor のはずが %v でした", broken, err)
 		}
 	}
 }
@@ -262,7 +263,7 @@ func TestTenant_CheckAcceptsWorkloads(test *testing.T) {
 	if err := RestoreTenant(TenantRecord{}).CheckAcceptsWorkloads(); err != nil {
 		test.Errorf("通常の Tenant は受け付けるはずが %v でした", err)
 	}
-	if err := RestoreTenant(TenantRecord{DeleteRequestedAt: &deleted}).CheckAcceptsWorkloads(); !errors.Is(err, ErrTenantDeleting) {
-		test.Errorf("削除中は ErrTenantDeleting のはずが %v でした", err)
+	if err := RestoreTenant(TenantRecord{DeleteRequestedAt: &deleted}).CheckAcceptsWorkloads(); !errors.Is(err, rule.ErrTenantDeleting) {
+		test.Errorf("削除中は rule.ErrTenantDeleting のはずが %v でした", err)
 	}
 }

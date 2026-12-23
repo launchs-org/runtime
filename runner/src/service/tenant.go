@@ -14,13 +14,13 @@ import (
 type TenantStore interface {
 	// Create は Tenant を保存する。
 	Create(ctx context.Context, tenant model.Tenant) error
-	// Get は Tenant を読む。無ければ model.ErrTenantNotFound。
+	// Get は Tenant を読む。無ければ rule.ErrTenantNotFound。
 	Get(ctx context.Context, id sharedmodel.TenantID) (model.Tenant, error)
 	// List は、作った順に、cursor の続きから最大 limit 件を返す。cursor が nil なら先頭から。
 	List(ctx context.Context, after *model.TenantCursor, limit int) ([]model.Tenant, error)
 	// Update は、1つのトランザクションの中で Tenant の行をロックして読み、change を適用して保存する。
 	// 確認と書き込みを分けないので、同時の変更が混ざらない(dev-docs/database.md の「同時の要求の扱い」)。
-	// 無ければ model.ErrTenantNotFound。change がエラーを返したら、何も保存しない。
+	// 無ければ rule.ErrTenantNotFound。change がエラーを返したら、何も保存しない。
 	Update(ctx context.Context, id sharedmodel.TenantID, change func(tenant *model.Tenant) error) (model.Tenant, error)
 }
 

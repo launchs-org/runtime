@@ -1,3 +1,4 @@
+// Package model は、Volume の決まり(検証、状態の変更、状態の決め方)を持つ。
 package model
 
 import (
@@ -7,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -21,6 +23,8 @@ var (
 	ErrVolumeQuotaExceeded = errors.New("Tenant の Volume の容量の合計が上限を超えます")
 	// ErrVolumeResizing は、容量を増やしている途中にもう一度増やそうとしたことを表す(API では 409 volume_resizing)。
 	ErrVolumeResizing = errors.New("Volume は容量を増やしている途中です")
+	// ErrVolumeInUse は、マウントしている Workload のある Volume を消そうとしたことを表す(API では 409 volume_in_use)。
+	ErrVolumeInUse = errors.New("Volume は使われています")
 )
 
 // VolumeStatus は、API で返す Volume の状態。
@@ -84,13 +88,13 @@ type Volume struct {
 }
 
 // NewVolume は、作成の要求を確かめて、Volume を作る。誤りはまとめて返す。
-func NewVolume(id sharedmodel.VolumeID, tenantID sharedmodel.TenantID, input VolumeInput, limits Limits, now time.Time) (Volume, error) {
-	list := &problemList{}
-	if message := nameProblem(input.Name); message != "" {
-		list.add("name", message)
+func NewVolume(id sharedmodel.VolumeID, tenantID sharedmodel.TenantID, input VolumeInput, maxGiB int, now time.Time) (Volume, error) {
+	list := &rule.Problems{}
+	if message := rule.Name(input.Name); message != "" {
+		list.Add("name", message)
 	}
-	size := volumeSize(list, input.SizeGiB, limits)
-	if err := list.err(); err != nil {
+	size := volumeSize(list, input.SizeGiB, maxGiB)
+	if err := list.Err(); err != nil {
 		return Volume{}, err
 	}
 	stamp := now.UTC().Truncate(time.Microsecond)
@@ -100,13 +104,13 @@ func NewVolume(id sharedmodel.VolumeID, tenantID sharedmodel.TenantID, input Vol
 }
 
 // volumeSize は、容量を確かめる。
-func volumeSize(list *problemList, raw *int, limits Limits) int {
+func volumeSize(list *rule.Problems, raw *int, maxGiB int) int {
 	if raw == nil {
-		list.add("size_gib", "必須です")
+		list.Add("size_gib", "必須です")
 		return 0
 	}
-	if message := rangeProblem(*raw, 1, limits.MaxVolumeGiB); message != "" {
-		list.add("size_gib", message)
+	if message := rule.Range(*raw, 1, maxGiB); message != "" {
+		list.Add("size_gib", message)
 	}
 	return *raw
 }
@@ -160,21 +164,21 @@ func (budget VolumeBudget) Admit(sizeGiB int) error {
 
 // Resize は、容量を増やす。減らすのは 400。同じ値は何も変えない(PaaS の送り直しで失敗にしないため)。
 // 削除中なら ErrVolumeDeleting か ErrTenantDeleting、増やしている途中なら ErrVolumeResizing、上限を超えれば ErrVolumeQuotaExceeded。
-func (volume *Volume) Resize(raw *int, budget VolumeBudget, limits Limits, now time.Time) error {
-	list := &problemList{}
-	size := volumeSize(list, raw, limits)
-	if err := list.err(); err != nil {
+func (volume *Volume) Resize(raw *int, budget VolumeBudget, maxGiB int, now time.Time) error {
+	list := &rule.Problems{}
+	size := volumeSize(list, raw, maxGiB)
+	if err := list.Err(); err != nil {
 		return err
 	}
 	if volume.record.DeleteRequestedAt != nil {
 		return ErrVolumeDeleting
 	}
 	if volume.record.TenantDeleting {
-		return ErrTenantDeleting
+		return rule.ErrTenantDeleting
 	}
 	switch {
 	case size < volume.record.SizeGiB:
-		return newInputError("size_gib", fmt.Sprintf("減らせません(今は %d)", volume.record.SizeGiB))
+		return rule.NewInputError("size_gib", fmt.Sprintf("減らせません(今は %d)", volume.record.SizeGiB))
 	case size == volume.record.SizeGiB:
 		return nil
 	case volume.Status() == VolumeResizing:

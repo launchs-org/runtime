@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 )
 
@@ -26,7 +27,7 @@ func (ctrl *WorkloadController) getSpec(writer http.ResponseWriter, request *htt
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusOK, newSpecResponse(spec))
+	web.WriteJSON(writer, http.StatusOK, newSpecResponse(spec))
 }
 
 // listSpecs は GET /api/v1/workloads/{workload_id}/specs。版の新しい順に、limit と cursor で区切る。
@@ -35,7 +36,7 @@ func (ctrl *WorkloadController) listSpecs(writer http.ResponseWriter, request *h
 	if !ok {
 		return
 	}
-	limit, ok := listLimit(writer, request, defaultSpecListLimit, maxSpecListLimit)
+	limit, ok := web.ListLimit(writer, request, defaultSpecListLimit, maxSpecListLimit)
 	if !ok {
 		return
 	}
@@ -48,5 +49,5 @@ func (ctrl *WorkloadController) listSpecs(writer http.ResponseWriter, request *h
 	for _, spec := range page.Items {
 		items = append(items, newSpecResponse(spec))
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
+	web.WriteJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": web.NextCursor(page.NextCursor)})
 }

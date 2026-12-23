@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -246,7 +247,7 @@ func (workload Workload) CheckAcceptsChange() error {
 		return ErrWorkloadDeleting
 	}
 	if workload.record.TenantDeleting {
-		return ErrTenantDeleting
+		return rule.ErrTenantDeleting
 	}
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -50,12 +51,12 @@ func TestLogController_Follow(test *testing.T) {
 			}},
 		{name: "上限", fake: &fakeFollowService{err: model.ErrTooManyLogFollows}, status: http.StatusTooManyRequests, want: []string{"rate_limited"}},
 		{name: "Workload が無い", fake: &fakeFollowService{err: model.ErrWorkloadNotFound}, status: http.StatusNotFound},
-		{name: "入力の不正", fake: &fakeFollowService{err: model.NewInputError("cursor", "x")}, status: http.StatusBadRequest, want: []string{"cursor"}},
+		{name: "入力の不正", fake: &fakeFollowService{err: rule.NewInputError("cursor", "x")}, status: http.StatusBadRequest, want: []string{"cursor"}},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
-				Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
+				Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
 				Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(&fakeLogService{}, testCase.fake, time.Now),
 			})
 			server := httptest.NewUnstartedServer(router)

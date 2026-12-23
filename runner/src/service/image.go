@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 )
 
@@ -14,7 +15,7 @@ import (
 func resolveImage(ctx context.Context, images ImageResolver, image model.ImageRef, field string) (model.ImageDigest, error) {
 	digest, err := images.Resolve(ctx, image)
 	if errors.Is(err, model.ErrInvalidImage) {
-		return "", model.NewInputError(field, "イメージの書き方が正しくありません")
+		return "", rule.NewInputError(field, "イメージの書き方が正しくありません")
 	}
 	if err != nil {
 		return "", fmt.Errorf("イメージの digest への固定: %w", err)

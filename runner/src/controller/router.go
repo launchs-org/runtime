@@ -1,6 +1,10 @@
 package controller
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/launchs-org/runner/base/web"
+)
 
 // Controllers は、/api/ の下を担当する controller の一式。引数が増えすぎないよう、まとめて渡す。
 type Controllers struct {
@@ -9,8 +13,14 @@ type Controllers struct {
 	Instances *InstanceController
 	Logs      *LogController
 	History   *HistoryController
-	Volumes   *VolumeController
+	Features  []Feature // 機能ごとのパッケージに分けたもの
 	Routes    *RouteController
+}
+
+// Feature は、自分の API の一覧を持つ機能(volume/controller など)。
+// router は中身を知らずに並べるだけなので、機能の API を足しても、ここは変わらない。
+type Feature interface {
+	Routes() []web.Route
 }
 
 // NewRouter は URL とハンドラーの対応表を作る。
@@ -43,12 +53,11 @@ func NewRouter(health *HealthController, access Access, controllers Controllers)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/instance-exits", controllers.History.listExits)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/logs", logs.listByWorkload)
 	api.HandleFunc("GET /api/v1/tenants/{tenant_id}/logs", logs.listByTenant)
-	volumes := controllers.Volumes
-	api.HandleFunc("POST /api/v1/tenants/{tenant_id}/volumes", volumes.create)
-	api.HandleFunc("GET /api/v1/tenants/{tenant_id}/volumes", volumes.list)
-	api.HandleFunc("GET /api/v1/volumes/{volume_id}", volumes.get)
-	api.HandleFunc("PATCH /api/v1/volumes/{volume_id}", volumes.resize)
-	api.HandleFunc("DELETE /api/v1/volumes/{volume_id}", volumes.remove)
+	for _, feature := range controllers.Features {
+		for _, route := range feature.Routes() {
+			api.HandleFunc(route.Pattern, route.Handler)
+		}
+	}
 	routes := controllers.Routes
 	api.HandleFunc("POST /api/v1/tenants/{tenant_id}/routes", routes.create)
 	api.HandleFunc("GET /api/v1/tenants/{tenant_id}/routes", routes.list)
@@ -67,5 +76,5 @@ func NewRouter(health *HealthController, access Access, controllers Controllers)
 // notFound は知らないパスに 404 を返す。
 // net/http の既定の 404 は文字だけなので、PaaS が他のエラーと同じ形で扱えるようにする。
 func notFound(writer http.ResponseWriter, _ *http.Request) {
-	writeError(writer, http.StatusNotFound, codeNotFound, "そのパスはありません")
+	web.WriteError(writer, http.StatusNotFound, web.CodeNotFound, "そのパスはありません")
 }

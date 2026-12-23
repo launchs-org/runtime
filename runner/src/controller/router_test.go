@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 )
 
@@ -37,16 +38,16 @@ const testToken = "test-token-0123456789-0123456789-abcd"
 
 func newTestRouter(databaseErr, clusterErr error) http.Handler {
 	health := NewHealthController(fakePinger{err: databaseErr}, fakePinger{err: clusterErr})
-	return NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
+	return NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
 }
 
 // decodeError は応答の本文をエラーの形として読む。形が違えばテストを失敗にする。
-func decodeError(test *testing.T, recorder *httptest.ResponseRecorder) errorContent {
+func decodeError(test *testing.T, recorder *httptest.ResponseRecorder) web.ErrorContent {
 	test.Helper()
 	if contentType := recorder.Header().Get("Content-Type"); contentType != "application/json" {
 		test.Fatalf("Content-Type が application/json のはずが %q でした", contentType)
 	}
-	var body errorBody
+	var body web.ErrorBody
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		test.Fatalf("エラーの形で読めません: %v(%s)", err, recorder.Body.String())
 	}
@@ -65,8 +66,8 @@ func TestRouter_Healthz(test *testing.T) {
 		wantCode    string
 	}{
 		{name: "DB と Kubernetes に接続できれば 200", wantStatus: http.StatusOK},
-		{name: "DB に接続できなければ 503", databaseErr: errors.New("切断"), wantStatus: http.StatusServiceUnavailable, wantCode: codeDatabaseUnavailable},
-		{name: "Kubernetes に接続できなければ 503", clusterErr: errors.New("権限が無い"), wantStatus: http.StatusServiceUnavailable, wantCode: codeClusterUnavailable},
+		{name: "DB に接続できなければ 503", databaseErr: errors.New("切断"), wantStatus: http.StatusServiceUnavailable, wantCode: web.CodeDatabaseUnavailable},
+		{name: "Kubernetes に接続できなければ 503", clusterErr: errors.New("権限が無い"), wantStatus: http.StatusServiceUnavailable, wantCode: web.CodeClusterUnavailable},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -95,13 +96,13 @@ func TestRouter_APIRequiresAuth(test *testing.T) {
 		wantStatus    int
 		wantCode      string
 	}{
-		{name: "鍵が無ければ 401", authorization: "", wantStatus: http.StatusUnauthorized, wantCode: codeUnauthorized},
-		{name: "違う鍵なら 401", authorization: "Bearer wrong", wantStatus: http.StatusUnauthorized, wantCode: codeUnauthorized},
-		{name: "Bearer が無ければ 401", authorization: testToken, wantStatus: http.StatusUnauthorized, wantCode: codeUnauthorized},
-		{name: "Basic なら 401", authorization: "Basic " + testToken, wantStatus: http.StatusUnauthorized, wantCode: codeUnauthorized},
-		{name: "Bearer の後が空なら 401", authorization: "Bearer ", wantStatus: http.StatusUnauthorized, wantCode: codeUnauthorized},
-		{name: "正しい鍵なら認証を通り、知らないパスは 404", authorization: "Bearer " + testToken, wantStatus: http.StatusNotFound, wantCode: codeNotFound},
-		{name: "方式の名前は大文字と小文字を区別しない", authorization: "bearer " + testToken, wantStatus: http.StatusNotFound, wantCode: codeNotFound},
+		{name: "鍵が無ければ 401", authorization: "", wantStatus: http.StatusUnauthorized, wantCode: web.CodeUnauthorized},
+		{name: "違う鍵なら 401", authorization: "Bearer wrong", wantStatus: http.StatusUnauthorized, wantCode: web.CodeUnauthorized},
+		{name: "Bearer が無ければ 401", authorization: testToken, wantStatus: http.StatusUnauthorized, wantCode: web.CodeUnauthorized},
+		{name: "Basic なら 401", authorization: "Basic " + testToken, wantStatus: http.StatusUnauthorized, wantCode: web.CodeUnauthorized},
+		{name: "Bearer の後が空なら 401", authorization: "Bearer ", wantStatus: http.StatusUnauthorized, wantCode: web.CodeUnauthorized},
+		{name: "正しい鍵なら認証を通り、知らないパスは 404", authorization: "Bearer " + testToken, wantStatus: http.StatusNotFound, wantCode: web.CodeNotFound},
+		{name: "方式の名前は大文字と小文字を区別しない", authorization: "bearer " + testToken, wantStatus: http.StatusNotFound, wantCode: web.CodeNotFound},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -130,7 +131,7 @@ func TestRouter_UnknownPathOutsideAPI(test *testing.T) {
 	if recorder.Code != http.StatusNotFound {
 		test.Fatalf("404 のはずが %d でした", recorder.Code)
 	}
-	if got := decodeError(test, recorder); got.Code != codeNotFound {
+	if got := decodeError(test, recorder); got.Code != web.CodeNotFound {
 		test.Errorf("code が not_found のはずが %q でした", got.Code)
 	}
 }

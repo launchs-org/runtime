@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/launchs-org/runner/base/table"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -27,7 +28,7 @@ func lockWorkload(tx *gorm.DB, id sharedmodel.WorkloadID, mounts ...sharedmodel.
 		TenantID string `gorm:"column:tenant_id"`
 	}
 	if err := tx.Table("workloads").Select("tenant_id").Where("id = ?", id.String()).Take(&owner).Error; err != nil {
-		return model.Workload{}, missingAs(err, model.ErrWorkloadNotFound, "workloads の Tenant の取得")
+		return model.Workload{}, table.MissingAs(err, model.ErrWorkloadNotFound, "workloads の Tenant の取得")
 	}
 	if _, err := lockTenant(tx, sharedmodel.TenantID(owner.TenantID), clause.LockingStrengthShare); err != nil {
 		return model.Workload{}, err
@@ -41,7 +42,7 @@ func lockWorkload(tx *gorm.DB, id sharedmodel.WorkloadID, mounts ...sharedmodel.
 	}
 	err := tx.Table("workloads").Select("id").Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).Where("id = ?", id.String()).Take(&locked).Error
 	if err != nil {
-		return model.Workload{}, missingAs(err, model.ErrWorkloadNotFound, "workloads のロック")
+		return model.Workload{}, table.MissingAs(err, model.ErrWorkloadNotFound, "workloads のロック")
 	}
 	var view workloadView
 	err = workloadQuery(tx).Where("w.id = ?", id.String()).Take(&view).Error

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -84,7 +85,7 @@ func (stream *eventStream) send(data []byte) error {
 func (ctrl *LogController) follow(writer http.ResponseWriter, request *http.Request, id sharedmodel.WorkloadID, input model.LogQueryInput) {
 	// GET のルートには HEAD も来る。本文を捨てる呼び出しで追尾を始めると、何も届かないまま枠を持ち続けるので断る
 	if request.Method != http.MethodGet {
-		writeError(writer, http.StatusMethodNotAllowed, codeInvalidRequest, "追尾は GET で呼んでください")
+		web.WriteError(writer, http.StatusMethodNotAllowed, web.CodeInvalidRequest, "追尾は GET で呼んでください")
 		return
 	}
 	stream := &eventStream{writer: writer, control: http.NewResponseController(writer), now: ctrl.now}
@@ -96,7 +97,7 @@ func (ctrl *LogController) follow(writer http.ResponseWriter, request *http.Requ
 		slog.WarnContext(request.Context(), "ログの追尾が途中で終わりました", "error", err)
 	case errors.Is(err, model.ErrTooManyLogFollows):
 		writer.Header().Set("Retry-After", followRetryAfter)
-		writeError(writer, http.StatusTooManyRequests, codeRateLimited, "同時のログの追尾が多すぎます。しばらくしてからやり直してください")
+		web.WriteError(writer, http.StatusTooManyRequests, web.CodeRateLimited, "同時のログの追尾が多すぎます。しばらくしてからやり直してください")
 	default:
 		writeWorkloadError(request.Context(), writer, err)
 	}

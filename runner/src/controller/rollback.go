@@ -3,6 +3,7 @@ package controller
 import (
 	"net/http"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 )
 
@@ -18,8 +19,8 @@ func (ctrl *WorkloadController) rollback(writer http.ResponseWriter, request *ht
 		return
 	}
 	var body rollbackRequest
-	if failure := decodeJSON(writer, request, &body); failure != nil {
-		failure.write(writer)
+	if failure := web.DecodeJSON(writer, request, &body); failure != nil {
+		failure.Write(writer)
 		return
 	}
 	version, err := model.NewSpecVersion(body.Version)
@@ -32,5 +33,5 @@ func (ctrl *WorkloadController) rollback(writer http.ResponseWriter, request *ht
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
+	web.WriteJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }

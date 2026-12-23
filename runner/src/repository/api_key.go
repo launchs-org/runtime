@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/launchs-org/runner/base/table"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -41,7 +42,7 @@ func (repo *APIKeyRepository) Find(ctx context.Context, id string) (model.APIKey
 		Where("k.id = ? AND k.revoked_at IS NULL AND w.delete_requested_at IS NULL AND w.finished_at IS NULL AND t.delete_requested_at IS NULL", id).
 		Take(&view).Error
 	if err != nil {
-		return model.APIKeyRecord{}, missingAs(err, model.ErrUnauthorized, "workload_api_keys の読み込み")
+		return model.APIKeyRecord{}, table.MissingAs(err, model.ErrUnauthorized, "workload_api_keys の読み込み")
 	}
 	record := model.APIKeyRecord{ID: view.ID, TokenHash: view.TokenHash, TenantID: sharedmodel.TenantID(view.TenantID)}
 	if len(view.Permissions) > 0 {
@@ -60,7 +61,7 @@ func (repo *APIKeyRepository) Target(ctx context.Context, id sharedmodel.Workloa
 	}
 	err := repo.db.WithContext(ctx).Table("workloads").Select("tenant_id, name").Where("id = ?", id.String()).Take(&view).Error
 	if err != nil {
-		return "", "", missingAs(err, model.ErrWorkloadNotFound, "workloads の読み込み")
+		return "", "", table.MissingAs(err, model.ErrWorkloadNotFound, "workloads の読み込み")
 	}
 	return sharedmodel.TenantID(view.TenantID), view.Name, nil
 }

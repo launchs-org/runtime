@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -37,13 +38,13 @@ func NewWorkloadController(workloads WorkloadService, domain model.ClusterDomain
 
 // create は POST /api/v1/tenants/{tenant_id}/workloads。受け付けたら 202 を返す(反映は reconciler が後で行う)。
 func (ctrl *WorkloadController) create(writer http.ResponseWriter, request *http.Request) {
-	tenantID, ok := tenantIDFrom(writer, request)
+	tenantID, ok := web.TenantIDFrom(writer, request)
 	if !ok {
 		return
 	}
 	var body createWorkloadRequest
-	if failure := decodeJSON(writer, request, &body); failure != nil {
-		failure.write(writer)
+	if failure := web.DecodeJSON(writer, request, &body); failure != nil {
+		failure.Write(writer)
 		return
 	}
 	input := model.WorkloadInput{Name: body.Name, Type: body.Type, Count: body.Count, Spec: body.Spec.input()}
@@ -52,7 +53,7 @@ func (ctrl *WorkloadController) create(writer http.ResponseWriter, request *http
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
+	web.WriteJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }
 
 // get は GET /api/v1/workloads/{workload_id}。
@@ -66,16 +67,16 @@ func (ctrl *WorkloadController) get(writer http.ResponseWriter, request *http.Re
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusOK, newWorkloadResponse(workload, ctrl.domain))
+	web.WriteJSON(writer, http.StatusOK, newWorkloadResponse(workload, ctrl.domain))
 }
 
 // list は GET /api/v1/tenants/{tenant_id}/workloads。limit と cursor で区切る。
 func (ctrl *WorkloadController) list(writer http.ResponseWriter, request *http.Request) {
-	tenantID, ok := tenantIDFrom(writer, request)
+	tenantID, ok := web.TenantIDFrom(writer, request)
 	if !ok {
 		return
 	}
-	limit, ok := listLimit(writer, request, defaultListLimit, maxListLimit)
+	limit, ok := web.ListLimit(writer, request, web.DefaultListLimit, web.MaxListLimit)
 	if !ok {
 		return
 	}
@@ -94,7 +95,7 @@ func (ctrl *WorkloadController) list(writer http.ResponseWriter, request *http.R
 	for _, workload := range page.Items {
 		items = append(items, newWorkloadResponse(workload, ctrl.domain))
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
+	web.WriteJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": web.NextCursor(page.NextCursor)})
 }
 
 // scale は PATCH /api/v1/workloads/{workload_id}。台数だけを変える。
@@ -104,8 +105,8 @@ func (ctrl *WorkloadController) scale(writer http.ResponseWriter, request *http.
 		return
 	}
 	var body scaleWorkloadRequest
-	if failure := decodeJSON(writer, request, &body); failure != nil {
-		failure.write(writer)
+	if failure := web.DecodeJSON(writer, request, &body); failure != nil {
+		failure.Write(writer)
 		return
 	}
 	workload, err := ctrl.workloads.Scale(request.Context(), id, body.Count)
@@ -113,7 +114,7 @@ func (ctrl *WorkloadController) scale(writer http.ResponseWriter, request *http.
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
+	web.WriteJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }
 
 // remove は DELETE /api/v1/workloads/{workload_id}。削除中の Workload にも 202 を返す。
@@ -127,7 +128,7 @@ func (ctrl *WorkloadController) remove(writer http.ResponseWriter, request *http
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
+	web.WriteJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }
 
 // restart は POST /api/v1/workloads/{workload_id}/restart。中身を変えずに入れ替える。本文は読まない。
@@ -141,15 +142,7 @@ func (ctrl *WorkloadController) restart(writer http.ResponseWriter, request *htt
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
-}
-
-// nextCursor は、次の cursor を応答の形にする。最後のページなら null。
-func nextCursor(cursor string) *string {
-	if cursor == "" {
-		return nil
-	}
-	return &cursor
+	web.WriteJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }
 
 // workloadIDFrom は、パスの workload_id を読む。UUID でなければ、あり得ない ID なので 404 を返す。
@@ -163,7 +156,7 @@ func workloadIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmo
 }
 
 // writeWorkloadError は、Workload に関わるエラーを HTTP の番号とエラーの形にする。
-// 先に Workload 固有のものを見て、それ以外(入力の不正、cursor、Tenant、内部エラー)は writeTenantError に任せる。
+// 先に Workload 固有のものを見て、それ以外(入力の不正、cursor、Tenant、内部エラー)は web.WriteCommonError に任せる。
 // エラーの code への対応は、controller だけが持つ(dev-docs/conventions.md)。
 func writeWorkloadError(ctx context.Context, writer http.ResponseWriter, err error) {
 	writeSpecError(ctx, writer, err, specFields{tooLarge: "spec", image: "spec.image"})
@@ -183,34 +176,34 @@ func writeSpecError(ctx context.Context, writer http.ResponseWriter, err error, 
 	}
 	switch {
 	case errors.Is(err, model.ErrForbidden):
-		writeError(writer, http.StatusForbidden, codeForbidden, "この操作の権限がありません")
+		web.WriteError(writer, http.StatusForbidden, web.CodeForbidden, "この操作の権限がありません")
 	case errors.Is(err, model.ErrWorkloadNotFound):
-		writeError(writer, http.StatusNotFound, codeNotFound, "Workload が見つかりません")
+		web.WriteError(writer, http.StatusNotFound, web.CodeNotFound, "Workload が見つかりません")
 	case errors.Is(err, model.ErrSpecNotFound):
-		writeError(writer, http.StatusNotFound, codeNotFound, "Spec の版が見つかりません")
+		web.WriteError(writer, http.StatusNotFound, web.CodeNotFound, "Spec の版が見つかりません")
 	case errors.Is(err, model.ErrWorkloadDeleting):
-		writeError(writer, http.StatusConflict, codeDeleting, "Workload は削除中なので変えられません")
+		web.WriteError(writer, http.StatusConflict, web.CodeDeleting, "Workload は削除中なので変えられません")
 	case errors.Is(err, model.ErrNotSupportedForJob):
-		writeError(writer, http.StatusConflict, codeNotSupportedForJob, "job にはできない操作です")
+		web.WriteError(writer, http.StatusConflict, web.CodeNotSupportedForJob, "job にはできない操作です")
 	case errors.Is(err, model.ErrNameTaken):
-		writeError(writer, http.StatusConflict, codeNameTaken, "同じ name の Workload が Tenant の中にあります(削除中のものも含みます)")
+		web.WriteError(writer, http.StatusConflict, web.CodeNameTaken, "同じ name の Workload が Tenant の中にあります(削除中のものも含みます)")
 	case errors.Is(err, model.ErrQuotaExceeded):
-		writeError(writer, http.StatusConflict, codeQuotaExceeded, "Tenant の Workload の数が上限に達しています")
+		web.WriteError(writer, http.StatusConflict, web.CodeQuotaExceeded, "Tenant の Workload の数が上限に達しています")
 	case errors.Is(err, model.ErrSpecTooLarge):
-		writeError(writer, http.StatusBadRequest, codeSpecTooLarge, "env と files の合計が 1MiB を超えています",
-			fieldDetail{Field: fields.tooLarge, Message: "env の value と files の content の合計を 1MiB 以下にしてください"})
+		web.WriteError(writer, http.StatusBadRequest, web.CodeSpecTooLarge, "env と files の合計が 1MiB を超えています",
+			web.FieldDetail{Field: fields.tooLarge, Message: "env の value と files の content の合計を 1MiB 以下にしてください"})
 	case errors.Is(err, model.ErrImageNotFound):
-		writeError(writer, http.StatusBadRequest, codeImageNotFound, "イメージがレジストリに見つかりません",
-			fieldDetail{Field: fields.image, Message: "イメージの名前とタグを確かめてください"})
+		web.WriteError(writer, http.StatusBadRequest, web.CodeImageNotFound, "イメージがレジストリに見つかりません",
+			web.FieldDetail{Field: fields.image, Message: "イメージの名前とタグを確かめてください"})
 	case errors.Is(err, model.ErrRegistryUnavailable):
 		// 原因(レジストリの応答など)はログにだけ出す
 		slog.WarnContext(ctx, "レジストリに問い合わせられませんでした", "error", err)
-		writeError(writer, http.StatusBadGateway, codeRegistryUnavailable, "レジストリに問い合わせられません。しばらくしてからやり直してください")
+		web.WriteError(writer, http.StatusBadGateway, web.CodeRegistryUnavailable, "レジストリに問い合わせられません。しばらくしてからやり直してください")
 	case errors.Is(err, model.ErrClusterUnavailable):
 		slog.ErrorContext(ctx, "Kubernetes に問い合わせられませんでした", "error", err)
-		writeError(writer, http.StatusServiceUnavailable, codeClusterUnavailable, "Kubernetes に接続できません")
+		web.WriteError(writer, http.StatusServiceUnavailable, web.CodeClusterUnavailable, "Kubernetes に接続できません")
 	default:
-		writeTenantError(ctx, writer, err)
+		web.WriteCommonError(ctx, writer, err)
 	}
 }
 
@@ -218,15 +211,15 @@ func writeSpecError(ctx context.Context, writer http.ResponseWriter, err error, 
 func writeRelationConflict(writer http.ResponseWriter, err error) bool {
 	switch {
 	case errors.Is(err, model.ErrRouteTargetsWorkload):
-		writeError(writer, http.StatusConflict, codeRouteTargetsWorkload, "Route が向いているので削除できません。先に Route を消すか付け替えてください")
+		web.WriteError(writer, http.StatusConflict, web.CodeRouteTargetsWorkload, "Route が向いているので削除できません。先に Route を消すか付け替えてください")
 	case errors.Is(err, model.ErrPortUsedByRoute):
-		writeError(writer, http.StatusConflict, codePortUsedByRoute, "Route が使っている http のポートが無くなります。先に Route を消すか付け替えてください")
+		web.WriteError(writer, http.StatusConflict, web.CodePortUsedByRoute, "Route が使っている http のポートが無くなります。先に Route を消すか付け替えてください")
 	case errors.Is(err, model.ErrMountVolumeMissing):
-		writeError(writer, http.StatusConflict, codeVolumeNotFound, "マウントする Volume がありません(削除中も含みます)")
+		web.WriteError(writer, http.StatusConflict, web.CodeVolumeNotFound, "マウントする Volume がありません(削除中も含みます)")
 	case errors.Is(err, model.ErrVolumeInUse):
-		writeError(writer, http.StatusConflict, codeVolumeInUse, "専有の Volume を他の Workload が使っています")
+		web.WriteError(writer, http.StatusConflict, web.CodeVolumeInUse, "専有の Volume を他の Workload が使っています")
 	case errors.Is(err, model.ErrDedicatedVolumeCount):
-		writeError(writer, http.StatusConflict, codeDedicatedVolumeCount, "専有の Volume を使う Workload の count は 1 までです")
+		web.WriteError(writer, http.StatusConflict, web.CodeDedicatedVolumeCount, "専有の Volume を使う Workload の count は 1 までです")
 	default:
 		return false
 	}

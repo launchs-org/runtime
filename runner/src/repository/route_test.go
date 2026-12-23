@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -103,7 +104,7 @@ func TestRouteRepository_Operations(test *testing.T) {
 	if err := retarget(foreign.ID().String(), "web"); !errors.Is(err, model.ErrWorkloadNotFound) {
 		test.Errorf("他の Tenant へは ErrWorkloadNotFound のはずが %v でした", err)
 	}
-	var invalid *model.InputError
+	var invalid *rule.InputError
 	if err := retarget(admin.ID().String(), "none"); !errors.As(err, &invalid) {
 		test.Errorf("無いポートは入力の誤りのはずが %v でした", err)
 	}
@@ -124,7 +125,7 @@ func TestRouteRepository_Operations(test *testing.T) {
 	if _, err := repo.Update(test.Context(), missing, nil); !errors.Is(err, model.ErrRouteNotFound) {
 		test.Errorf("ErrRouteNotFound のはずが %v でした", err)
 	}
-	if _, err := repo.List(test.Context(), model.RouteQuery{TenantID: missing, Limit: 1}); !errors.Is(err, model.ErrTenantNotFound) {
+	if _, err := repo.List(test.Context(), model.RouteQuery{TenantID: missing, Limit: 1}); !errors.Is(err, rule.ErrTenantNotFound) {
 		test.Errorf("ErrTenantNotFound のはずが %v でした", err)
 	}
 }
@@ -203,7 +204,7 @@ func TestRouteRepository_TenantDeleting(test *testing.T) {
 	if err := fixture.db.Exec("UPDATE tenants SET delete_requested_at = now() WHERE id = ?", tenant.ID().String()).Error; err != nil {
 		test.Fatal(err)
 	}
-	if err := repo.Create(test.Context(), buildRoute(test, tenant.ID(), web.ID(), "a.example.com", "/x")); !errors.Is(err, model.ErrTenantDeleting) {
+	if err := repo.Create(test.Context(), buildRoute(test, tenant.ID(), web.ID(), "a.example.com", "/x")); !errors.Is(err, rule.ErrTenantDeleting) {
 		test.Errorf("ErrTenantDeleting のはずが %v でした", err)
 	}
 	if err := fixture.deleteTarget(test, web.ID()); err != nil {

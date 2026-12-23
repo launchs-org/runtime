@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/launchs-org/runner/base/rule"
 )
 
 // deployTarget は、デプロイと巻き戻しのテストに使う、ポートの無い Workload を作る。
@@ -67,8 +69,8 @@ func TestWorkload_Deploy(test *testing.T) {
 		record := deployTarget(test).Record()
 		record.TenantDeleting = true
 		workload := RestoreWorkload(record)
-		if err := workload.Deploy(publishedWith(test, 2, false), later); !errors.Is(err, ErrTenantDeleting) {
-			test.Errorf("ErrTenantDeleting のはずが %v でした", err)
+		if err := workload.Deploy(publishedWith(test, 2, false), later); !errors.Is(err, rule.ErrTenantDeleting) {
+			test.Errorf("rule.ErrTenantDeleting のはずが %v でした", err)
 		}
 	})
 }
@@ -111,8 +113,8 @@ func TestWorkload_Rollback(test *testing.T) {
 		record := deployTarget(test).Record()
 		record.TenantDeleting = true
 		workload := RestoreWorkload(record)
-		if err := workload.Rollback(2, &SpecRecord{Version: 2}, later); !errors.Is(err, ErrTenantDeleting) || workload.SpecVersion() != 1 {
-			test.Errorf("ErrTenantDeleting で版が変わらないはずが %v、版 %d でした", err, workload.SpecVersion())
+		if err := workload.Rollback(2, &SpecRecord{Version: 2}, later); !errors.Is(err, rule.ErrTenantDeleting) || workload.SpecVersion() != 1 {
+			test.Errorf("rule.ErrTenantDeleting で版が変わらないはずが %v、版 %d でした", err, workload.SpecVersion())
 		}
 	})
 	test.Run("削除中は、版が無くても削除中として断る", func(test *testing.T) {

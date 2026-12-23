@@ -1,6 +1,6 @@
 # 6. 変更の作り方
 
-最終更新: 2026-12-22 19:17 JST
+最終更新: 2026-12-23 18:19 JST
 
 [← コーディング規約](05-coding.md) | [目次](README.md) | [次: テストと検証 →](07-testing.md)
 
@@ -18,10 +18,12 @@
 
 ## API を足す
 
+新しい機能は、機能ごとのパッケージに作る(見本は `runner/src/volume/`。controller の `Routes()` に API を書き、`runner/src/wire.go` の `Features` に足す)。まだ分けていない機能に足すときは、次のとおり。
+
 1. `runner/src/model/`: 規則と、起きうる `Err...`
 2. `runner/src/service/`: 手順。使う保存先を interface で宣言する
 3. `runner/src/repository/`: DB の読み書き
-4. `runner/src/controller/`: ハンドラーと、`runner/src/controller/router.go` への登録。新しいエラーは `runner/src/controller/error.go`
+4. `runner/src/controller/`: ハンドラーと、`runner/src/controller/router.go` への登録。新しいエラーは `runner/src/base/web/error.go`
 5. `runner/src/wire.go`: 新しい部品があればつなぐ
 6. `runner/docs/openapi.yaml` と `runner/docs/api.http`
 7. テスト: 各層と、`e2e/`
