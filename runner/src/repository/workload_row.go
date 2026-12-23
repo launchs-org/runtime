@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/launchs-org/runner/base/table"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -76,11 +77,11 @@ func (view workloadView) record() (model.WorkloadRecord, error) {
 	return model.WorkloadRecord{
 		ID: sharedmodel.WorkloadID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name,
 		Type: sharedmodel.WorkloadType(view.Type), Count: view.Count, SpecVersion: view.SpecVersion,
-		RestartGeneration: view.RestartGeneration, Generation: view.Generation, DeleteRequestedAt: utcPointer(view.DeleteRequestedAt),
+		RestartGeneration: view.RestartGeneration, Generation: view.Generation, DeleteRequestedAt: table.UTCPointer(view.DeleteRequestedAt),
 		CreatedAt: view.CreatedAt.UTC(), UpdatedAt: view.UpdatedAt.UTC(),
 		SupersededVersions: view.SupersededVersions, SettledGeneration: view.SettledGeneration,
 		Status: view.Status, Reasons: reasons, ObservedSpecVersion: view.ObservedSpecVersion, ReadyCount: view.ReadyCount, ObservedGeneration: view.ObservedGeneration,
-		ExitCode: view.ExitCode, FinishedAt: utcPointer(view.FinishedAt),
+		ExitCode: view.ExitCode, FinishedAt: table.UTCPointer(view.FinishedAt),
 		TenantDeleting: view.TenantDeleting, HasPorts: view.HasPorts,
 	}, nil
 }

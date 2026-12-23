@@ -1,3 +1,4 @@
+// Package service は、Volume の作成、取得、一覧、容量の変更、削除の手順を組み立てる。
 package service
 
 import (
@@ -5,7 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/volume/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -26,12 +28,12 @@ type VolumeService struct {
 	store  VolumeStore
 	newID  func() (sharedmodel.VolumeID, error)
 	now    func() time.Time
-	limits model.Limits
+	maxGiB int
 }
 
 // NewVolumeService は VolumeService を作る。
-func NewVolumeService(store VolumeStore, newID func() (sharedmodel.VolumeID, error), now func() time.Time, limits model.Limits) *VolumeService {
-	return &VolumeService{store: store, newID: newID, now: now, limits: limits}
+func NewVolumeService(store VolumeStore, newID func() (sharedmodel.VolumeID, error), now func() time.Time, maxGiB int) *VolumeService {
+	return &VolumeService{store: store, newID: newID, now: now, maxGiB: maxGiB}
 }
 
 // Create は、Tenant の中に Volume を作る。クラスタへの反映は reconciler が後で行う。
@@ -40,7 +42,7 @@ func (svc *VolumeService) Create(ctx context.Context, tenantID sharedmodel.Tenan
 	if err != nil {
 		return model.Volume{}, fmt.Errorf("Volume の ID の発行: %w", err)
 	}
-	volume, err := model.NewVolume(id, tenantID, input, svc.limits, svc.now())
+	volume, err := model.NewVolume(id, tenantID, input, svc.maxGiB, svc.now())
 	if err != nil {
 		return model.Volume{}, err
 	}
@@ -62,7 +64,7 @@ func (svc *VolumeService) Get(ctx context.Context, id sharedmodel.VolumeID) (mod
 // List は、Tenant の中の Volume を1ページ分返す。1件多く読んで、続きがあるかを知る。
 func (svc *VolumeService) List(ctx context.Context, tenantID sharedmodel.TenantID, limit int, cursor string) (model.VolumePage, error) {
 	if limit < 1 {
-		return model.VolumePage{}, model.NewInputError("limit", "1 以上にしてください")
+		return model.VolumePage{}, rule.NewInputError("limit", "1 以上にしてください")
 	}
 	var after *model.VolumeCursor
 	if cursor != "" {
@@ -87,7 +89,7 @@ func (svc *VolumeService) List(ctx context.Context, tenantID sharedmodel.TenantI
 // Resize は容量を増やす。
 func (svc *VolumeService) Resize(ctx context.Context, id sharedmodel.VolumeID, size *int) (model.Volume, error) {
 	volume, err := svc.store.Update(ctx, id, func(volume *model.Volume, budget model.VolumeBudget) error {
-		return volume.Resize(size, budget, svc.limits, svc.now())
+		return volume.Resize(size, budget, svc.maxGiB, svc.now())
 	})
 	if err != nil {
 		return model.Volume{}, fmt.Errorf("Volume の容量の変更: %w", err)

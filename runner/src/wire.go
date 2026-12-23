@@ -19,6 +19,10 @@ import (
 	"github.com/launchs-org/runner/registry"
 	"github.com/launchs-org/runner/repository"
 	"github.com/launchs-org/runner/service"
+	volumecontroller "github.com/launchs-org/runner/volume/controller"
+	volumemodel "github.com/launchs-org/runner/volume/model"
+	volumerepository "github.com/launchs-org/runner/volume/repository"
+	volumeservice "github.com/launchs-org/runner/volume/service"
 	"github.com/launchs-org/shared/database"
 	"github.com/launchs-org/shared/httpobserve"
 	"github.com/launchs-org/shared/secret"
@@ -167,7 +171,7 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 			Limiter: service.NewKeyLimiter(cfg.WorkloadKeyRate, cfg.WorkloadKeyBurst, input.now),
 		},
 		controller.Controllers{
-			Volumes:   controller.NewVolumeController(service.NewVolumeService(repository.NewVolumeRepository(db), model.NewVolumeID, input.now, cfg.Limits)),
+			Features:  []controller.Feature{wireVolumes(db, input)},
 			Routes:    controller.NewRouteController(service.NewRouteService(repository.NewRouteRepository(db), model.NewRouteID, input.now)),
 			Tenants:   controller.NewTenantController(tenantService),
 			Workloads: controller.NewWorkloadController(workloadService, cfg.ClusterDomain),
@@ -181,6 +185,12 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	// Shutdown は処理中の要求が終わるのを待つだけなので、追尾はこちらから閉じる
 	server.RegisterOnShutdown(logFollows.Close)
 	return &application{telemetry: monitoring, server: server, followDB: followDB}, nil
+}
+
+// wireVolumes は、Volume の機能を組み立てる。
+func wireVolumes(db *gorm.DB, input settings) controller.Feature {
+	volumes := volumeservice.NewVolumeService(volumerepository.NewVolumeRepository(db), volumemodel.NewVolumeID, input.now, input.cfg.Limits.MaxVolumeGiB)
+	return volumecontroller.NewVolumeController(volumes)
 }
 
 // wireLogFollows は、ログの追尾を組み立てる。接続は専用にし、毎秒の読み込みをトレースの区間にしないよう、

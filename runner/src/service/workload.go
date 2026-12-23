@@ -14,12 +14,12 @@ import (
 type WorkloadStore interface {
 	// Create は、1つのトランザクションの中で Tenant をロックし、Workload の数の上限を確かめ、
 	// Workload と Spec(v1)を保存する。確認と書き込みを分けないので、同時に作っても上限を超えない。
-	// Tenant が無ければ model.ErrTenantNotFound、削除中なら model.ErrTenantDeleting、
+	// Tenant が無ければ rule.ErrTenantNotFound、削除中なら rule.ErrTenantDeleting、
 	// 上限に達していれば model.ErrQuotaExceeded、同じ name があれば model.ErrNameTaken。
 	Create(ctx context.Context, workload model.Workload, spec model.SpecRecord) error
 	// Get は Workload を読む。無ければ model.ErrWorkloadNotFound。
 	Get(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error)
-	// List は、Tenant の中の Workload を作った順に、cursor の続きから最大 limit 件返す。Tenant が無ければ model.ErrTenantNotFound。
+	// List は、Tenant の中の Workload を作った順に、cursor の続きから最大 limit 件返す。Tenant が無ければ rule.ErrTenantNotFound。
 	List(ctx context.Context, tenantID sharedmodel.TenantID, after *model.WorkloadCursor, limit int, names []string) ([]model.Workload, error)
 	// Update は、1つのトランザクションの中で Tenant と Workload の行をロックして読み、change を適用して保存する。
 	// 無ければ model.ErrWorkloadNotFound。change がエラーを返したら、何も保存しない。
@@ -42,7 +42,7 @@ type WorkloadStore interface {
 // TenantReader は、Workload の作成の前に Tenant があるかを確かめる操作(TenantStore の一部)。
 // Tenant が無いか削除中なら、レジストリに問い合わせる前に断るために使う。
 type TenantReader interface {
-	// Get は Tenant を読む。無ければ model.ErrTenantNotFound。
+	// Get は Tenant を読む。無ければ rule.ErrTenantNotFound。
 	Get(ctx context.Context, id sharedmodel.TenantID) (model.Tenant, error)
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -48,7 +49,7 @@ func (mount Mount) ReadOnly() bool { return mount.readOnly }
 // newMounts は、mounts を確かめて作る。path は files と同じ決まりで、mounts どうしと files との重なりも断る。
 func newMounts(list *problemList, prefix string, inputs []MountInput, files []File) []Mount {
 	if len(inputs) > maxMounts {
-		list.add(prefix, fmt.Sprintf("%d 個までにしてください", maxMounts))
+		list.Add(prefix, fmt.Sprintf("%d 個までにしてください", maxMounts))
 		return nil
 	}
 	// 重なりの確認は files と同じなので、置いた場所を File の並びにして使い回す
@@ -57,15 +58,15 @@ func newMounts(list *problemList, prefix string, inputs []MountInput, files []Fi
 	for index, input := range inputs {
 		field := fmt.Sprintf("%s[%d]", prefix, index)
 		valid := true
-		if message := nameProblem(input.Volume); message != "" {
-			list.add(field+".volume", message)
+		if message := rule.Name(input.Volume); message != "" {
+			list.Add(field+".volume", message)
 			valid = false
 		}
 		if message := filePathProblem(input.Path); message != "" {
-			list.add(field+".path", message)
+			list.Add(field+".path", message)
 			valid = false
 		} else if conflict := findPathConflict(taken, input.Path); conflict != "" {
-			list.add(field+".path", conflict)
+			list.Add(field+".path", conflict)
 			valid = false
 		}
 		if valid {

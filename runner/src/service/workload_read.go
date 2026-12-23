@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -17,13 +18,13 @@ func (svc *WorkloadService) Get(ctx context.Context, id sharedmodel.WorkloadID) 
 	return workload, nil
 }
 
-// List は、Tenant の中の Workload を作った順に、1ページ分返す。Tenant が無ければ model.ErrTenantNotFound。
+// List は、Tenant の中の Workload を作った順に、1ページ分返す。Tenant が無ければ rule.ErrTenantNotFound。
 // names が nil でなければ、その name の Workload だけにする(Workload の鍵で読める範囲)。
 // 1件多く読んで、続きがあるかを知る(件数がちょうど limit のときに、空のページを返さないため)。
 func (svc *WorkloadService) List(ctx context.Context, tenantID sharedmodel.TenantID, limit int, cursor string, names []string) (model.WorkloadPage, error) {
 	// 範囲の確認は controller が行うが、0 以下で呼ばれると、続きの位置の計算で範囲外を読んで panic するので、ここでも守る
 	if limit < 1 {
-		return model.WorkloadPage{}, model.NewInputError("limit", "1 以上にしてください")
+		return model.WorkloadPage{}, rule.NewInputError("limit", "1 以上にしてください")
 	}
 	var after *model.WorkloadCursor
 	if cursor != "" {

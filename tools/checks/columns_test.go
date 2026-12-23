@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -80,5 +82,23 @@ func TestCheckColumnWriters_Fields(test *testing.T) {
 				test.Fatalf("%q を含む指摘が1つのはずが %v でした", testCase.wantPart, findings)
 			}
 		})
+	}
+}
+
+// TestCheckColumnWriters_Feature は、機能ごとに分けた repository(src/volume/repository など)も見ることを確かめる。
+func TestCheckColumnWriters_Feature(test *testing.T) {
+	root := columnRepository(test, "\tID string\n\tStatus string\n")
+	if err := os.Mkdir(filepath.Join(root, "runner", "src", "tenant"), 0o750); err != nil {
+		test.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, "runner", "src", "repository"), filepath.Join(root, "runner", "src", "tenant", "repository")); err != nil {
+		test.Fatal(err)
+	}
+	findings, err := checkColumnWriters(root, []string{"runner"})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(findings) != 1 {
+		test.Errorf("書けない列の指摘が1つのはずが %v でした", findings)
 	}
 }

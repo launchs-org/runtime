@@ -91,7 +91,7 @@ runner/
 | API の URL | `runner/src/controller/router.go` |
 | API の入力の形(JSON) | `runner/src/controller/spec_body.go`、`runner/src/controller/workload_body.go` |
 | 入力の検証(範囲、長さ、形) | `runner/src/model/` の、その値のファイル(`runner/src/model/port.go` など) |
-| API のエラーの `code` | `runner/src/controller/error.go` |
+| API のエラーの `code` | `runner/src/base/web/error.go` |
 | API の認証 | `runner/src/controller/auth.go`、`runner/src/model/principal.go` |
 | 「同じ中身か」の比較 | `runner/src/model/spec_compare.go` |
 | Pod の作り方 | `reconciler/src/cluster/workload_manifest.go` |

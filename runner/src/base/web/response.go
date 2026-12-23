@@ -1,5 +1,5 @@
-// Package controller は HTTP の入出力を担当する。手順は service に任せる。
-package controller
+// Package web は、どの機能の controller も使う、HTTP の読み書きと、エラーの応答の形を持つ。特定の機能のことは知らない。
+package web
 
 import (
 	"encoding/json"
@@ -7,8 +7,8 @@ import (
 	"net/http"
 )
 
-// writeJSON は値を JSON にして返す。
-func writeJSON(writer http.ResponseWriter, status int, value any) {
+// WriteJSON は値を JSON にして返す。
+func WriteJSON(writer http.ResponseWriter, status int, value any) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(status)
 	encoder := json.NewEncoder(writer)

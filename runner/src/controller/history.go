@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 )
 
@@ -67,7 +68,7 @@ func (ctrl *HistoryController) listEvents(writer http.ResponseWriter, request *h
 			RestartGeneration: event.RestartGeneration, Reasons: event.Reasons,
 		})
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
+	web.WriteJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": web.NextCursor(page.NextCursor)})
 }
 
 // listExits は GET /api/v1/workloads/{workload_id}/instance-exits。
@@ -93,7 +94,7 @@ func (ctrl *HistoryController) listExits(writer http.ResponseWriter, request *ht
 		}
 		items = append(items, item)
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
+	web.WriteJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": web.NextCursor(page.NextCursor)})
 }
 
 // historyQueryFrom は、パスとクエリから、履歴の一覧の条件を読む。正しくなければ応答を書いて false を返す。
@@ -102,7 +103,7 @@ func historyQueryFrom(writer http.ResponseWriter, request *http.Request) (model.
 	if !ok {
 		return model.HistoryQuery{}, false
 	}
-	limit, ok := listLimit(writer, request, model.DefaultHistoryLimit, model.MaxHistoryLimit)
+	limit, ok := web.ListLimit(writer, request, model.DefaultHistoryLimit, model.MaxHistoryLimit)
 	if !ok {
 		return model.HistoryQuery{}, false
 	}

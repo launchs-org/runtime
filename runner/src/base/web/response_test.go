@@ -1,4 +1,4 @@
-package controller
+package web
 
 import (
 	"net/http/httptest"
@@ -10,7 +10,7 @@ import (
 // Spec の env と files の値は、利用者が書いた文字のまま返したいため。
 func TestWriteJSON_NoHTMLEscape(test *testing.T) {
 	recorder := httptest.NewRecorder()
-	writeJSON(recorder, 200, map[string]string{"value": "<a href=\"x\">&</a>"})
+	WriteJSON(recorder, 200, map[string]string{"value": "<a href=\"x\">&</a>"})
 	body := recorder.Body.String()
 	// エスケープされた書き方(バックスラッシュと u003c など)は、書き間違いを避けるため、文字をつないで作る
 	escaped := []string{"\\" + "u003c", "\\" + "u003e", "\\" + "u0026"}

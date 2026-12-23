@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/launchs-org/runner/base/table"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -61,7 +62,7 @@ func (view routeView) route() model.Route {
 	return model.RestoreRoute(model.RouteRecord{
 		ID: sharedmodel.RouteID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Host: view.Host, Path: view.Path,
 		WorkloadID: sharedmodel.WorkloadID(view.WorkloadID), Port: view.Port, Generation: view.Generation,
-		DeleteRequestedAt: utcPointer(view.DeleteRequestedAt), CreatedAt: view.CreatedAt.UTC(), UpdatedAt: view.UpdatedAt.UTC(),
+		DeleteRequestedAt: table.UTCPointer(view.DeleteRequestedAt), CreatedAt: view.CreatedAt.UTC(), UpdatedAt: view.UpdatedAt.UTC(),
 		Status: view.Status, Reason: view.Reason, ObservedGeneration: view.ObservedGeneration, TenantDeleting: view.TenantDeleting,
 	})
 }
@@ -158,7 +159,7 @@ func checkRouteTarget(tx *gorm.DB, route model.Route) error {
 	err := tx.Table("workloads").Select("id").Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).
 		Where("id = ? AND tenant_id = ?", record.WorkloadID.String(), record.TenantID.String()).Take(&locked).Error
 	if err != nil {
-		return missingAs(err, model.ErrWorkloadNotFound, "workloads のロック")
+		return table.MissingAs(err, model.ErrWorkloadNotFound, "workloads のロック")
 	}
 	var view workloadView
 	err = workloadQuery(tx).Where("w.id = ?", locked.ID).Take(&view).Error
@@ -180,12 +181,12 @@ func checkRouteTarget(tx *gorm.DB, route model.Route) error {
 func (repo *RouteRepository) Get(ctx context.Context, id sharedmodel.RouteID) (model.Route, error) {
 	var view routeView
 	if err := routeQuery(repo.db.WithContext(ctx)).Where("r.id = ?", id.String()).Take(&view).Error; err != nil {
-		return model.Route{}, missingAs(err, model.ErrRouteNotFound, "routes の読み込み")
+		return model.Route{}, table.MissingAs(err, model.ErrRouteNotFound, "routes の読み込み")
 	}
 	return view.route(), nil
 }
 
-// List は、条件に合う Route を、作った順に cursor の続きから最大 Limit 件読む。Tenant が無ければ model.ErrTenantNotFound。
+// List は、条件に合う Route を、作った順に cursor の続きから最大 Limit 件読む。Tenant が無ければ rule.ErrTenantNotFound。
 func (repo *RouteRepository) List(ctx context.Context, query model.RouteQuery) ([]model.Route, error) {
 	db := repo.db.WithContext(ctx)
 	if _, err := readTenant(db, query.TenantID); err != nil {

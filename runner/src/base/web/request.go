@@ -1,4 +1,4 @@
-package controller
+package web
 
 import (
 	"encoding/json"
@@ -16,34 +16,34 @@ import (
 // 上限が無いと、大きな本文でメモリを使い切られるため。
 const maxRequestBytes = 2 << 20
 
-// requestError は本文を読むときの失敗。HTTP の番号とエラーの code を持つ。
-type requestError struct {
+// RequestError は本文を読むときの失敗。HTTP の番号とエラーの code を持つ。
+type RequestError struct {
 	status  int
 	code    string
 	message string
-	details []fieldDetail
+	details []FieldDetail
 }
 
 // Error はエラーの文を返す(error の interface を満たすため)。
-func (err *requestError) Error() string {
+func (err *RequestError) Error() string {
 	return err.message
 }
 
-// write はこの失敗をエラーの応答として返す。
-func (err *requestError) write(writer http.ResponseWriter) {
-	writeError(writer, err.status, err.code, err.message, err.details...)
+// Write はこの失敗をエラーの応答として返す。
+func (err *RequestError) Write(writer http.ResponseWriter) {
+	WriteError(writer, err.status, err.code, err.message, err.details...)
 }
 
-// decodeJSON は本文の JSON を target に読み込む。
+// DecodeJSON は本文の JSON を target に読み込む。
 //
 //   - Content-Type が application/json でなければ 415
 //   - 壊れた JSON、知らない項目、型の違い、2つ以上の値、大きすぎる本文は 400
 //
 // 知らない項目を断るのは、PaaS が項目名を書き間違えたときに、黙って無視されないようにするため。
-func decodeJSON(writer http.ResponseWriter, request *http.Request, target any) *requestError {
+func DecodeJSON(writer http.ResponseWriter, request *http.Request, target any) *RequestError {
 	mediaType, _, err := mime.ParseMediaType(request.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
-		return &requestError{status: http.StatusUnsupportedMediaType, code: codeUnsupportedMediaType, message: "Content-Type は application/json にしてください"}
+		return &RequestError{status: http.StatusUnsupportedMediaType, code: CodeUnsupportedMediaType, message: "Content-Type は application/json にしてください"}
 	}
 
 	decoder := json.NewDecoder(http.MaxBytesReader(writer, request.Body, maxRequestBytes))
@@ -53,7 +53,7 @@ func decodeJSON(writer http.ResponseWriter, request *http.Request, target any) *
 	}
 	// 1つの値の後ろに、さらに何かが続いていたら断る
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return &requestError{status: http.StatusBadRequest, code: codeInvalidRequest, message: "本文には JSON の値を1つだけ書いてください"}
+		return &RequestError{status: http.StatusBadRequest, code: CodeInvalidRequest, message: "本文には JSON の値を1つだけ書いてください"}
 	}
 	return nil
 }
@@ -79,9 +79,9 @@ func describeKind(kind reflect.Type) string {
 }
 
 // describeDecodeError は JSON の読み込みの失敗を、PaaS に分かる説明にする。
-func describeDecodeError(err error) *requestError {
-	invalid := func(message string, details ...fieldDetail) *requestError {
-		return &requestError{status: http.StatusBadRequest, code: codeInvalidRequest, message: message, details: details}
+func describeDecodeError(err error) *RequestError {
+	invalid := func(message string, details ...FieldDetail) *RequestError {
+		return &RequestError{status: http.StatusBadRequest, code: CodeInvalidRequest, message: message, details: details}
 	}
 
 	var syntaxError *json.SyntaxError
@@ -96,11 +96,11 @@ func describeDecodeError(err error) *requestError {
 		return invalid("本文が空です")
 	case errors.As(err, &typeError):
 		// Go の型の名前は応答に出さない(内部の名前が見えるため)。JSON の言葉にする
-		return invalid("値の型が違います", fieldDetail{Field: typeError.Field, Message: describeKind(typeError.Type) + "にしてください"})
+		return invalid("値の型が違います", FieldDetail{Field: typeError.Field, Message: describeKind(typeError.Type) + "にしてください"})
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
 		// encoding/json は知らない項目を専用の型で返さないので、決まった文言から項目名を取り出す
 		field := strings.Trim(strings.TrimPrefix(err.Error(), "json: unknown field "), `"`)
-		return invalid("知らない項目があります", fieldDetail{Field: field, Message: "この項目はありません"})
+		return invalid("知らない項目があります", FieldDetail{Field: field, Message: "この項目はありません"})
 	default:
 		return invalid("本文が JSON として読めません")
 	}

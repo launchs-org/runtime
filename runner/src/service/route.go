@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -62,7 +63,7 @@ func (svc *RouteService) Get(ctx context.Context, id sharedmodel.RouteID) (model
 func (svc *RouteService) List(ctx context.Context, query model.RouteQuery, cursor string) (model.RoutePage, error) {
 	limit := query.Limit
 	if limit < 1 {
-		return model.RoutePage{}, model.NewInputError("limit", "1 以上にしてください")
+		return model.RoutePage{}, rule.NewInputError("limit", "1 以上にしてください")
 	}
 	if cursor != "" {
 		decoded, err := model.DecodeRouteCursor(cursor)

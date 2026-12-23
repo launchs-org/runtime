@@ -98,7 +98,7 @@ func hasLongElement(raw string) bool {
 // (ファイルとディレクトリが同じ場所に要るので、コンテナが起動しない)。
 func newFiles(list *problemList, prefix string, inputs []FileInput) []File {
 	if len(inputs) > maxFiles {
-		list.add(prefix, fmt.Sprintf("%d 個までにしてください", maxFiles))
+		list.Add(prefix, fmt.Sprintf("%d 個までにしてください", maxFiles))
 		return nil
 	}
 	files := make([]File, 0, len(inputs))
@@ -106,15 +106,15 @@ func newFiles(list *problemList, prefix string, inputs []FileInput) []File {
 		field := fmt.Sprintf("%s[%d]", prefix, index)
 		valid := true
 		if message := filePathProblem(input.Path); message != "" {
-			list.add(field+".path", message)
+			list.Add(field+".path", message)
 			valid = false
 		} else if conflict := findPathConflict(files, input.Path); conflict != "" {
-			list.add(field+".path", conflict)
+			list.Add(field+".path", conflict)
 			valid = false
 		}
 		content, message := requiredValue(input.Content, 0)
 		if message != "" {
-			list.add(field+".content", message)
+			list.Add(field+".content", message)
 			valid = false
 		}
 		if valid {

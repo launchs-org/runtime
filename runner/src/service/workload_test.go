@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
@@ -307,17 +308,17 @@ func TestWorkloadService_CreateRejects(test *testing.T) {
 		check        func(err error) bool
 	}{
 		{"入力が不正なら、Tenant にもレジストリにも触れない", func(_ *workloadFixture, input *model.WorkloadInput) { input.Name = "BAD" }, 0, 0,
-			func(err error) bool { var target *model.InputError; return errors.As(err, &target) }},
-		{"Tenant が無ければ、レジストリに問い合わせずに 404", func(fixture *workloadFixture, _ *model.WorkloadInput) { fixture.tenants.err = model.ErrTenantNotFound }, 1, 0,
-			func(err error) bool { return errors.Is(err, model.ErrTenantNotFound) }},
+			func(err error) bool { var target *rule.InputError; return errors.As(err, &target) }},
+		{"Tenant が無ければ、レジストリに問い合わせずに 404", func(fixture *workloadFixture, _ *model.WorkloadInput) { fixture.tenants.err = rule.ErrTenantNotFound }, 1, 0,
+			func(err error) bool { return errors.Is(err, rule.ErrTenantNotFound) }},
 		{"Tenant が削除中なら、レジストリに問い合わせずに 409", func(fixture *workloadFixture, _ *model.WorkloadInput) {
 			fixture.tenants.tenant = model.RestoreTenant(model.TenantRecord{DeleteRequestedAt: &deleted})
-		}, 1, 0, func(err error) bool { return errors.Is(err, model.ErrTenantDeleting) }},
+		}, 1, 0, func(err error) bool { return errors.Is(err, rule.ErrTenantDeleting) }},
 		{"イメージが無ければ image_not_found", func(fixture *workloadFixture, _ *model.WorkloadInput) { fixture.images.err = model.ErrImageNotFound }, 1, 1,
 			func(err error) bool { return errors.Is(err, model.ErrImageNotFound) }},
 		{"イメージの書き方が不正なら、spec.image の入力の不正になる", func(fixture *workloadFixture, _ *model.WorkloadInput) { fixture.images.err = model.ErrInvalidImage }, 1, 1,
 			func(err error) bool {
-				var target *model.InputError
+				var target *rule.InputError
 				return errors.As(err, &target) && target.Problems[0].Field == "spec.image"
 			}},
 		{"レジストリに問い合わせられなければ registry_unavailable", func(fixture *workloadFixture, _ *model.WorkloadInput) {
@@ -347,7 +348,7 @@ func TestWorkloadService_CreateRejects(test *testing.T) {
 
 // TestWorkloadService_CreateStoreErrors は、保存の失敗(同じ name、上限)がそのまま伝わることを確かめる。
 func TestWorkloadService_CreateStoreErrors(test *testing.T) {
-	for _, want := range []error{model.ErrNameTaken, model.ErrQuotaExceeded, model.ErrTenantDeleting} {
+	for _, want := range []error{model.ErrNameTaken, model.ErrQuotaExceeded, rule.ErrTenantDeleting} {
 		fixture := newWorkloadFixture(test)
 		fixture.store.failWith = want
 		if _, err := fixture.svc.Create(test.Context(), testTenantID, validInput()); !errors.Is(err, want) {
@@ -382,7 +383,7 @@ func TestWorkloadService_Scale(test *testing.T) {
 	if scaled.SpecVersion() != 1 {
 		test.Error("台数を変えても Spec は作らないはずです")
 	}
-	var inputErr *model.InputError
+	var inputErr *rule.InputError
 	for _, bad := range []*int{nil, intPtr(-1), intPtr(101)} {
 		if _, err := fixture.svc.Scale(test.Context(), created.ID(), bad); !errors.As(err, &inputErr) {
 			test.Errorf("範囲外は InputError のはずが %v でした", err)
@@ -450,11 +451,11 @@ func TestWorkloadService_ListRejects(test *testing.T) {
 	if _, err := fixture.svc.List(test.Context(), testTenantID, 0, "", nil); err == nil {
 		test.Error("limit 0 は断るはずです")
 	}
-	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, "broken", nil); !errors.Is(err, model.ErrInvalidCursor) {
+	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, "broken", nil); !errors.Is(err, rule.ErrInvalidCursor) {
 		test.Errorf("壊れた cursor は ErrInvalidCursor のはずが %v でした", err)
 	}
-	fixture.store.failWith = model.ErrTenantNotFound
-	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, "", nil); !errors.Is(err, model.ErrTenantNotFound) {
+	fixture.store.failWith = rule.ErrTenantNotFound
+	if _, err := fixture.svc.List(test.Context(), testTenantID, 2, "", nil); !errors.Is(err, rule.ErrTenantNotFound) {
 		test.Errorf("Tenant が無ければ ErrTenantNotFound のはずが %v でした", err)
 	}
 }
@@ -465,7 +466,7 @@ func TestWorkloadService_ListSpecsRejects(test *testing.T) {
 	if _, err := fixture.svc.ListSpecs(test.Context(), "id", 0, ""); err == nil {
 		test.Error("limit 0 は断るはずです")
 	}
-	if _, err := fixture.svc.ListSpecs(test.Context(), "id", 2, "broken"); !errors.Is(err, model.ErrInvalidCursor) {
+	if _, err := fixture.svc.ListSpecs(test.Context(), "id", 2, "broken"); !errors.Is(err, rule.ErrInvalidCursor) {
 		test.Errorf("壊れた cursor は ErrInvalidCursor のはずが %v でした", err)
 	}
 }

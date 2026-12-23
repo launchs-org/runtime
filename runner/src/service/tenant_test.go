@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -41,7 +42,7 @@ func (fake *fakeTenantStore) Get(_ context.Context, id sharedmodel.TenantID) (mo
 			return tenant, nil
 		}
 	}
-	return model.Tenant{}, model.ErrTenantNotFound
+	return model.Tenant{}, rule.ErrTenantNotFound
 }
 
 // List は、受け取った cursor と件数を記録して、cursor の次から返す。
@@ -80,7 +81,7 @@ func (fake *fakeTenantStore) Update(_ context.Context, id sharedmodel.TenantID, 
 		fake.tenants[index] = updated
 		return updated, nil
 	}
-	return model.Tenant{}, model.ErrTenantNotFound
+	return model.Tenant{}, rule.ErrTenantNotFound
 }
 
 // newTestTenantService は、ID が連番の UUID(cursor が UUID を求めるため)に決まり、時計が止まった service を作る。
@@ -119,7 +120,7 @@ func TestTenantService_Create(test *testing.T) {
 			quota model.QuotaInput
 		}{{"", model.QuotaInput{}}, {"ok", model.QuotaInput{Workloads: intPointer(-1)}}} {
 			store := &fakeTenantStore{}
-			var inputErr *model.InputError
+			var inputErr *rule.InputError
 			if _, err := newTestTenantService(store).Create(test.Context(), input.name, input.quota); !errors.As(err, &inputErr) {
 				test.Errorf("InputError のはずが %v でした", err)
 			}
@@ -156,7 +157,7 @@ func TestTenantService_Get(test *testing.T) {
 	if got, err := svc.Get(test.Context(), created.ID()); err != nil || got.Name() != "org-1" {
 		test.Errorf("取得できるはずが %v、%v でした", got, err)
 	}
-	if _, err := svc.Get(test.Context(), "none"); !errors.Is(err, model.ErrTenantNotFound) {
+	if _, err := svc.Get(test.Context(), "none"); !errors.Is(err, rule.ErrTenantNotFound) {
 		test.Errorf("ErrTenantNotFound のはずが %v でした", err)
 	}
 	if _, err := svc.Delete(test.Context(), created.ID()); err != nil {
@@ -178,17 +179,17 @@ func TestTenantService_Update(test *testing.T) {
 	if err != nil || updated.Name() != "renamed" || updated.Quota().CPUMillis != 2000 {
 		test.Errorf("name だけが変わるはずが %v、%v でした", updated.Record(), err)
 	}
-	var inputErr *model.InputError
+	var inputErr *rule.InputError
 	if _, err := svc.Update(test.Context(), created.ID(), model.TenantChange{}); !errors.As(err, &inputErr) {
 		test.Errorf("何も送らなければ InputError のはずが %v でした", err)
 	}
-	if _, err := svc.Update(test.Context(), "none", model.TenantChange{Name: &name}); !errors.Is(err, model.ErrTenantNotFound) {
+	if _, err := svc.Update(test.Context(), "none", model.TenantChange{Name: &name}); !errors.Is(err, rule.ErrTenantNotFound) {
 		test.Errorf("ErrTenantNotFound のはずが %v でした", err)
 	}
 	if _, err := svc.Delete(test.Context(), created.ID()); err != nil {
 		test.Fatal(err)
 	}
-	if _, err := svc.Update(test.Context(), created.ID(), model.TenantChange{Name: &name}); !errors.Is(err, model.ErrTenantDeleting) {
+	if _, err := svc.Update(test.Context(), created.ID(), model.TenantChange{Name: &name}); !errors.Is(err, rule.ErrTenantDeleting) {
 		test.Errorf("削除中は ErrTenantDeleting のはずが %v でした", err)
 	}
 }
@@ -206,7 +207,7 @@ func TestTenantService_Delete(test *testing.T) {
 	if again, err := svc.Delete(test.Context(), created.ID()); err != nil || !again.Record().DeleteRequestedAt.Equal(*first.Record().DeleteRequestedAt) {
 		test.Errorf("2 回目も成功し、時刻は変わらないはずが %v でした", err)
 	}
-	if _, err := svc.Delete(test.Context(), "none"); !errors.Is(err, model.ErrTenantNotFound) {
+	if _, err := svc.Delete(test.Context(), "none"); !errors.Is(err, rule.ErrTenantNotFound) {
 		test.Errorf("ErrTenantNotFound のはずが %v でした", err)
 	}
 	store.failWith = errors.New("DB が落ちました")
@@ -247,10 +248,10 @@ func TestTenantService_ListEdges(test *testing.T) {
 	if err != nil || len(exact.Items) != 3 || exact.NextCursor != "" {
 		test.Errorf("件数がちょうど limit のときは続きが無いはずが %q、%v でした", exact.NextCursor, err)
 	}
-	if _, err := svc.List(test.Context(), 2, "broken"); !errors.Is(err, model.ErrInvalidCursor) {
+	if _, err := svc.List(test.Context(), 2, "broken"); !errors.Is(err, rule.ErrInvalidCursor) {
 		test.Errorf("壊れた cursor は ErrInvalidCursor のはずが %v でした", err)
 	}
-	var inputErr *model.InputError
+	var inputErr *rule.InputError
 	if _, err := svc.List(test.Context(), 0, ""); !errors.As(err, &inputErr) {
 		test.Errorf("limit が 0 なら InputError のはずが %v でした", err)
 	}

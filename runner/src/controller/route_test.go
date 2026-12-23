@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -73,7 +74,7 @@ func TestRouteController_API(test *testing.T) {
 		{"job", http.MethodPost, many, `{}`, model.ErrRouteTargetIsJob, http.StatusConflict, "route_target_not_long_running"},
 		{"向け先が無い", http.MethodPost, many, `{}`, model.ErrWorkloadNotFound, http.StatusNotFound, "Workload"},
 		{"向け先が削除中", http.MethodPost, many, `{}`, model.ErrWorkloadDeleting, http.StatusConflict, "deleting"},
-		{"一覧の Tenant が無い", http.MethodGet, many, "", model.ErrTenantNotFound, http.StatusNotFound, "not_found"},
+		{"一覧の Tenant が無い", http.MethodGet, many, "", rule.ErrTenantNotFound, http.StatusNotFound, "not_found"},
 		{"一覧の limit", http.MethodGet, many + "?limit=0", "", nil, http.StatusBadRequest, "limit"},
 		{"一覧の workload_id", http.MethodGet, many + "?workload_id=x", "", nil, http.StatusBadRequest, "workload_id"},
 	}
@@ -82,7 +83,7 @@ func TestRouteController_API(test *testing.T) {
 			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
 				Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
 				Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(&fakeLogService{}, nil, nil),
-				Volumes: NewVolumeController(&fakeVolumeService{}), Routes: NewRouteController(&fakeRouteService{err: testCase.err}),
+				Routes: NewRouteController(&fakeRouteService{err: testCase.err}),
 			})
 			request := httptest.NewRequestWithContext(test.Context(), testCase.method, testCase.path, strings.NewReader(testCase.body))
 			request.Header.Set("Authorization", "Bearer "+testToken)

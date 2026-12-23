@@ -69,6 +69,10 @@ def e2e_of(path, read):
         return []
     if path.startswith(("logger/src/", "fluent-bit/")):
         return FEATURES["log"]
+    # 機能ごとに分けたパッケージ(src/volume/service/... など)は、中のどのファイルでもその機能だけ
+    packaged = re.match(r"^[a-z]+/src/([a-z_]+)/(?:controller|service|model|repository|cluster)/[a-z_]+\.go$", path)
+    if packaged:
+        return FEATURES.get(packaged.group(1))
     layered = re.match(r"^[a-z]+/src/(?:controller|service|model|repository|cluster)/([a-z_]+)\.go$", path)
     if layered:
         for prefix, tests in FEATURES.items():

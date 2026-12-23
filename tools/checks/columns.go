@@ -104,11 +104,16 @@ func checkColumnWriters(root string, services []string) ([]finding, error) {
 	}
 	var findings []finding
 	for _, service := range services {
-		pattern := filepath.Join(root, service, "src", "repository", "*.go")
-		files, err := filepath.Glob(pattern)
+		files, err := filepath.Glob(filepath.Join(root, service, "src", "repository", "*.go"))
 		if err != nil {
 			return nil, fmt.Errorf("repository の検索: %w", err)
 		}
+		// 機能ごとに分けたもの(src/volume/repository など)
+		featureFiles, err := filepath.Glob(filepath.Join(root, service, "src", "*", "repository", "*.go"))
+		if err != nil {
+			return nil, fmt.Errorf("機能の repository の検索: %w", err)
+		}
+		files = append(files, featureFiles...)
 		for _, path := range files {
 			if strings.HasSuffix(path, "_test.go") {
 				continue

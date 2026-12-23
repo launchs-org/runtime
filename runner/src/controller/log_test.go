@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -56,8 +57,8 @@ func TestLogController_List(test *testing.T) {
 		{name: "limit が範囲の外", path: "/api/v1/workloads/" + id + "/logs?limit=10001", status: http.StatusBadRequest, want: []string{"limit"}},
 		{name: "Tenant の limit が範囲の外", path: "/api/v1/tenants/" + id + "/logs?limit=0", status: http.StatusBadRequest, want: []string{"limit"}},
 		{name: "Workload が無い", path: "/api/v1/workloads/" + id + "/logs", err: model.ErrWorkloadNotFound, status: http.StatusNotFound},
-		{name: "Tenant が無い", path: "/api/v1/tenants/" + id + "/logs", err: model.ErrTenantNotFound, status: http.StatusNotFound},
-		{name: "cursor が不正", path: "/api/v1/workloads/" + id + "/logs", err: model.ErrInvalidCursor, status: http.StatusBadRequest, want: []string{"cursor"}},
+		{name: "Tenant が無い", path: "/api/v1/tenants/" + id + "/logs", err: rule.ErrTenantNotFound, status: http.StatusNotFound},
+		{name: "cursor が不正", path: "/api/v1/workloads/" + id + "/logs", err: rule.ErrInvalidCursor, status: http.StatusBadRequest, want: []string{"cursor"}},
 		{name: "ID の形でない", path: "/api/v1/workloads/x/logs", status: http.StatusNotFound},
 		{name: "Tenant の ID の形でない", path: "/api/v1/tenants/x/logs", status: http.StatusNotFound},
 	}
@@ -65,7 +66,7 @@ func TestLogController_List(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			fake := &fakeLogService{err: testCase.err}
 			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
-				Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
+				Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
 				Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(fake, nil, time.Now),
 			})
 			request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, testCase.path, nil)

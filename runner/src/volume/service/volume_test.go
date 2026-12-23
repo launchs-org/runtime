@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/volume/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -51,7 +51,7 @@ func (fake *fakeVolumes) Update(_ context.Context, _ sharedmodel.VolumeID, chang
 // TestVolumeService_Operations は、作成、取得、一覧の区切り、容量の変更、削除を確かめる。
 func TestVolumeService_Operations(test *testing.T) {
 	fake := &fakeVolumes{}
-	svc := NewVolumeService(fake, model.NewVolumeID, func() time.Time { return time.Unix(10, 0) }, model.Limits{MaxVolumeGiB: 100})
+	svc := NewVolumeService(fake, model.NewVolumeID, func() time.Time { return time.Unix(10, 0) }, 100)
 	size := 5
 	for _, name := range []string{"one", "two"} {
 		if _, err := svc.Create(test.Context(), "t-1", model.VolumeInput{Name: name, SizeGiB: &size}); err != nil {
@@ -81,7 +81,7 @@ func TestVolumeService_Operations(test *testing.T) {
 func TestVolumeService_Errors(test *testing.T) {
 	failure := errors.New("DB の失敗")
 	fake := &fakeVolumes{err: failure}
-	svc := NewVolumeService(fake, model.NewVolumeID, time.Now, model.Limits{MaxVolumeGiB: 100})
+	svc := NewVolumeService(fake, model.NewVolumeID, time.Now, 100)
 	size := 1
 	checks := map[string]func() error{
 		"作成": func() error {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -70,7 +71,7 @@ func (fake *fakeAccess) EndFollow(string) { fake.follows-- }
 func callWithKey(test *testing.T, access *fakeAccess, workloads *fakeWorkloadService, token, target string) *httptest.ResponseRecorder {
 	test.Helper()
 	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: access, Authorizer: access, Limiter: access}, Controllers{
-		Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(workloads, model.ClusterDomain{}),
+		Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(workloads, model.ClusterDomain{}),
 		Routes: NewRouteController(nil), Instances: NewInstanceController(&fakeInstanceService{}), History: NewHistoryController(&fakeHistoryService{}),
 		Logs: NewLogController(&fakeLogService{}, &fakeFollowService{}, time.Now),
 	})
@@ -129,7 +130,7 @@ func TestAccess_WorkloadKeyRoutes(test *testing.T) {
 			access := &fakeAccess{principal: newWorkloadPrincipal()}
 			recorder := callWithKey(test, access, &fakeWorkloadService{workload: newFakeWorkload(test)}, workloadToken, testCase.method+" "+testCase.path)
 			if testCase.action == "" {
-				if recorder.Code != http.StatusForbidden || decodeError(test, recorder).Code != codeForbidden || len(access.actions) != 0 {
+				if recorder.Code != http.StatusForbidden || decodeError(test, recorder).Code != web.CodeForbidden || len(access.actions) != 0 {
 					test.Errorf("403 のはずが %d でした", recorder.Code)
 				}
 				return
@@ -184,7 +185,7 @@ func TestAccess_Limits(test *testing.T) {
 		if recorder.Code != testCase.status {
 			test.Errorf("%s: %d のはずが %d でした", testCase.name, testCase.status, recorder.Code)
 		}
-		if testCase.status == http.StatusTooManyRequests && (recorder.Header().Get("Retry-After") != "7" || decodeError(test, recorder).Code != codeRateLimited) {
+		if testCase.status == http.StatusTooManyRequests && (recorder.Header().Get("Retry-After") != "7" || decodeError(test, recorder).Code != web.CodeRateLimited) {
 			test.Errorf("Retry-After と rate_limited を返すはずが %v でした", recorder.Header())
 		}
 	}

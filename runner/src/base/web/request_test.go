@@ -1,6 +1,7 @@
-package controller
+package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -40,7 +41,7 @@ func TestRequest_DecodeJSON(test *testing.T) {
 			}
 			recorder := httptest.NewRecorder()
 			var target sample
-			decodeErr := decodeJSON(recorder, request, &target)
+			decodeErr := DecodeJSON(recorder, request, &target)
 
 			if testCase.wantStatus == 0 {
 				if decodeErr != nil {
@@ -61,11 +62,27 @@ func TestRequest_DecodeJSON(test *testing.T) {
 			}
 
 			// 応答にしたときも、決まったエラーの形になる
-			decodeErr.write(recorder)
+			decodeErr.Write(recorder)
 			if recorder.Code != testCase.wantStatus {
 				test.Errorf("応答の番号が %d のはずが %d でした", testCase.wantStatus, recorder.Code)
 			}
 			decodeError(test, recorder)
 		})
 	}
+}
+
+// decodeError は応答の本文をエラーの形として読む。形が違えばテストを失敗にする。
+func decodeError(test *testing.T, recorder *httptest.ResponseRecorder) ErrorContent {
+	test.Helper()
+	if contentType := recorder.Header().Get("Content-Type"); contentType != "application/json" {
+		test.Fatalf("Content-Type が application/json のはずが %q でした", contentType)
+	}
+	var body ErrorBody
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		test.Fatalf("エラーの形で読めません: %v(%s)", err, recorder.Body.String())
+	}
+	if body.Error.Code == "" || body.Error.Message == "" {
+		test.Fatalf("code と message が入っていません: %s", recorder.Body.String())
+	}
+	return body.Error
 }

@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/launchs-org/migration/testdb"
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	"github.com/launchs-org/shared/database"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -60,7 +61,7 @@ func TestTenantRepository_Create(test *testing.T) {
 	if err := db.Raw("SELECT namespace FROM tenants WHERE id = ?", tenant.ID().String()).Scan(&namespace).Error; err != nil || namespace != "t-"+tenant.ID().String() {
 		test.Errorf("namespace が t- + ID のはずが %q、%v でした", namespace, err)
 	}
-	if _, err := repo.Get(test.Context(), "00000000-0000-7000-8000-000000000000"); !errors.Is(err, model.ErrTenantNotFound) {
+	if _, err := repo.Get(test.Context(), "00000000-0000-7000-8000-000000000000"); !errors.Is(err, rule.ErrTenantNotFound) {
 		test.Errorf("無ければ ErrTenantNotFound のはずが %v でした", err)
 	}
 	if err := repo.Create(test.Context(), tenant); err == nil {
@@ -112,7 +113,7 @@ func TestTenantRepository_UpdateRollback(test *testing.T) {
 	if _, err := repo.Update(test.Context(), tenant.ID(), func(*model.Tenant) error { return boom }); !errors.Is(err, boom) {
 		test.Errorf("変更のエラーがそのまま返るはずが %v でした", err)
 	}
-	if _, err := repo.Update(test.Context(), "00000000-0000-7000-8000-000000000000", func(*model.Tenant) error { return nil }); !errors.Is(err, model.ErrTenantNotFound) {
+	if _, err := repo.Update(test.Context(), "00000000-0000-7000-8000-000000000000", func(*model.Tenant) error { return nil }); !errors.Is(err, rule.ErrTenantNotFound) {
 		test.Errorf("無ければ ErrTenantNotFound のはずが %v でした", err)
 	}
 	got, _ := repo.Get(test.Context(), tenant.ID())

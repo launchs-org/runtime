@@ -1,3 +1,4 @@
+// Package controller は HTTP の入出力を担当する。手順は service に任せる。
 package controller
 
 import (
@@ -7,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -89,7 +91,7 @@ func (access Access) limitFollow(next http.HandlerFunc) http.HandlerFunc {
 		keyID := principalFrom(request.Context()).KeyID()
 		if !access.Limiter.StartFollow(keyID) {
 			writer.Header().Set("Retry-After", followRetryAfter)
-			writeError(writer, http.StatusTooManyRequests, codeRateLimited, "この鍵での同時のログの追尾が多すぎます")
+			web.WriteError(writer, http.StatusTooManyRequests, web.CodeRateLimited, "この鍵での同時のログの追尾が多すぎます")
 			return
 		}
 		defer access.Limiter.EndFollow(keyID)
@@ -115,7 +117,7 @@ func (access Access) requireAuth(paas, workloadKey http.Handler) http.Handler {
 		}
 		if seconds, allowed := access.Limiter.Allow(principal.KeyID()); !allowed {
 			writer.Header().Set("Retry-After", strconv.Itoa(seconds))
-			writeError(writer, http.StatusTooManyRequests, codeRateLimited, "呼び出し回数の上限を超えました。Retry-After の秒数を待ってください")
+			web.WriteError(writer, http.StatusTooManyRequests, web.CodeRateLimited, "呼び出し回数の上限を超えました。Retry-After の秒数を待ってください")
 			return
 		}
 		workloadKey.ServeHTTP(writer, authorized)
@@ -137,12 +139,12 @@ func (access Access) authenticate(writer http.ResponseWriter, request *http.Requ
 		unauthorized(writer)
 	default:
 		// DB を読めないのを 401 にすると、正しい鍵を捨てさせてしまう
-		writeTenantError(request.Context(), writer, err)
+		web.WriteCommonError(request.Context(), writer, err)
 	}
 	return model.Principal{}, false
 }
 
 // forbidden は、Workload の鍵では使えない API に 403 を返す。
 func forbidden(writer http.ResponseWriter, _ *http.Request) {
-	writeError(writer, http.StatusForbidden, codeForbidden, "この操作の権限がありません")
+	web.WriteError(writer, http.StatusForbidden, web.CodeForbidden, "この操作の権限がありません")
 }

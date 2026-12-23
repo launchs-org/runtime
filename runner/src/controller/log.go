@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -62,7 +63,7 @@ func (ctrl *LogController) listByWorkload(writer http.ResponseWriter, request *h
 
 // listByTenant は GET /api/v1/tenants/{tenant_id}/logs。
 func (ctrl *LogController) listByTenant(writer http.ResponseWriter, request *http.Request) {
-	id, ok := tenantIDFrom(writer, request)
+	id, ok := web.TenantIDFrom(writer, request)
 	if !ok {
 		return
 	}
@@ -74,7 +75,7 @@ func (ctrl *LogController) listByTenant(writer http.ResponseWriter, request *htt
 	input.Follow = ""
 	page, err := ctrl.logs.ListByTenant(request.Context(), id, input)
 	if err != nil {
-		writeTenantError(request.Context(), writer, err)
+		web.WriteCommonError(request.Context(), writer, err)
 		return
 	}
 	writeLogPage(writer, page, true)
@@ -82,7 +83,7 @@ func (ctrl *LogController) listByTenant(writer http.ResponseWriter, request *htt
 
 // logInputFrom は、クエリから絞り込みの値を読む。値の確認は model が行う。
 func logInputFrom(writer http.ResponseWriter, request *http.Request) (model.LogQueryInput, bool) {
-	limit, ok := listLimit(writer, request, model.DefaultLogLimit, model.MaxLogLimit)
+	limit, ok := web.ListLimit(writer, request, model.DefaultLogLimit, model.MaxLogLimit)
 	if !ok {
 		return model.LogQueryInput{}, false
 	}
@@ -100,7 +101,7 @@ func writeLogPage(writer http.ResponseWriter, page model.LogPage, withWorkloadID
 	for _, entry := range page.Items {
 		items = append(items, newLogResponse(entry, withWorkloadID))
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
+	web.WriteJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": web.NextCursor(page.NextCursor)})
 }
 
 // newLogResponse は、ログの1行を応答の形にする。

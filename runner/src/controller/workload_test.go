@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
@@ -145,7 +147,7 @@ type testRequest struct {
 func callWorkloadAPI(test *testing.T, fake *fakeWorkloadService, instances *fakeInstanceService, call testRequest) *httptest.ResponseRecorder {
 	test.Helper()
 	health := NewHealthController(fakePinger{}, fakePinger{})
-	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(fake, model.ClusterDomain{}), Instances: NewInstanceController(instances)})
+	router := NewRouter(health, Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(fake, model.ClusterDomain{}), Instances: NewInstanceController(instances)})
 	request := httptest.NewRequestWithContext(test.Context(), call.method, call.path, strings.NewReader(call.body))
 	request.Header.Set("Authorization", "Bearer "+testToken)
 	if call.body != "" {
@@ -244,18 +246,18 @@ func TestWorkloadController_CreateRejects(test *testing.T) {
 		wantField  string
 		wantCalled bool
 	}{
-		{"知らない項目は 400", `{"name":"api","extra":1}`, nil, 400, codeInvalidRequest, "extra", false},
-		{"Spec の中の知らない項目は 400", `{"name":"api","spec":{"image":"a","nope":1}}`, nil, 400, codeInvalidRequest, "nope", false},
-		{"型が違えば 400", `{"name":"api","count":"x"}`, nil, 400, codeInvalidRequest, "count", false},
-		{"入力の不正は 400 で項目の場所つき", valid, &model.InputError{Problems: []model.FieldProblem{{Field: "spec.ports[0].port", Message: "範囲外"}}}, 400, codeInvalidRequest, "spec.ports[0].port", true},
-		{"env と files が大きすぎれば 400 spec_too_large", valid, model.ErrSpecTooLarge, 400, codeSpecTooLarge, "spec", true},
-		{"イメージが無ければ 400 image_not_found", valid, model.ErrImageNotFound, 400, codeImageNotFound, "spec.image", true},
-		{"レジストリに問い合わせられなければ 502", valid, model.ErrRegistryUnavailable, 502, codeRegistryUnavailable, "", true},
-		{"同じ name は 409 name_taken", valid, model.ErrNameTaken, 409, codeNameTaken, "", true},
-		{"数の上限は 409 quota_exceeded", valid, model.ErrQuotaExceeded, 409, codeQuotaExceeded, "", true},
-		{"Tenant が削除中なら 409 deleting", valid, model.ErrTenantDeleting, 409, codeDeleting, "", true},
-		{"Tenant が無ければ 404", valid, model.ErrTenantNotFound, 404, codeNotFound, "", true},
-		{"想定外のエラーは 500 で、中身を出さない", valid, errors.New("password=hunter2 で接続に失敗"), 500, codeInternal, "", true},
+		{"知らない項目は 400", `{"name":"api","extra":1}`, nil, 400, web.CodeInvalidRequest, "extra", false},
+		{"Spec の中の知らない項目は 400", `{"name":"api","spec":{"image":"a","nope":1}}`, nil, 400, web.CodeInvalidRequest, "nope", false},
+		{"型が違えば 400", `{"name":"api","count":"x"}`, nil, 400, web.CodeInvalidRequest, "count", false},
+		{"入力の不正は 400 で項目の場所つき", valid, &rule.InputError{Problems: []rule.FieldProblem{{Field: "spec.ports[0].port", Message: "範囲外"}}}, 400, web.CodeInvalidRequest, "spec.ports[0].port", true},
+		{"env と files が大きすぎれば 400 spec_too_large", valid, model.ErrSpecTooLarge, 400, web.CodeSpecTooLarge, "spec", true},
+		{"イメージが無ければ 400 image_not_found", valid, model.ErrImageNotFound, 400, web.CodeImageNotFound, "spec.image", true},
+		{"レジストリに問い合わせられなければ 502", valid, model.ErrRegistryUnavailable, 502, web.CodeRegistryUnavailable, "", true},
+		{"同じ name は 409 name_taken", valid, model.ErrNameTaken, 409, web.CodeNameTaken, "", true},
+		{"数の上限は 409 quota_exceeded", valid, model.ErrQuotaExceeded, 409, web.CodeQuotaExceeded, "", true},
+		{"Tenant が削除中なら 409 deleting", valid, rule.ErrTenantDeleting, 409, web.CodeDeleting, "", true},
+		{"Tenant が無ければ 404", valid, rule.ErrTenantNotFound, 404, web.CodeNotFound, "", true},
+		{"想定外のエラーは 500 で、中身を出さない", valid, errors.New("password=hunter2 で接続に失敗"), 500, web.CodeInternal, "", true},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -310,7 +312,7 @@ func TestWorkloadController_RequiresValidIDs(test *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+testToken)
 	request.Header.Set("Content-Type", "text/plain")
 	recorder := httptest.NewRecorder()
-	NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})}).ServeHTTP(recorder, request)
+	NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})}).ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusUnsupportedMediaType {
 		test.Errorf("JSON でなければ 415 のはずが %d でした", recorder.Code)
 	}
@@ -340,10 +342,10 @@ func TestWorkloadController_GetScaleDelete(test *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{model.ErrWorkloadNotFound, 404, codeNotFound},
-		{model.ErrWorkloadDeleting, 409, codeDeleting},
-		{model.ErrTenantDeleting, 409, codeDeleting},
-		{&model.InputError{Problems: []model.FieldProblem{{Field: "count", Message: "必須です"}}}, 400, codeInvalidRequest},
+		{model.ErrWorkloadNotFound, 404, web.CodeNotFound},
+		{model.ErrWorkloadDeleting, 409, web.CodeDeleting},
+		{rule.ErrTenantDeleting, 409, web.CodeDeleting},
+		{&rule.InputError{Problems: []rule.FieldProblem{{Field: "count", Message: "必須です"}}}, 400, web.CodeInvalidRequest},
 	}
 	for _, failure := range failures {
 		fake.err = failure.err
@@ -372,7 +374,7 @@ func TestWorkloadController_List(test *testing.T) {
 	}
 	fake.page = model.WorkloadPage{}
 	recorder = callWorkloadAPI(test, fake, &fakeInstanceService{}, testRequest{http.MethodGet, path, ""})
-	if recorder.Code != http.StatusOK || fake.limit != defaultListLimit || !strings.Contains(recorder.Body.String(), `"items":[]`) || !strings.Contains(recorder.Body.String(), `"next_cursor":null`) {
+	if recorder.Code != http.StatusOK || fake.limit != web.DefaultListLimit || !strings.Contains(recorder.Body.String(), `"items":[]`) || !strings.Contains(recorder.Body.String(), `"next_cursor":null`) {
 		test.Errorf("既定の limit で、空の items と null の next_cursor のはずが %d、%s でした", fake.limit, recorder.Body.String())
 	}
 	for _, query := range []string{"?limit=0", "?limit=501", "?limit=x"} {
@@ -380,7 +382,7 @@ func TestWorkloadController_List(test *testing.T) {
 			test.Errorf("%s は 400 のはずが %d でした", query, recorder.Code)
 		}
 	}
-	fake.err = model.ErrInvalidCursor
+	fake.err = rule.ErrInvalidCursor
 	if recorder := callWorkloadAPI(test, fake, &fakeInstanceService{}, testRequest{http.MethodGet, path + "?cursor=bad", ""}); recorder.Code != http.StatusBadRequest {
 		test.Errorf("壊れた cursor は 400 のはずが %d でした", recorder.Code)
 	}
@@ -455,7 +457,7 @@ func TestInstanceController_List(test *testing.T) {
 	}
 	instances.err = model.ErrClusterUnavailable
 	recorder = callWorkloadAPI(test, &fakeWorkloadService{}, instances, testRequest{http.MethodGet, path, ""})
-	if content := decodeError(test, recorder); recorder.Code != http.StatusServiceUnavailable || content.Code != codeClusterUnavailable {
+	if content := decodeError(test, recorder); recorder.Code != http.StatusServiceUnavailable || content.Code != web.CodeClusterUnavailable {
 		test.Errorf("503 cluster_unavailable のはずが %d %s でした", recorder.Code, content.Code)
 	}
 	instances.err = model.ErrWorkloadNotFound
@@ -466,7 +468,7 @@ func TestInstanceController_List(test *testing.T) {
 
 // TestWorkloadController_RequiresAuth は、Workload の API も、鍵が無ければ 401 になることを確かめる。
 func TestWorkloadController_RequiresAuth(test *testing.T) {
-	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
+	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}), Instances: NewInstanceController(&fakeInstanceService{})})
 	for _, path := range []string{"/api/v1/workloads/" + validWorkloadID, "/api/v1/workloads/" + validWorkloadID + "/instances", "/api/v1/tenants/" + validTenantID + "/workloads"} {
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, httptest.NewRequestWithContext(test.Context(), http.MethodGet, path, nil))

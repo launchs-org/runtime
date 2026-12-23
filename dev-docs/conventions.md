@@ -1,6 +1,6 @@
 # 実装規約
 
-最終更新: 2026-12-22 18:48 JST
+最終更新: 2026-12-23 18:19 JST
 
 コードの書き方の決まり。`dev-docs/rules.md` の決まり事を、コードの形まで具体にしたもの。
 `(機械)` と付けたものは、lint(`.golangci.yml`)か `tools/checks` が止めるので、破ると編集の直後とコミットの前に失敗する。それ以外はレビュー(`dev-docs/review.md`)で見る。
@@ -28,6 +28,7 @@
 
 ## 層とファイル
 
+- 機能ごとに分けたパッケージ(`src/<機能>/<層>`)は、`base` と自分の `model` だけを使う(機械: `tools/checks`)。
 - 層の依存の向き(機械: depguard)。
   - `model` は他の層と、GORM、Kubernetes、`net/http`、`database/sql` を使わない。
   - `service` は `model` だけを使い、DB と Kubernetes は interface で受け取る。

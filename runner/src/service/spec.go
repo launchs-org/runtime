@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -24,7 +25,7 @@ func (svc *WorkloadService) GetSpec(ctx context.Context, id sharedmodel.Workload
 // ListSpecs は、Spec を版の新しい順に、1ページ分返す。
 func (svc *WorkloadService) ListSpecs(ctx context.Context, id sharedmodel.WorkloadID, limit int, cursor string) (model.SpecPage, error) {
 	if limit < 1 {
-		return model.SpecPage{}, model.NewInputError("limit", "1 以上にしてください")
+		return model.SpecPage{}, rule.NewInputError("limit", "1 以上にしてください")
 	}
 	var after *model.SpecCursor
 	if cursor != "" {

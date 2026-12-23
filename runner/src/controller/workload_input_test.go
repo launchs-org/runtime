@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/base/web"
 )
 
 // TestWorkloadController_SpecVersionRange は、版が int32 の範囲の外(DB の問い合わせが失敗する値)でも、500 でなく 404 になることを確かめる。
@@ -52,7 +53,7 @@ func TestWorkloadController_SpecListLimit(test *testing.T) {
 		recorder := callWorkloadAPI(test, fake, &fakeInstanceService{}, testRequest{http.MethodGet, path + testCase.query, ""})
 		if testCase.want == 0 {
 			content := decodeError(test, recorder)
-			if recorder.Code != http.StatusBadRequest || content.Code != codeInvalidRequest || fake.called != "" || len(content.Details) == 0 || content.Details[0].Field != "limit" {
+			if recorder.Code != http.StatusBadRequest || content.Code != web.CodeInvalidRequest || fake.called != "" || len(content.Details) == 0 || content.Details[0].Field != "limit" {
 				test.Errorf("%q は 400 のはずが %d でした", testCase.query, recorder.Code)
 			}
 			continue
@@ -70,10 +71,10 @@ func TestWorkloadController_SpecListLimit(test *testing.T) {
 
 // TestWorkloadController_SpecCursorRejected は、Spec の一覧の cursor の不正が 500 でなく 400 になることを確かめる。
 func TestWorkloadController_SpecCursorRejected(test *testing.T) {
-	fake := &fakeWorkloadService{err: model.ErrInvalidCursor}
+	fake := &fakeWorkloadService{err: rule.ErrInvalidCursor}
 	recorder := callWorkloadAPI(test, fake, &fakeInstanceService{}, testRequest{http.MethodGet, "/api/v1/workloads/" + validWorkloadID + "/specs?cursor=bad", ""})
 	content := decodeError(test, recorder)
-	if recorder.Code != http.StatusBadRequest || content.Code != codeInvalidRequest || len(content.Details) == 0 || content.Details[0].Field != "cursor" {
+	if recorder.Code != http.StatusBadRequest || content.Code != web.CodeInvalidRequest || len(content.Details) == 0 || content.Details[0].Field != "cursor" {
 		test.Errorf("400 invalid_request(cursor)のはずが %d、%+v でした", recorder.Code, content)
 	}
 }
@@ -81,11 +82,11 @@ func TestWorkloadController_SpecCursorRejected(test *testing.T) {
 // TestWorkloadController_DetailsCapped は、不正な項目が多くても、details は 100 件までで、切ったことを知らせることを確かめる。
 func TestWorkloadController_DetailsCapped(test *testing.T) {
 	for _, count := range []int{99, 100, 101, 5000} {
-		problems := make([]model.FieldProblem, 0, count)
+		problems := make([]rule.FieldProblem, 0, count)
 		for index := range count {
-			problems = append(problems, model.FieldProblem{Field: fmt.Sprintf("spec.env[%d].name", index), Message: "不正"})
+			problems = append(problems, rule.FieldProblem{Field: fmt.Sprintf("spec.env[%d].name", index), Message: "不正"})
 		}
-		fake := &fakeWorkloadService{err: &model.InputError{Problems: problems}}
+		fake := &fakeWorkloadService{err: &rule.InputError{Problems: problems}}
 		recorder := callWorkloadAPI(test, fake, &fakeInstanceService{}, testRequest{http.MethodPost, "/api/v1/tenants/" + validTenantID + "/workloads",
 			`{"name":"api","type":"long_running","count":1,"spec":{"image":"nginx"}}`})
 		details := decodeError(test, recorder).Details

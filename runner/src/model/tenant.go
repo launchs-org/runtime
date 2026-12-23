@@ -1,20 +1,13 @@
 package model
 
 import (
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/shared/model"
-)
-
-var (
-	// ErrTenantNotFound は、Tenant が無い(消え終わった)ことを表す(API では 404)。
-	ErrTenantNotFound = errors.New("Tenant が見つかりません")
-	// ErrTenantDeleting は、削除中の Tenant を変えようとしたことを表す(API では 409 deleting)。
-	ErrTenantDeleting = errors.New("Tenant は削除中です")
 )
 
 // TenantStatus は、API で返す Tenant の状態。
@@ -35,16 +28,6 @@ func NewTenantID() (model.TenantID, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return "", fmt.Errorf("UUID v7 の作成: %w", err)
-	}
-	return model.TenantID(id.String()), nil
-}
-
-// ParseTenantID は、文字列を Tenant の ID として読む。UUID でなければ ErrTenantNotFound を返す。
-// 形の違う ID は、あり得ない ID なので、「その Tenant は無い」として扱う。
-func ParseTenantID(raw string) (model.TenantID, error) {
-	id, err := uuid.Parse(raw)
-	if err != nil {
-		return "", ErrTenantNotFound
 	}
 	return model.TenantID(id.String()), nil
 }
@@ -129,10 +112,10 @@ type TenantChange struct {
 // 検証が通ってから書き換えるので、断った場合は Tenant は変わらない。
 func (tenant *Tenant) Apply(change TenantChange, now time.Time) error {
 	if tenant.Status() == TenantDeleting {
-		return ErrTenantDeleting
+		return rule.ErrTenantDeleting
 	}
 	if change.Name == nil && change.Quota.IsEmpty() {
-		return newInputError("body", "変える項目を1つ以上送ってください")
+		return rule.NewInputError("body", "変える項目を1つ以上送ってください")
 	}
 	next := tenant.record
 	if change.Name != nil {
@@ -168,7 +151,7 @@ func (tenant *Tenant) RequestDelete(now time.Time) {
 // 保存のトランザクションの中の確認(AdmitWorkload)が、同じ判断を使うための唯一の場所。
 func (tenant Tenant) CheckAcceptsWorkloads() error {
 	if tenant.Status() == TenantDeleting {
-		return ErrTenantDeleting
+		return rule.ErrTenantDeleting
 	}
 	return nil
 }

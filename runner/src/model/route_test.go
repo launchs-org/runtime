@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -63,7 +64,7 @@ func TestRoute_Address(test *testing.T) {
 				}
 				return
 			}
-			var invalid *InputError
+			var invalid *rule.InputError
 			if !errors.As(err, &invalid) || len(invalid.Problems) != 1 || invalid.Problems[0].Field != testCase.field {
 				test.Fatalf("%s だけの誤りのはずが %v でした", testCase.field, err)
 			}
@@ -74,7 +75,7 @@ func TestRoute_Address(test *testing.T) {
 // TestRoute_InputProblems は、誤りをまとめて返すことと、ID の読み方を確かめる。
 func TestRoute_InputProblems(test *testing.T) {
 	_, err := NewRoute("r", "t", RouteInput{}, time.Now())
-	var invalid *InputError
+	var invalid *rule.InputError
 	if !errors.As(err, &invalid) || len(invalid.Problems) != 4 {
 		test.Errorf("4件の誤りのはずが %v でした", err)
 	}
@@ -135,7 +136,7 @@ func TestRoute_Retarget(test *testing.T) {
 		{name: "ID でない", change: RouteChange{WorkloadID: &bad}, invalid: true},
 		{name: "ポートの形", change: RouteChange{Port: &bad}, invalid: true},
 		{name: "削除中", change: RouteChange{Port: &port}, deleting: true, failure: ErrRouteDeleting},
-		{name: "Tenant が削除中", change: RouteChange{Port: &port}, tenantDeleting: true, failure: ErrTenantDeleting},
+		{name: "Tenant が削除中", change: RouteChange{Port: &port}, tenantDeleting: true, failure: rule.ErrTenantDeleting},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -145,7 +146,7 @@ func TestRoute_Retarget(test *testing.T) {
 			}
 			before := route.Record()
 			err := route.Retarget(testCase.change, now)
-			var invalid *InputError
+			var invalid *rule.InputError
 			if errors.As(err, &invalid) != testCase.invalid || (!testCase.invalid && !errors.Is(err, testCase.failure)) {
 				test.Fatalf("%v(入力の誤り %v)のはずが %v でした", testCase.failure, testCase.invalid, err)
 			}
@@ -191,7 +192,7 @@ func TestRouteTarget_Accept(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			err := testCase.target.Accept(testCase.port)
-			var invalid *InputError
+			var invalid *rule.InputError
 			if errors.As(err, &invalid) != testCase.invalid || (!testCase.invalid && !errors.Is(err, testCase.failure)) {
 				test.Errorf("%v(入力の誤り %v)のはずが %v でした", testCase.failure, testCase.invalid, err)
 			}

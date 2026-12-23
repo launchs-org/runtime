@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -64,7 +65,7 @@ func (permission Permission) Workload() string { return permission.workload }
 // 対象の Workload があるかは確かめない(後から作ることがあり、無ければ何もできないだけのため)。
 func newPermissions(list *problemList, prefix string, inputs []PermissionInput) []Permission {
 	if len(inputs) > maxPermissions {
-		list.add(prefix, fmt.Sprintf("%d 個までにしてください", maxPermissions))
+		list.Add(prefix, fmt.Sprintf("%d 個までにしてください", maxPermissions))
 		return nil
 	}
 	permissions := make([]Permission, 0, len(inputs))
@@ -73,12 +74,12 @@ func newPermissions(list *problemList, prefix string, inputs []PermissionInput) 
 		permission := Permission{action: Action(input.Action), workload: input.Workload}
 		valid := true
 		if !permission.action.valid() {
-			list.add(field+".action", "workload.read、workload.scale、workload.restart、workload.logs のどれかにしてください")
+			list.Add(field+".action", "workload.read、workload.scale、workload.restart、workload.logs のどれかにしてください")
 			valid = false
 		}
 		if input.Workload != anyWorkload {
-			if message := nameProblem(input.Workload); message != "" {
-				list.add(field+".workload", message+"(すべての Workload なら * )")
+			if message := rule.Name(input.Workload); message != "" {
+				list.Add(field+".workload", message+"(すべての Workload なら * )")
 				valid = false
 			}
 		}
@@ -86,7 +87,7 @@ func newPermissions(list *problemList, prefix string, inputs []PermissionInput) 
 			continue
 		}
 		if slices.Contains(permissions, permission) {
-			list.add(field, "同じ組がほかにあります")
+			list.Add(field, "同じ組がほかにあります")
 			continue
 		}
 		permissions = append(permissions, permission)

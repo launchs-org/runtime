@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -47,7 +48,7 @@ type HistoryCursor struct {
 
 // Encode は、中身を見せない文字列にする。
 func (cursor HistoryCursor) Encode() string {
-	return encodeCursor(cursor.Time, strconv.FormatInt(cursor.ID, 10))
+	return rule.EncodeCursor(cursor.Time, strconv.FormatInt(cursor.ID, 10))
 }
 
 // HistoryQuery は、履歴の一覧の条件。いつも新しい順に読む。
@@ -63,13 +64,13 @@ func NewHistoryQuery(id sharedmodel.WorkloadID, limit int, cursor string) (Histo
 	if cursor == "" {
 		return query, nil
 	}
-	at, raw, err := decodeCursor(cursor)
+	at, raw, err := rule.DecodeCursor(cursor)
 	if err != nil {
 		return HistoryQuery{}, err
 	}
 	rowID, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || rowID < 1 {
-		return HistoryQuery{}, ErrInvalidCursor
+		return HistoryQuery{}, rule.ErrInvalidCursor
 	}
 	query.After = &HistoryCursor{Time: at, ID: rowID}
 	return query, nil

@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/shared/secret"
 )
 
@@ -33,7 +34,7 @@ func validSpecInput() SpecInput {
 
 // problemFields は、InputError の項目の場所を集める。InputError でなければ nil。
 func problemFields(err error) []string {
-	var inputErr *InputError
+	var inputErr *rule.InputError
 	if !errors.As(err, &inputErr) {
 		return nil
 	}

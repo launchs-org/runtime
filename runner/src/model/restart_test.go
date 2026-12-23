@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -48,8 +49,8 @@ func TestWorkload_Restart(test *testing.T) {
 		record := deployTarget(test).Record()
 		record.TenantDeleting = true
 		workload := RestoreWorkload(record)
-		if err := workload.Restart(later); !errors.Is(err, ErrTenantDeleting) {
-			test.Errorf("ErrTenantDeleting のはずが %v でした", err)
+		if err := workload.Restart(later); !errors.Is(err, rule.ErrTenantDeleting) {
+			test.Errorf("rule.ErrTenantDeleting のはずが %v でした", err)
 		}
 	})
 	test.Run("job は断る", func(test *testing.T) {

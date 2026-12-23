@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -84,8 +85,8 @@ func TestLogService_ListByTenant(test *testing.T) {
 	if _, err := svc.ListByTenant(test.Context(), "t-1", model.LogQueryInput{Limit: 1}); !errors.Is(err, logs.err) {
 		test.Errorf("DB の失敗がそのまま返るはずが %v でした", err)
 	}
-	tenants.err = model.ErrTenantNotFound
-	if _, err := svc.ListByTenant(test.Context(), "t-1", model.LogQueryInput{Limit: 1}); !errors.Is(err, model.ErrTenantNotFound) || len(logs.queries) != 2 {
+	tenants.err = rule.ErrTenantNotFound
+	if _, err := svc.ListByTenant(test.Context(), "t-1", model.LogQueryInput{Limit: 1}); !errors.Is(err, rule.ErrTenantNotFound) || len(logs.queries) != 2 {
 		test.Errorf("無い Tenant はログを読まずに ErrTenantNotFound のはずが %v でした", err)
 	}
 }

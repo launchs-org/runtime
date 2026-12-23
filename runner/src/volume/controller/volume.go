@@ -1,3 +1,4 @@
+// Package controller は、Volume の API の入出力を担当する。手順は service に任せる。
 package controller
 
 import (
@@ -6,7 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/base/web"
+	"github.com/launchs-org/runner/volume/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -27,6 +29,17 @@ type VolumeController struct {
 // NewVolumeController は VolumeController を作る。
 func NewVolumeController(volumes VolumeService) *VolumeController {
 	return &VolumeController{volumes: volumes}
+}
+
+// Routes は、Volume の API の一覧を返す(すべて PaaS の鍵だけ)。
+func (ctrl *VolumeController) Routes() []web.Route {
+	return []web.Route{
+		{Pattern: "POST /api/v1/tenants/{tenant_id}/volumes", Handler: ctrl.create},
+		{Pattern: "GET /api/v1/tenants/{tenant_id}/volumes", Handler: ctrl.list},
+		{Pattern: "GET /api/v1/volumes/{volume_id}", Handler: ctrl.get},
+		{Pattern: "PATCH /api/v1/volumes/{volume_id}", Handler: ctrl.resize},
+		{Pattern: "DELETE /api/v1/volumes/{volume_id}", Handler: ctrl.remove},
+	}
 }
 
 // createVolumeRequest は Volume の作成の本文。
@@ -67,13 +80,13 @@ func newVolumeResponse(volume model.Volume) volumeResponse {
 
 // create は POST /api/v1/tenants/{tenant_id}/volumes。
 func (ctrl *VolumeController) create(writer http.ResponseWriter, request *http.Request) {
-	tenantID, ok := tenantIDFrom(writer, request)
+	tenantID, ok := web.TenantIDFrom(writer, request)
 	if !ok {
 		return
 	}
 	var body createVolumeRequest
-	if failure := decodeJSON(writer, request, &body); failure != nil {
-		failure.write(writer)
+	if failure := web.DecodeJSON(writer, request, &body); failure != nil {
+		failure.Write(writer)
 		return
 	}
 	volume, err := ctrl.volumes.Create(request.Context(), tenantID, model.VolumeInput{Name: body.Name, SizeGiB: body.SizeGiB, Shared: body.Shared})
@@ -92,11 +105,11 @@ func (ctrl *VolumeController) get(writer http.ResponseWriter, request *http.Requ
 
 // list は GET /api/v1/tenants/{tenant_id}/volumes。
 func (ctrl *VolumeController) list(writer http.ResponseWriter, request *http.Request) {
-	tenantID, ok := tenantIDFrom(writer, request)
+	tenantID, ok := web.TenantIDFrom(writer, request)
 	if !ok {
 		return
 	}
-	limit, ok := listLimit(writer, request, defaultListLimit, maxListLimit)
+	limit, ok := web.ListLimit(writer, request, web.DefaultListLimit, web.MaxListLimit)
 	if !ok {
 		return
 	}
@@ -109,7 +122,7 @@ func (ctrl *VolumeController) list(writer http.ResponseWriter, request *http.Req
 	for _, volume := range page.Items {
 		items = append(items, newVolumeResponse(volume))
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
+	web.WriteJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": web.NextCursor(page.NextCursor)})
 }
 
 // resize は PATCH /api/v1/volumes/{volume_id}。
@@ -119,8 +132,8 @@ func (ctrl *VolumeController) resize(writer http.ResponseWriter, request *http.R
 		return
 	}
 	var body resizeVolumeRequest
-	if failure := decodeJSON(writer, request, &body); failure != nil {
-		failure.write(writer)
+	if failure := web.DecodeJSON(writer, request, &body); failure != nil {
+		failure.Write(writer)
 		return
 	}
 	volume, err := ctrl.volumes.Resize(request.Context(), id, body.SizeGiB)
@@ -143,7 +156,7 @@ func respondVolume(writer http.ResponseWriter, request *http.Request, status int
 		writeVolumeError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, status, newVolumeResponse(volume))
+	web.WriteJSON(writer, status, newVolumeResponse(volume))
 }
 
 // volumeIDFrom は、パスの volume_id を読む。
@@ -156,22 +169,22 @@ func volumeIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmode
 	return id, true
 }
 
-// writeVolumeError は、Volume に関わるエラーを HTTP の番号とエラーの形にする。それ以外は writeTenantError に任せる。
+// writeVolumeError は、Volume に関わるエラーを HTTP の番号とエラーの形にする。それ以外は web.WriteCommonError に任せる。
 func writeVolumeError(ctx context.Context, writer http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, model.ErrVolumeInUse):
-		writeError(writer, http.StatusConflict, codeVolumeInUse, "マウントしている Workload があるので削除できません")
+		web.WriteError(writer, http.StatusConflict, web.CodeVolumeInUse, "マウントしている Workload があるので削除できません")
 	case errors.Is(err, model.ErrVolumeNotFound):
-		writeError(writer, http.StatusNotFound, codeNotFound, "Volume が見つかりません")
+		web.WriteError(writer, http.StatusNotFound, web.CodeNotFound, "Volume が見つかりません")
 	case errors.Is(err, model.ErrVolumeDeleting):
-		writeError(writer, http.StatusConflict, codeDeleting, "Volume は削除中なので変えられません")
+		web.WriteError(writer, http.StatusConflict, web.CodeDeleting, "Volume は削除中なので変えられません")
 	case errors.Is(err, model.ErrVolumeNameTaken):
-		writeError(writer, http.StatusConflict, codeNameTaken, "同じ name の Volume が Tenant の中にあります(削除中のものも含みます)")
+		web.WriteError(writer, http.StatusConflict, web.CodeNameTaken, "同じ name の Volume が Tenant の中にあります(削除中のものも含みます)")
 	case errors.Is(err, model.ErrVolumeQuotaExceeded):
-		writeError(writer, http.StatusConflict, codeQuotaExceeded, "Tenant の Volume の容量の合計が上限を超えます")
+		web.WriteError(writer, http.StatusConflict, web.CodeQuotaExceeded, "Tenant の Volume の容量の合計が上限を超えます")
 	case errors.Is(err, model.ErrVolumeResizing):
-		writeError(writer, http.StatusConflict, codeVolumeResizing, "容量を増やしている途中です。終わってからやり直してください")
+		web.WriteError(writer, http.StatusConflict, web.CodeVolumeResizing, "容量を増やしている途中です。終わってからやり直してください")
 	default:
-		writeTenantError(ctx, writer, err)
+		web.WriteCommonError(ctx, writer, err)
 	}
 }

@@ -101,7 +101,7 @@ func requiredValue(given *secret.Value, reservedBytes int) (secret.Value, string
 // newEnvVars は、環境変数の一覧を確かめて作る。名前の重複と、NUL を含む値は断る。
 func newEnvVars(list *problemList, prefix string, inputs []EnvInput) []EnvVar {
 	if len(inputs) > maxEnvVars {
-		list.add(prefix, fmt.Sprintf("%d 個までにしてください", maxEnvVars))
+		list.Add(prefix, fmt.Sprintf("%d 個までにしてください", maxEnvVars))
 		return nil
 	}
 	envs := make([]EnvVar, 0, len(inputs))
@@ -110,16 +110,16 @@ func newEnvVars(list *problemList, prefix string, inputs []EnvInput) []EnvVar {
 		field := fmt.Sprintf("%s[%d]", prefix, index)
 		valid := true
 		if message := envNameProblem(input.Name); message != "" {
-			list.add(field+".name", message)
+			list.Add(field+".name", message)
 			valid = false
 		} else if seen[input.Name] {
-			list.add(field+".name", "同じ name の環境変数があります")
+			list.Add(field+".name", "同じ name の環境変数があります")
 			valid = false
 		}
 		seen[input.Name] = true
 		value, message := requiredValue(input.Value, len(input.Name)+1)
 		if message != "" {
-			list.add(field+".value", message)
+			list.Add(field+".value", message)
 			valid = false
 		}
 		if valid {

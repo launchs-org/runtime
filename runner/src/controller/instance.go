@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -39,7 +40,7 @@ func (ctrl *InstanceController) list(writer http.ResponseWriter, request *http.R
 	for _, instance := range instances {
 		items = append(items, newInstanceResponse(instance))
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items})
+	web.WriteJSON(writer, http.StatusOK, map[string]any{"items": items})
 }
 
 // instanceResponse は Instance の応答(runner/docs/openapi.yaml の Instance)。

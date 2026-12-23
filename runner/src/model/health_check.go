@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -139,7 +140,7 @@ func newHealthCheck(list *problemList, prefix string, input *HealthCheckInput, s
 	if input.Readiness != nil {
 		health.readiness = newProbe(list, fieldPath(prefix, "readiness"), *input.Readiness, siblings)
 		if health.readiness != nil && health.readiness.record.InitialDelaySeconds+readinessMargin >= siblings.timeout {
-			list.add(fieldPath(prefix, "readiness.initial_delay_seconds"),
+			list.Add(fieldPath(prefix, "readiness.initial_delay_seconds"),
 				fmt.Sprintf("deploy_timeout_seconds(%d)から %d 秒を引いた値より小さくしてください(準備できてから %d 秒続くのを待つので、これ以上だと必ず時間切れになります)",
 					siblings.timeout, readinessMargin, readinessMargin))
 		}
@@ -152,7 +153,7 @@ func newHealthCheck(list *problemList, prefix string, input *HealthCheckInput, s
 
 // newProbe は、1つの確認を確かめて作る。不正があれば list に足して nil を返す。
 func newProbe(list *problemList, prefix string, input ProbeInput, siblings probeContext) *Probe {
-	before := len(list.items)
+	before := list.Len()
 	record := sharedmodel.ProbeRecord{
 		Type: input.Type, Port: input.Port, Path: input.Path, Command: input.Command,
 		InitialDelaySeconds: pickProbeNumber(list, fieldPath(prefix, "initial_delay_seconds"), input.InitialDelaySeconds, secondsRange{fallback: 0, minimum: 0, maximum: maxProbeSeconds}),
@@ -171,14 +172,14 @@ func newProbe(list *problemList, prefix string, input ProbeInput, siblings probe
 		rejectProbeField(list, prefix, "command", len(input.Command) > 0, input.Type)
 	case sharedmodel.ProbeTypeCommand:
 		if len(input.Command) == 0 {
-			list.add(fieldPath(prefix, "command"), "command の確認では必須です")
+			list.Add(fieldPath(prefix, "command"), "command の確認では必須です")
 		}
 		rejectProbeField(list, prefix, "port", input.Port != "", input.Type)
 		rejectProbeField(list, prefix, "path", input.Path != "", input.Type)
 	default:
-		list.add(fieldPath(prefix, "type"), "http、tcp、command のどれかにしてください")
+		list.Add(fieldPath(prefix, "type"), "http、tcp、command のどれかにしてください")
 	}
-	if len(list.items) > before {
+	if list.Len() > before {
 		return nil
 	}
 	return &Probe{record: record}
@@ -187,7 +188,7 @@ func newProbe(list *problemList, prefix string, input ProbeInput, siblings probe
 // rejectProbeField は、その種類で使わない項目が送られていたら断る(効いていないのに、効いていると思い込まれないため)。
 func rejectProbeField(list *problemList, prefix, field string, given bool, kind string) {
 	if given {
-		list.add(fieldPath(prefix, field), kind+" の確認では使えません")
+		list.Add(fieldPath(prefix, field), kind+" の確認では使えません")
 	}
 }
 
@@ -196,8 +197,8 @@ func pickProbeNumber(list *problemList, field string, given *int, allowed second
 	if given == nil {
 		return allowed.fallback
 	}
-	if message := rangeProblem(*given, allowed.minimum, allowed.maximum); message != "" {
-		list.add(field, message)
+	if message := rule.Range(*given, allowed.minimum, allowed.maximum); message != "" {
+		list.Add(field, message)
 		return allowed.fallback
 	}
 	return *given
@@ -207,7 +208,7 @@ func pickProbeNumber(list *problemList, field string, given *int, allowed second
 func checkProbePort(list *problemList, prefix string, input ProbeInput, ports []Port) {
 	field := fieldPath(prefix, "port")
 	if input.Port == "" {
-		list.add(field, input.Type+" の確認では必須です")
+		list.Add(field, input.Type+" の確認では必須です")
 		return
 	}
 	for _, port := range ports {
@@ -215,11 +216,11 @@ func checkProbePort(list *problemList, prefix string, input ProbeInput, ports []
 			continue
 		}
 		if port.protocol.Transport() != "tcp" {
-			list.add(field, "udp のポートは TCP で確かめられません(http か tcp のポートを指してください)")
+			list.Add(field, "udp のポートは TCP で確かめられません(http か tcp のポートを指してください)")
 		}
 		return
 	}
-	list.add(field, "この Spec の ports にその name のポートがありません")
+	list.Add(field, "この Spec の ports にその name のポートがありません")
 }
 
 // checkProbePath は、http の確認のパスを確かめる。
@@ -227,16 +228,16 @@ func checkProbePath(list *problemList, prefix, path string) {
 	field := fieldPath(prefix, "path")
 	switch {
 	case path == "":
-		list.add(field, "http の確認では必須です")
+		list.Add(field, "http の確認では必須です")
 	case !strings.HasPrefix(path, "/"):
-		list.add(field, "/ で始めてください")
+		list.Add(field, "/ で始めてください")
 	case strings.HasPrefix(path, "//"):
 		// kubelet は URL として読むので、// の次をホストとみなして捨て、別のパスを確かめてしまう
-		list.add(field, "// では始められません")
+		list.Add(field, "// では始められません")
 	case len(path) > maxProbePathBytes:
-		list.add(field, fmt.Sprintf("%d バイト以下にしてください", maxProbePathBytes))
+		list.Add(field, fmt.Sprintf("%d バイト以下にしてください", maxProbePathBytes))
 	case strings.IndexFunc(path, unsafePathRune) >= 0:
-		list.add(field, "制御文字、空白、# は使えません")
+		list.Add(field, "制御文字、空白、# は使えません")
 	}
 }
 

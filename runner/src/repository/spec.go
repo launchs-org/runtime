@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/launchs-org/runner/base/table"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -20,7 +21,7 @@ func ensureWorkload(db *gorm.DB, id sharedmodel.WorkloadID) error {
 	}
 	err := db.Table("workloads").Select("id").Where("id = ?", id.String()).Take(&found).Error
 	if err != nil {
-		return missingAs(err, model.ErrWorkloadNotFound, "workloads の確認")
+		return table.MissingAs(err, model.ErrWorkloadNotFound, "workloads の確認")
 	}
 	return nil
 }

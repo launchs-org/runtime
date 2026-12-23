@@ -3,6 +3,7 @@ package model
 import (
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -14,18 +15,18 @@ type VolumeCursor struct {
 
 // Encode は、中身を見せない文字列にする。
 func (cursor VolumeCursor) Encode() string {
-	return encodeCursor(cursor.CreatedAt, cursor.ID.String())
+	return rule.EncodeCursor(cursor.CreatedAt, cursor.ID.String())
 }
 
 // DecodeVolumeCursor は、Encode した文字列を元に戻す。壊れていれば ErrInvalidCursor。
 func DecodeVolumeCursor(encoded string) (VolumeCursor, error) {
-	createdAt, id, err := decodeCursor(encoded)
+	createdAt, id, err := rule.DecodeCursor(encoded)
 	if err != nil {
 		return VolumeCursor{}, err
 	}
 	parsedID, err := ParseVolumeID(id)
 	if err != nil {
-		return VolumeCursor{}, ErrInvalidCursor
+		return VolumeCursor{}, rule.ErrInvalidCursor
 	}
 	return VolumeCursor{CreatedAt: createdAt, ID: parsedID}, nil
 }

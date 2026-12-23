@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 )
 
@@ -139,7 +140,7 @@ func TestWorkloadRepository_ScaleWaitsForTenantDelete(test *testing.T) {
 	if err := holder.Commit().Error; err != nil {
 		test.Fatal(err)
 	}
-	if err := resultOf(test, result); !errors.Is(err, model.ErrTenantDeleting) {
+	if err := resultOf(test, result); !errors.Is(err, rule.ErrTenantDeleting) {
 		test.Errorf("削除が確定した後は ErrTenantDeleting のはずが %v でした", err)
 	}
 	got, _ := fixture.repo.Get(test.Context(), workload.ID())

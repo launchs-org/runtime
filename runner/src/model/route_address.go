@@ -24,7 +24,7 @@ func newRouteHost(list *problemList, raw string) string {
 		valid = valid && label.MatchString(part)
 	}
 	if !valid {
-		list.add("host", "example.com のような DNS の名前にしてください(IP アドレス、ワイルドカード、ポート番号は使えません)")
+		list.Add("host", "example.com のような DNS の名前にしてください(IP アドレス、ワイルドカード、ポート番号は使えません)")
 	}
 	return host
 }
@@ -36,10 +36,10 @@ func newRouteHost(list *problemList, raw string) string {
 func newRoutePath(list *problemList, raw string) string {
 	switch {
 	case !regexp.MustCompile(`^/[A-Za-z0-9._~/-]*$`).MatchString(raw):
-		list.add("path", "/ で始め、英数字と - . _ ~ / だけにしてください")
+		list.Add("path", "/ で始め、英数字と - . _ ~ / だけにしてください")
 		return raw
 	case len(raw) > maxPathLength:
-		list.add("path", fmt.Sprintf("%d バイト以下にしてください", maxPathLength))
+		list.Add("path", fmt.Sprintf("%d バイト以下にしてください", maxPathLength))
 		return raw
 	case raw == "/":
 		return raw
@@ -47,7 +47,7 @@ func newRoutePath(list *problemList, raw string) string {
 	path := strings.TrimSuffix(raw, "/")
 	for _, segment := range strings.Split(path[1:], "/") {
 		if segment == "" || segment == "." || segment == ".." {
-			list.add("path", "空の部分(//)と、. か .. だけの部分は使えません")
+			list.Add("path", "空の部分(//)と、. か .. だけの部分は使えません")
 			break
 		}
 	}

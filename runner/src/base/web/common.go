@@ -1,0 +1,80 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strconv"
+
+	"github.com/launchs-org/runner/base/rule"
+	sharedmodel "github.com/launchs-org/shared/model"
+)
+
+// 一覧の件数の、省いたときの値と上限。
+const (
+	DefaultListLimit = 100
+	MaxListLimit     = 500
+)
+
+// Route は、1つの API。機能の controller が一覧にして返し、router が並べる。
+// ここに書いた API は、PaaS の鍵だけで使える。Workload の鍵で使えるようにするには、controller/access.go に権限と一緒に登録する。
+type Route struct {
+	Pattern string // 例: GET /api/v1/volumes/{volume_id}
+	Handler http.HandlerFunc
+}
+
+// NextCursor は、次の cursor を応答の形にする。最後のページなら null。
+func NextCursor(cursor string) *string {
+	if cursor == "" {
+		return nil
+	}
+	return &cursor
+}
+
+// TenantIDFrom は、パスの tenant_id を読む。UUID でなければ、あり得ない ID なので 404 を返す。
+func TenantIDFrom(writer http.ResponseWriter, request *http.Request) (sharedmodel.TenantID, bool) {
+	id, err := rule.ParseTenantID(request.PathValue("tenant_id"))
+	if err != nil {
+		WriteCommonError(request.Context(), writer, err)
+		return "", false
+	}
+	return id, true
+}
+
+// ListLimit は、クエリの limit を読む。省けば fallback、1 未満か maximum を超えれば 400 を返す。
+func ListLimit(writer http.ResponseWriter, request *http.Request, fallback, maximum int) (int, bool) {
+	raw := request.URL.Query().Get("limit")
+	if raw == "" {
+		return fallback, true
+	}
+	limit, err := strconv.Atoi(raw)
+	if err != nil || limit < 1 || limit > maximum {
+		message := fmt.Sprintf("1 以上 %d 以下の整数にしてください", maximum)
+		WriteError(writer, http.StatusBadRequest, CodeInvalidRequest, "limit は "+message, FieldDetail{Field: "limit", Message: message})
+		return 0, false
+	}
+	return limit, true
+}
+
+// WriteCommonError は、どの機能でも起きるエラー(入力、cursor、Tenant)を、HTTP の番号とエラーの形にする。それ以外は 500。
+// 機能ごとのエラーは、その機能の controller が先に見分ける。
+func WriteCommonError(ctx context.Context, writer http.ResponseWriter, err error) {
+	var inputErr *rule.InputError
+	switch {
+	case errors.As(err, &inputErr):
+		WriteError(writer, http.StatusBadRequest, CodeInvalidRequest, "入力が正しくありません", LimitDetails(inputErr.Problems)...)
+	case errors.Is(err, rule.ErrInvalidCursor):
+		WriteError(writer, http.StatusBadRequest, CodeInvalidRequest, "cursor が正しくありません",
+			FieldDetail{Field: "cursor", Message: "前の応答の next_cursor をそのまま渡してください"})
+	case errors.Is(err, rule.ErrTenantNotFound):
+		WriteError(writer, http.StatusNotFound, CodeNotFound, "Tenant が見つかりません")
+	case errors.Is(err, rule.ErrTenantDeleting):
+		WriteError(writer, http.StatusConflict, CodeDeleting, "Tenant は削除中なので変えられません")
+	default:
+		// 原因はログにだけ出す(DB の中の様子を応答に出さない)
+		slog.ErrorContext(ctx, "API の処理に失敗しました", "error", err)
+		WriteError(writer, http.StatusInternalServerError, CodeInternal, "サーバーの内部でエラーが起きました")
+	}
+}

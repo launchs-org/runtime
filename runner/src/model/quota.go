@@ -3,6 +3,7 @@ package model
 import (
 	"math"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/shared/model"
 )
 
@@ -27,13 +28,13 @@ func (input QuotaInput) IsEmpty() bool {
 // DB の列が int32 なのと、負の値は Kubernetes の ResourceQuota に入れられないため。
 func (input QuotaInput) Overlay(base model.Quota) (model.Quota, error) {
 	result := base
-	var problems []FieldProblem
+	var problems []rule.FieldProblem
 	apply := func(field string, value *int, target *int) {
 		if value == nil {
 			return
 		}
 		if *value < 0 || *value > math.MaxInt32 {
-			problems = append(problems, FieldProblem{Field: "quota." + field, Message: "0 以上 2147483647 以下にしてください"})
+			problems = append(problems, rule.FieldProblem{Field: "quota." + field, Message: "0 以上 2147483647 以下にしてください"})
 			return
 		}
 		*target = *value
@@ -44,7 +45,7 @@ func (input QuotaInput) Overlay(base model.Quota) (model.Quota, error) {
 	apply("volume_gib", input.VolumeGiB, &result.VolumeGiB)
 	apply("workloads", input.Workloads, &result.Workloads)
 	if len(problems) > 0 {
-		return model.Quota{}, &InputError{Problems: problems}
+		return model.Quota{}, &rule.InputError{Problems: problems}
 	}
 	return result, nil
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
@@ -276,7 +277,7 @@ func TestWorkloadService_DeployInvalid(test *testing.T) {
 		input.Ports = []model.PortInput{{Name: "http", Port: 0, Protocol: "http"}}
 		fixture.images.images = nil // 作成のときの問い合わせは数えない
 		_, err := fixture.svc.Deploy(test.Context(), workload.ID(), input)
-		var inputErr *model.InputError
+		var inputErr *rule.InputError
 		if !errors.As(err, &inputErr) || len(fixture.images.images) != 0 {
 			test.Fatalf("InputError のはずが %v でした", err)
 		}
@@ -294,7 +295,7 @@ func TestWorkloadService_DeployInvalid(test *testing.T) {
 		workload := createDeployTarget(test, fixture)
 		fixture.images.err = model.ErrInvalidImage
 		_, err := fixture.svc.Deploy(test.Context(), workload.ID(), deployInput())
-		var inputErr *model.InputError
+		var inputErr *rule.InputError
 		if !errors.As(err, &inputErr) || inputErr.Problems[0].Field != "image" {
 			test.Errorf("image の InputError のはずが %v でした", err)
 		}

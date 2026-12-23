@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/launchs-org/runner/base/table"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -60,7 +61,7 @@ func (repo *RouteRepository) Update(ctx context.Context, id sharedmodel.RouteID,
 func readRoute(db *gorm.DB, id sharedmodel.RouteID) (model.Route, error) {
 	var view routeView
 	if err := routeQuery(db).Where("r.id = ?", id.String()).Take(&view).Error; err != nil {
-		return model.Route{}, missingAs(err, model.ErrRouteNotFound, "routes の読み込み")
+		return model.Route{}, table.MissingAs(err, model.ErrRouteNotFound, "routes の読み込み")
 	}
 	return view.route(), nil
 }

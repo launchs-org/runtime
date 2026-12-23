@@ -3,6 +3,7 @@ package model
 import (
 	"slices"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -22,7 +23,7 @@ func (target RouteTarget) Accept(port string) error {
 	case target.Deleting:
 		return ErrWorkloadDeleting
 	case !hasHTTPPort(target.Ports, port):
-		return newInputError("port", "向け先の今の版に、この name の http のポートがありません")
+		return rule.NewInputError("port", "向け先の今の版に、この name の http のポートがありません")
 	default:
 		return nil
 	}

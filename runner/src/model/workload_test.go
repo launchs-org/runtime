@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -209,7 +210,7 @@ func TestWorkload_Scale(test *testing.T) {
 		{"0 に変えても 1 増える", WorkloadRecord{Count: &two, Generation: 1, UpdatedAt: testNow()}, 0, nil, 0, 2, testNow().Add(time.Hour)},
 		{"同じ台数なら generation も updated_at も変えない", WorkloadRecord{Count: &two, Generation: 4, UpdatedAt: testNow()}, 2, nil, 2, 4, testNow()},
 		{"削除中の Workload は ErrWorkloadDeleting", WorkloadRecord{Count: &two, Generation: 4, DeleteRequestedAt: &deleted, UpdatedAt: testNow()}, 5, ErrWorkloadDeleting, 2, 4, testNow()},
-		{"削除中の Tenant の中は ErrTenantDeleting", WorkloadRecord{Count: &two, Generation: 4, TenantDeleting: true, UpdatedAt: testNow()}, 5, ErrTenantDeleting, 2, 4, testNow()},
+		{"削除中の Tenant の中は rule.ErrTenantDeleting", WorkloadRecord{Count: &two, Generation: 4, TenantDeleting: true, UpdatedAt: testNow()}, 5, rule.ErrTenantDeleting, 2, 4, testNow()},
 		{"削除中なら、同じ台数でも断る", WorkloadRecord{Count: &two, Generation: 4, DeleteRequestedAt: &deleted, UpdatedAt: testNow()}, 2, ErrWorkloadDeleting, 2, 4, testNow()},
 	}
 	for _, testCase := range cases {
@@ -290,8 +291,8 @@ func TestWorkloadCursor_Encode(test *testing.T) {
 		}
 	}
 	for _, broken := range []string{"", "***", "bm90LWEtY3Vyc29y", "MSxub3QtdXVpZA"} {
-		if _, err := DecodeWorkloadCursor(broken); !errors.Is(err, ErrInvalidCursor) {
-			test.Errorf("%q は ErrInvalidCursor のはずが %v でした", broken, err)
+		if _, err := DecodeWorkloadCursor(broken); !errors.Is(err, rule.ErrInvalidCursor) {
+			test.Errorf("%q は rule.ErrInvalidCursor のはずが %v でした", broken, err)
 		}
 	}
 	specCursor, err := DecodeSpecCursor(SpecCursor{Version: 7}.Encode())
@@ -306,8 +307,8 @@ func TestWorkloadCursor_Encode(test *testing.T) {
 		}
 	}
 	for _, broken := range []string{"", "***", "eDE", "djA", "dmFi"} {
-		if _, err := DecodeSpecCursor(broken); !errors.Is(err, ErrInvalidCursor) {
-			test.Errorf("%q は ErrInvalidCursor のはずが %v でした", broken, err)
+		if _, err := DecodeSpecCursor(broken); !errors.Is(err, rule.ErrInvalidCursor) {
+			test.Errorf("%q は rule.ErrInvalidCursor のはずが %v でした", broken, err)
 		}
 	}
 }
@@ -338,7 +339,7 @@ func TestTenant_AdmitWorkload(test *testing.T) {
 		{"上限の手前なら作れる", TenantRecord{Quota: sharedmodel.Quota{Workloads: 3}}, 2, nil},
 		{"上限ちょうどなら断る", TenantRecord{Quota: sharedmodel.Quota{Workloads: 3}}, 3, ErrQuotaExceeded},
 		{"上限が 0 ならどれも断る", TenantRecord{Quota: sharedmodel.Quota{Workloads: 0}}, 0, ErrQuotaExceeded},
-		{"削除中の Tenant には作れない", TenantRecord{Quota: sharedmodel.Quota{Workloads: 3}, DeleteRequestedAt: &deleted}, 0, ErrTenantDeleting},
+		{"削除中の Tenant には作れない", TenantRecord{Quota: sharedmodel.Quota{Workloads: 3}, DeleteRequestedAt: &deleted}, 0, rule.ErrTenantDeleting},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {

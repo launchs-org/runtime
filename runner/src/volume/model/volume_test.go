@@ -2,12 +2,18 @@ package model
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/launchs-org/runner/base/rule"
 )
 
-// volumeLimits は、テストの上限。
-func volumeLimits() Limits { return Limits{MaxVolumeGiB: 100} }
+// maxGiB は、テストの容量の上限。
+const maxGiB = 100
+
+// intPtr は、値へのポインターを返す。
+func intPtr(value int) *int { return &value }
 
 // TestVolume_New は、name と容量の端を確かめる。
 func TestVolume_New(test *testing.T) {
@@ -25,9 +31,9 @@ func TestVolume_New(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			volume, err := NewVolume("v-1", "t-1", testCase.input, volumeLimits(), time.Unix(1, 0))
+			volume, err := NewVolume("v-1", "t-1", testCase.input, maxGiB, time.Unix(1, 0))
 			if testCase.field != "" {
-				if !hasField(problemFields(err), testCase.field) {
+				if !slices.Contains(problemFields(err), testCase.field) {
 					test.Errorf("%s が断られるはずが %v でした", testCase.field, err)
 				}
 				return
@@ -84,7 +90,7 @@ func TestVolume_Resize(test *testing.T) {
 		{name: "省略", field: "size_gib", result: 5},
 		{name: "増やしている途中", change: func(record *VolumeRecord) { record.ObservedSizeGiB = intPtr(4) }, size: intPtr(6), want: ErrVolumeResizing, result: 5},
 		{name: "削除中", change: func(record *VolumeRecord) { record.DeleteRequestedAt = &now }, size: intPtr(6), want: ErrVolumeDeleting, result: 5},
-		{name: "Tenant の削除中", change: func(record *VolumeRecord) { record.TenantDeleting = true }, size: intPtr(6), want: ErrTenantDeleting, result: 5},
+		{name: "Tenant の削除中", change: func(record *VolumeRecord) { record.TenantDeleting = true }, size: intPtr(6), want: rule.ErrTenantDeleting, result: 5},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -93,10 +99,10 @@ func TestVolume_Resize(test *testing.T) {
 				testCase.change(&record)
 			}
 			volume := RestoreVolume(record)
-			err := volume.Resize(testCase.size, budget, volumeLimits(), now)
+			err := volume.Resize(testCase.size, budget, maxGiB, now)
 			switch {
 			case testCase.field != "":
-				if !hasField(problemFields(err), testCase.field) {
+				if !slices.Contains(problemFields(err), testCase.field) {
 					test.Errorf("%s が断られるはずが %v でした", testCase.field, err)
 				}
 			case !errors.Is(err, testCase.want):
@@ -120,9 +126,22 @@ func TestVolumeCursor_Decode(test *testing.T) {
 	if err != nil || got.ID != id || !got.CreatedAt.Equal(cursor.CreatedAt) {
 		test.Fatalf("元に戻るはずが %+v、%v でした", got, err)
 	}
-	for _, raw := range []string{"x", encodeCursor(time.Unix(1, 0), "not-uuid")} {
-		if _, err := DecodeVolumeCursor(raw); !errors.Is(err, ErrInvalidCursor) {
-			test.Errorf("ErrInvalidCursor のはずが %v でした", err)
+	for _, raw := range []string{"x", rule.EncodeCursor(time.Unix(1, 0), "not-uuid")} {
+		if _, err := DecodeVolumeCursor(raw); !errors.Is(err, rule.ErrInvalidCursor) {
+			test.Errorf("rule.ErrInvalidCursor のはずが %v でした", err)
 		}
 	}
+}
+
+// problemFields は、InputError の項目の場所を集める。InputError でなければ nil。
+func problemFields(err error) []string {
+	var inputErr *rule.InputError
+	if !errors.As(err, &inputErr) {
+		return nil
+	}
+	fields := make([]string, 0, len(inputErr.Problems))
+	for _, problem := range inputErr.Problems {
+		fields = append(fields, problem.Field)
+	}
+	return fields
 }

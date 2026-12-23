@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 
+	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -48,7 +49,7 @@ func (port Port) Protocol() Protocol { return port.protocol }
 // (Kubernetes の Service が、同じ番号と L4 のプロトコルの組を2つ持てないため)。
 func newPorts(list *problemList, prefix string, inputs []PortInput) []Port {
 	if len(inputs) > maxPorts {
-		list.add(prefix, fmt.Sprintf("%d 個までにしてください", maxPorts))
+		list.Add(prefix, fmt.Sprintf("%d 個までにしてください", maxPorts))
 		return nil
 	}
 	ports := make([]Port, 0, len(inputs))
@@ -63,9 +64,9 @@ func newPorts(list *problemList, prefix string, inputs []PortInput) []Port {
 		binding := fmt.Sprintf("%s/%d", port.protocol.Transport(), port.number)
 		switch {
 		case names[port.name]:
-			list.add(field+".name", "同じ name のポートがあります")
+			list.Add(field+".name", "同じ name のポートがあります")
 		case bindings[binding]:
-			list.add(field+".port", "同じ番号と通信の種類(http と tcp は同じ TCP)のポートがあります")
+			list.Add(field+".port", "同じ番号と通信の種類(http と tcp は同じ TCP)のポートがあります")
 		default:
 			names[port.name], bindings[binding] = true, true
 			ports = append(ports, port)
@@ -77,18 +78,18 @@ func newPorts(list *problemList, prefix string, inputs []PortInput) []Port {
 // newPort は、1つのポートを確かめる。不正なら理由を list に足して false を返す。
 func newPort(list *problemList, field string, input PortInput) (Port, bool) {
 	valid := true
-	name, message := Name(input.Name), nameProblem(input.Name)
+	name, message := Name(input.Name), rule.Name(input.Name)
 	if message != "" {
-		list.add(field+".name", message)
+		list.Add(field+".name", message)
 		valid = false
 	}
 	if input.Port < 1 || input.Port > 65535 {
-		list.add(field+".port", "1 以上 65535 以下にしてください")
+		list.Add(field+".port", "1 以上 65535 以下にしてください")
 		valid = false
 	}
 	protocol := Protocol(input.Protocol)
 	if protocol != ProtocolHTTP && protocol != ProtocolTCP && protocol != ProtocolUDP {
-		list.add(field+".protocol", "http、tcp、udp のどれかにしてください")
+		list.Add(field+".protocol", "http、tcp、udp のどれかにしてください")
 		valid = false
 	}
 	return Port{name: name, number: input.Port, protocol: protocol}, valid

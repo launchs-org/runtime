@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -196,10 +197,10 @@ func TestWorkloadRepository_RollbackRefusals(test *testing.T) {
 		if err := fixture.db.Exec("UPDATE tenants SET delete_requested_at = now() WHERE id = ?", workload.Record().TenantID.String()).Error; err != nil {
 			test.Fatal(err)
 		}
-		if _, err := fixture.repo.Deploy(test.Context(), other.ID(), nil, fixture.deployPlan(test, "x", nil)); !errors.Is(err, model.ErrTenantDeleting) {
+		if _, err := fixture.repo.Deploy(test.Context(), other.ID(), nil, fixture.deployPlan(test, "x", nil)); !errors.Is(err, rule.ErrTenantDeleting) {
 			test.Fatalf("前提: Deploy も ErrTenantDeleting のはずが %v でした", err)
 		}
-		if _, err := fixture.rollbackTo(test, other.ID(), 1, nil); !errors.Is(err, model.ErrTenantDeleting) {
+		if _, err := fixture.rollbackTo(test, other.ID(), 1, nil); !errors.Is(err, rule.ErrTenantDeleting) {
 			test.Errorf("ErrTenantDeleting のはずが %v でした", err)
 		}
 	})

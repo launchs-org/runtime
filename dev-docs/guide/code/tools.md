@@ -2,7 +2,7 @@
 
 # tools のコード
 
-最終更新: 2026-12-23 18:09 JST
+最終更新: 2026-12-23 18:19 JST
 
 [← コードの索引](README.md)
 
@@ -78,6 +78,14 @@ checks は、golangci-lint では確かめられない決まり事(dev-docs/rule
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `checkAlwaysReadSize` | 関数 | Claude が毎回読む文書が長くなりすぎていないかを確かめる |
+
+### [features.go](../../../tools/checks/features.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `featureOf` | 関数 | パッケージの経路(サービスの src からの相対)が、機能の層なら、機能と層を返す |
+| `checkFeatureImports` | 関数 | 機能どうしが直接つながっていないかを確かめる |
+| `featureImportProblem` | 関数 | パッケージ directory が、同じサービスの target を使ってはいけない理由を返す |
 
 ### [main.go](../../../tools/checks/main.go)
 

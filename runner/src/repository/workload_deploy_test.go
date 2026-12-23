@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -149,7 +150,7 @@ func TestWorkloadRepository_DeployRefusals(test *testing.T) {
 		if err := fixture.db.Exec("UPDATE tenants SET delete_requested_at = now() WHERE id = ?", tenant.ID().String()).Error; err != nil {
 			test.Fatal(err)
 		}
-		if _, err := fixture.repo.Deploy(test.Context(), other.ID(), nil, plan); !errors.Is(err, model.ErrTenantDeleting) {
+		if _, err := fixture.repo.Deploy(test.Context(), other.ID(), nil, plan); !errors.Is(err, rule.ErrTenantDeleting) {
 			test.Errorf("ErrTenantDeleting のはずが %v でした", err)
 		}
 	})

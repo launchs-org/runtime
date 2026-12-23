@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/launchs-org/runner/base/rule"
 )
 
 // TestLogQuery_New は、絞り込みの検証と、読む向きの決まりを確かめる。
@@ -41,11 +43,11 @@ func TestLogQuery_New(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			testCase.input.Limit = 10
 			query, err := NewLogQuery(testCase.input)
-			var inputErr *InputError
+			var inputErr *rule.InputError
 			switch {
 			case testCase.cursor:
-				if !errors.Is(err, ErrInvalidCursor) {
-					test.Fatalf("ErrInvalidCursor のはずが %v でした", err)
+				if !errors.Is(err, rule.ErrInvalidCursor) {
+					test.Fatalf("rule.ErrInvalidCursor のはずが %v でした", err)
 				}
 			case testCase.field != "":
 				if !errors.As(err, &inputErr) || inputErr.Problems[0].Field != testCase.field {
@@ -77,8 +79,8 @@ func TestLogCursor_Decode(test *testing.T) {
 		test.Fatalf("元の値に戻るはずが %+v、%v でした", got, err)
 	}
 	for _, raw := range []string{"x|1|1", "f|a|1", "f|1|0", "f|1", "f|9223372036854775807|1"} {
-		if _, err := DecodeLogCursor(base64.RawURLEncoding.EncodeToString([]byte(raw))); !errors.Is(err, ErrInvalidCursor) {
-			test.Errorf("%q は ErrInvalidCursor のはずが %v でした", raw, err)
+		if _, err := DecodeLogCursor(base64.RawURLEncoding.EncodeToString([]byte(raw))); !errors.Is(err, rule.ErrInvalidCursor) {
+			test.Errorf("%q は rule.ErrInvalidCursor のはずが %v でした", raw, err)
 		}
 	}
 }
@@ -127,7 +129,7 @@ func TestLogFollow_New(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			var inputErr *InputError
+			var inputErr *rule.InputError
 			if _, err := NewLogFollow(testCase.input, testCase.lastID); !errors.As(err, &inputErr) || inputErr.Problems[0].Field != testCase.field {
 				test.Errorf("%s の不正のはずが %v でした", testCase.field, err)
 			}
