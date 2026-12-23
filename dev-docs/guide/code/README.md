@@ -2,7 +2,7 @@
 
 # コードの索引
 
-最終更新: 2026-12-23 16:11 JST
+最終更新: 2026-12-23 18:09 JST
 
 どのファイルに、どの型と関数があり、何をするか。テストのコードは載せない。
 
@@ -16,4 +16,4 @@
 | [watcher](watcher.md) | `watcher/` | 42 | 247 |
 | [logger](logger.md) | `logger/` | 18 | 113 |
 | [shared](shared.md) | `shared/` | 36 | 210 |
-| [tools](tools.md) | `tools/checks/` | 9 | 67 |
+| [tools](tools.md) | `tools/checks/` | 10 | 68 |

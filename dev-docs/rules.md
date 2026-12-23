@@ -1,6 +1,6 @@
 # 決まり事
 
-最終更新: 2026-12-23 14:22 JST
+最終更新: 2026-12-23 18:09 JST
 
 ## コード
 
@@ -36,7 +36,7 @@
 
 - 段階を作る前に、仕様書(`dev-docs/specs/`)を書いて利用者の承認を受ける。
 - コードは実装規約(`dev-docs/conventions.md`)に従う。機械で確かめられるものは lint と hooks が止める。
-- コミットの前に `task check:commit`(git の pre-commit)、PR の前に `task check` と `task e2e` を通し、コードの PR はレビュー(`dev-docs/review.md`)を通す。
+- コミットの前に `task check:commit`(git の pre-commit。変えた所だけ)を通し、コードの PR はレビュー(`dev-docs/review.md`)を通す。E2E は CI に任せる。
 
 ## 起動
 

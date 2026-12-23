@@ -2,7 +2,7 @@
 
 # tools のコード
 
-最終更新: 2026-12-22 18:43 JST
+最終更新: 2026-12-23 18:09 JST
 
 [← コードの索引](README.md)
 
@@ -72,6 +72,12 @@ checks は、golangci-lint では確かめられない決まり事(dev-docs/rule
 | `checkDocReferences` | 関数 | CLAUDE.md と dev-docs の文書が指すファイルが実在するかを確かめる |
 | `referenceExists` | 関数 | 経路がリポジトリの根の下か、どれかのサービスの下に実在するかを返す |
 | `checkDocumentReferences` | 関数 | 1つの文書の中の経路を確かめる |
+
+### [docsize.go](../../../tools/checks/docsize.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `checkAlwaysReadSize` | 関数 | Claude が毎回読む文書が長くなりすぎていないかを確かめる |
 
 ### [main.go](../../../tools/checks/main.go)
 

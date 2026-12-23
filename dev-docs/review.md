@@ -1,6 +1,6 @@
 # 品質保証とレビュー
 
-最終更新: 2026-12-23 17:53 JST
+最終更新: 2026-12-23 18:09 JST
 
 品質を守る仕組みと、開発中に自分から行うレビューの決まり。書き方の決まりは `dev-docs/conventions.md`、テストの方針は `dev-docs/testing.md` にある。
 
@@ -35,7 +35,7 @@
 | Go のファイルを編集した直後(runner の controller) | Claude Code の hook(`.claude/hooks/api_docs_reminder.py`) | `openapi.yaml` と `api.http` がまだ変わっていなければ、直すよう知らせる(止めはしない) |
 | Bash を実行する前 | Claude Code の hook(`.claude/hooks/guard_bash.py`) | 検証用でない kubectl、main への commit / merge / push、force push、`--no-verify`、hooks の場所の変更、`.k3s` / `.env` / `.tools` と `git add -f` を断る |
 | セッションの開始 | Claude Code の hook(`.claude/hooks/session_start.py`) | ブランチ、道具、git の hooks、承認待ちの仕様書を知らせる |
-| 終わろうとしたとき | Claude Code の hook(`.claude/hooks/stop_check.py`) | Go のファイルを変えたのに `task check` を通していなければ、続けさせる(`task check` が `.tools/last-check-ok` を作る) |
+| 終わろうとしたとき | Claude Code の hook(`.claude/hooks/stop_check.py`) | Go のファイルを変えたのに `task check:changed`(か `task check`)を通していなければ、続けさせる(どちらも `.tools/last-check-ok` を作る) |
 | コミットの前 | git の pre-commit(`.githooks/`) | main の上でないこと、`task check:commit`(ステージしたものの秘密の値と、変えた所の lint とテスト) |
 | main へのマージと push | git の pre-merge-commit、pre-push | main の上でのマージと、main への push を断る |
 | PR | GitHub Actions(`.github/workflows/ci.yml`) | PR は、変えた所に関わるものだけ(`task check:changed` と、関わる E2E)。main に入った後は、`task check` と E2E の全部、コンテナイメージの脆弱性 |
@@ -96,7 +96,7 @@ lint、テスト、脆弱性の確認は、モジュールごとに並べて動�
 | `review-tests` | 仕様書と `testing.md` のテストケースの抜け、テストの質(確かめていないテスト、時間に頼るテスト)、E2E の抜け |
 
 - agent は読むだけで、直さない。指摘は「場所、何が違うか、根拠(どの文書のどこ)、重さ」で返す。
-- 指摘は全部直すか、直さない理由を PR に書く。直したら `task check` と `task e2e` を通し直す。
+- 指摘は全部直すか、直さない理由を PR に書く。直したら `task check:changed` を通し直す(E2E は CI)。
 
 ## 重さの決め方
 
@@ -105,6 +105,12 @@ lint、テスト、脆弱性の確認は、モジュールごとに並べて動�
 | 必須 | 設計との食い違い、秘密の値の漏れ、データが壊れる、テストの抜け | 直すまで PR を出さない |
 | 推奨 | 規約からの小さな外れ、分かりにくいコメント | 直す。直さないなら理由を PR に書く |
 | 参考 | 好みの範囲 | 直さなくてよい |
+
+## 文書の書き方
+
+- `CLAUDE.md` と `rules.md` は毎回読まれるので、短く保つ(合わせて 9000 文字まで。`tools/checks` が止める)。足したいときは、長い方の文書に書き、`CLAUDE.md` の表から指す。
+- 仕様書と報告書は、仕様が変わる機能のときだけ書く。不具合の直しや、動きの変わらない整理は、PR の本文だけでよい。
+- 同じことを 2 か所に書かない。`memory.md` には「何を、なぜ決めたか」だけを 1〜2 行で書き、仕組みの説明は `architecture.md` に置く。
 
 ## 決まりを変えるとき
 
