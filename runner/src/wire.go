@@ -15,6 +15,9 @@ import (
 	"github.com/launchs-org/runner/cluster"
 	"github.com/launchs-org/runner/config"
 	"github.com/launchs-org/runner/controller"
+	historycontroller "github.com/launchs-org/runner/history/controller"
+	historyrepository "github.com/launchs-org/runner/history/repository"
+	historyservice "github.com/launchs-org/runner/history/service"
 	"github.com/launchs-org/runner/model"
 	"github.com/launchs-org/runner/registry"
 	"github.com/launchs-org/runner/repository"
@@ -175,11 +178,10 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 			Limiter: service.NewKeyLimiter(cfg.WorkloadKeyRate, cfg.WorkloadKeyBurst, input.now),
 		},
 		controller.Controllers{
-			Features:  []controller.Feature{wireVolumes(db, input), wireRoutes(db, input)},
+			Features:  []controller.Feature{wireVolumes(db, input), wireRoutes(db, input), wireHistory(db)},
 			Tenants:   controller.NewTenantController(tenantService),
 			Workloads: controller.NewWorkloadController(workloadService, cfg.ClusterDomain),
 			Instances: controller.NewInstanceController(instanceService),
-			History:   controller.NewHistoryController(service.NewHistoryService(repository.NewHistoryRepository(db), workloadRepository)),
 			Logs: controller.NewLogController(
 				service.NewLogService(repository.NewLogRepository(db), workloadRepository, tenantRepository), logFollows, input.now),
 		},
@@ -199,6 +201,11 @@ func wireVolumes(db *gorm.DB, input settings) controller.Feature {
 // wireRoutes は、Route の機能を組み立てる。
 func wireRoutes(db *gorm.DB, input settings) controller.Feature {
 	return routecontroller.NewRouteController(routeservice.NewRouteService(routerepository.NewRouteRepository(db), routemodel.NewRouteID, input.now))
+}
+
+// wireHistory は、状態の履歴の機能を組み立てる。
+func wireHistory(db *gorm.DB) controller.Feature {
+	return historycontroller.NewHistoryController(historyservice.NewHistoryService(historyrepository.NewHistoryRepository(db)))
 }
 
 // wireLogFollows は、ログの追尾を組み立てる。接続は専用にし、毎秒の読み込みをトレースの区間にしないよう、

@@ -7,14 +7,15 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/history/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
 // fakeHistoryStore は、決めた件数の履歴を返す HistoryStore の偽物。
 type fakeHistoryStore struct {
-	count int
-	err   error
+	count       int
+	err         error
+	workloadErr error // Workload の確認で返す
 }
 
 // ListEvents は、id が 1 から順の履歴を返す。
@@ -35,12 +36,9 @@ func (fake fakeHistoryStore) ListExits(context.Context, model.HistoryQuery) ([]m
 	return exits, fake.err
 }
 
-// fakeHistoryWorkloads は、Workload があるかだけを答える偽物。
-type fakeHistoryWorkloads struct{ err error }
-
-// Get は、決めたエラーを返す。
-func (fake fakeHistoryWorkloads) Get(context.Context, sharedmodel.WorkloadID) (model.Workload, error) {
-	return model.Workload{}, fake.err
+// CheckWorkload は、決めたエラーを返す。
+func (fake fakeHistoryStore) CheckWorkload(context.Context, sharedmodel.WorkloadID) error {
+	return fake.workloadErr
 }
 
 // TestHistoryService_List は、続きの位置が最後に返した行になり、Workload が無いときと読めないときに失敗することを確かめる。
@@ -62,7 +60,7 @@ func TestHistoryService_List(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			svc := NewHistoryService(fakeHistoryStore{testCase.count, testCase.storeErr}, fakeHistoryWorkloads{testCase.workloadErr})
+			svc := NewHistoryService(fakeHistoryStore{testCase.count, testCase.storeErr, testCase.workloadErr})
 			events, eventErr := svc.ListEvents(test.Context(), model.HistoryQuery{Limit: 2})
 			exits, exitErr := svc.ListExits(test.Context(), model.HistoryQuery{Limit: 2})
 			if !errors.Is(eventErr, testCase.wantErr) || !errors.Is(exitErr, testCase.wantErr) {

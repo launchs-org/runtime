@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/history/model"
 )
 
 // fakeHistoryService は、受け取った条件を記録し、決めた1件を返す HistoryService の偽物。
@@ -39,7 +39,7 @@ func (fake *fakeHistoryService) ListExits(_ context.Context, query model.History
 
 // TestHistoryController_List は、条件の受け渡し、応答の形、エラーの番号を確かめる。
 func TestHistoryController_List(test *testing.T) {
-	workload := "/api/v1/workloads/" + validWorkloadID
+	workload := "/api/v1/workloads/" + "01997a3e-0000-7000-8000-000000000001"
 	cases := []struct {
 		name   string
 		path   string
@@ -59,11 +59,13 @@ func TestHistoryController_List(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			fake := &fakeHistoryService{err: testCase.err}
-			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{History: NewHistoryController(fake)})
+			mux := http.NewServeMux()
+			for _, route := range NewHistoryController(fake).Routes() {
+				mux.HandleFunc(route.Pattern, route.Handler)
+			}
 			request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, testCase.path, nil)
-			request.Header.Set("Authorization", "Bearer "+testToken)
 			recorder := httptest.NewRecorder()
-			router.ServeHTTP(recorder, request)
+			mux.ServeHTTP(recorder, request)
 			if recorder.Code != testCase.status || !strings.Contains(recorder.Body.String(), testCase.want) {
 				test.Errorf("%d と %s のはずが %d %s でした", testCase.status, testCase.want, recorder.Code, recorder.Body.String())
 			}
@@ -71,5 +73,18 @@ func TestHistoryController_List(test *testing.T) {
 				test.Errorf("limit は %d のはずが %d でした", testCase.limit, fake.query.Limit)
 			}
 		})
+	}
+}
+
+// TestHistoryController_Actions は、Workload の鍵で使うときに、読む権限を求めることを確かめる。
+func TestHistoryController_Actions(test *testing.T) {
+	routes := NewHistoryController(nil).Routes()
+	if len(routes) != 2 {
+		test.Fatalf("2 つのはずが %d でした", len(routes))
+	}
+	for _, route := range routes {
+		if route.Action != rule.ActionRead {
+			test.Errorf("%s は %s のはずが %q でした", route.Pattern, rule.ActionRead, route.Action)
+		}
 	}
 }

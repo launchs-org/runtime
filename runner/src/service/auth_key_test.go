@@ -107,14 +107,14 @@ func TestAuthService_Authorize(test *testing.T) {
 	cases := []struct {
 		name   string
 		store  *fakeAPIKeyStore
-		action model.Action
+		action rule.Action
 		want   error
 	}{
-		{"許した対象", &fakeAPIKeyStore{tenantID: testKeyTenantID, name: "api"}, model.ActionScale, nil},
-		{"許していない操作", &fakeAPIKeyStore{tenantID: testKeyTenantID, name: "api"}, model.ActionRead, model.ErrForbidden},
-		{"別の Tenant の同じ name", &fakeAPIKeyStore{tenantID: "other", name: "api"}, model.ActionScale, model.ErrForbidden},
-		{"無い Workload", &fakeAPIKeyStore{targetErr: rule.ErrWorkloadNotFound}, model.ActionScale, model.ErrForbidden},
-		{"DB の失敗", &fakeAPIKeyStore{targetErr: failure}, model.ActionScale, failure},
+		{"許した対象", &fakeAPIKeyStore{tenantID: testKeyTenantID, name: "api"}, rule.ActionScale, nil},
+		{"許していない操作", &fakeAPIKeyStore{tenantID: testKeyTenantID, name: "api"}, rule.ActionRead, model.ErrForbidden},
+		{"別の Tenant の同じ name", &fakeAPIKeyStore{tenantID: "other", name: "api"}, rule.ActionScale, model.ErrForbidden},
+		{"無い Workload", &fakeAPIKeyStore{targetErr: rule.ErrWorkloadNotFound}, rule.ActionScale, model.ErrForbidden},
+		{"DB の失敗", &fakeAPIKeyStore{targetErr: failure}, rule.ActionScale, failure},
 	}
 	for _, testCase := range cases {
 		testCase.store.record.Permissions = permissions
@@ -129,7 +129,7 @@ func TestAuthService_Authorize(test *testing.T) {
 	}
 	// PaaS の鍵は、対象を調べずに通す(無い Workload は、後の処理が 404 にする)
 	svc, _ := newKeyAuth(test, &fakeAPIKeyStore{targetErr: failure})
-	if err := svc.Authorize(test.Context(), model.NewPaaSPrincipal(), model.ActionScale, "w-1"); err != nil {
+	if err := svc.Authorize(test.Context(), model.NewPaaSPrincipal(), rule.ActionScale, "w-1"); err != nil {
 		test.Errorf("PaaS の鍵は通るはずが %v でした", err)
 	}
 }

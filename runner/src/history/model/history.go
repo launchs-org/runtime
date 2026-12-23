@@ -1,3 +1,4 @@
+// Package model は、状態の履歴と、終わった Instance の記録の値と、一覧の条件を持つ。
 package model
 
 import (

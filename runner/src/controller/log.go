@@ -41,7 +41,7 @@ type logResponse struct {
 
 // listByWorkload は GET /api/v1/workloads/{workload_id}/logs。
 func (ctrl *LogController) listByWorkload(writer http.ResponseWriter, request *http.Request) {
-	id, ok := workloadIDFrom(writer, request)
+	id, ok := web.WorkloadIDFrom(writer, request)
 	if !ok {
 		return
 	}

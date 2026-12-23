@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-23 22:46 JST
+最終更新: 2026-12-23 22:49 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -80,11 +80,11 @@ dev-docs/             開発者向けドキュメント
 
 ### 機能ごとの分割(段階 12)
 
-runner を、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に移している途中。今は Volume と Route。
+runner を、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に移している途中。今は Volume、Route、履歴。
 
 - 機能が使ってよいのは、`base` と自分の `model` だけ。ほかの機能のことは、使う側に interface を置き、`wire.go` でつなぐ(`tools/checks` が止める)。
 - `base` は、特定の機能を知らない小さな部品だけ: `rule`(入力の決まりとエラー、cursor、Tenant と Workload が無い・削除中)、`web`(HTTP の読み書きとエラーの形)、`table`(DB の部品)。変えると全部の機能に影響する。
-- 機能の controller は、API の一覧を `Routes()` で返す。`router.go` は並べるだけ。すべて PaaS の鍵だけで使え、Workload の鍵に開くには `runner/src/controller/access.go` に権限と一緒に登録する。
+- 機能の controller は、API の一覧を `Routes()` で返す。`router.go` は並べるだけ。何も書かなければ PaaS の鍵だけで使え、Workload の鍵に開くには、その一覧に権限(`Action`)を書く。確かめるのは `runner/src/controller/access.go`。まだ分けていない機能は、`access.go` に権限と一緒に登録する。
 - 2 つの機能にまたがるテストは `runner/src/crosstest` に置く。機能の中に置くと、片方を変えただけで、もう片方のテストが全部流れ直すため。
 - Volume の mount の確認(`runner/src/repository/mount.go`)は、Workload と Volume の行を1つのトランザクションでロックするので、Workload の側にある。向いている Route があるときに Workload の削除やポートを断る確認(`runner/src/repository/routed_ports.go`)も同じ。
 - 逆に、Route の向け先の確認(`runner/src/route/repository/target.go`)は、要る列だけを読む自分の問い合わせで、Workload の行をロックする。

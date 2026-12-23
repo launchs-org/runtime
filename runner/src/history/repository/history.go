@@ -1,3 +1,4 @@
+// Package repository は、watcher が書いた履歴のテーブルを読む。
 package repository
 
 import (
@@ -8,7 +9,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/base/table"
+	"github.com/launchs-org/runner/history/model"
+	sharedmodel "github.com/launchs-org/shared/model"
 )
 
 // workloadEventView は、workload_events から読む行。書くのは watcher だけなので、TableName を持たせず、読むときに Table で指す。
@@ -44,6 +47,12 @@ type HistoryRepository struct {
 // NewHistoryRepository は HistoryRepository を作る。
 func NewHistoryRepository(db *gorm.DB) *HistoryRepository {
 	return &HistoryRepository{db: db}
+}
+
+// CheckWorkload は、Workload があるかを確かめる。無ければ rule.ErrWorkloadNotFound。
+func (repo *HistoryRepository) CheckWorkload(ctx context.Context, id sharedmodel.WorkloadID) error {
+	_, err := table.WorkloadTenant(repo.db.WithContext(ctx), id)
+	return err
 }
 
 // ListEvents は、状態の履歴を新しい順に、続きがあるかを知るために Limit より1件多く返す。

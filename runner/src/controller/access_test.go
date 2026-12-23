@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
 	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -25,8 +26,8 @@ type fakeAccess struct {
 	denied       bool // 権限の確認で断る
 	limited      bool // 回数の制限で断る
 	followDenied bool
-	actions      []model.Action // 確かめた操作
-	follows      int            // 始めて、まだ終えていない追尾
+	actions      []rule.Action // 確かめた操作
+	follows      int           // 始めて、まだ終えていない追尾
 }
 
 // Authenticate は、workloadToken なら Workload の鍵、testToken なら PaaS の鍵とする。
@@ -44,7 +45,7 @@ func (fake *fakeAccess) Authenticate(_ context.Context, token string) (model.Pri
 }
 
 // Authorize は、確かめた操作を記録する。
-func (fake *fakeAccess) Authorize(_ context.Context, _ model.Principal, action model.Action, _ sharedmodel.WorkloadID) error {
+func (fake *fakeAccess) Authorize(_ context.Context, _ model.Principal, action rule.Action, _ sharedmodel.WorkloadID) error {
 	fake.actions = append(fake.actions, action)
 	if fake.denied {
 		return model.ErrForbidden
@@ -67,12 +68,24 @@ func (fake *fakeAccess) StartFollow(string) bool {
 // EndFollow は、終えた分を引く。
 func (fake *fakeAccess) EndFollow(string) { fake.follows-- }
 
+// fakeFeature は、権限を書いた API と、書いていない API を1つずつ持つ機能の偽物。
+type fakeFeature struct{}
+
+// Routes は、どちらも 200 を返す API の一覧を返す。
+func (fakeFeature) Routes() []web.Route {
+	succeed := func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) }
+	return []web.Route{
+		{Pattern: "GET /api/v1/workloads/{workload_id}/opened", Handler: succeed, Action: rule.ActionRead},
+		{Pattern: "GET /api/v1/workloads/{workload_id}/closed", Handler: succeed},
+	}
+}
+
 // callWithKey は、鍵を付けて API を呼ぶ。target は「メソッド パス」。
 func callWithKey(test *testing.T, access *fakeAccess, workloads *fakeWorkloadService, token, target string) *httptest.ResponseRecorder {
 	test.Helper()
 	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: access, Authorizer: access, Limiter: access}, Controllers{
 		Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(workloads, model.ClusterDomain{}),
-		Instances: NewInstanceController(&fakeInstanceService{}), History: NewHistoryController(&fakeHistoryService{}),
+		Instances: NewInstanceController(&fakeInstanceService{}), Features: []Feature{fakeFeature{}},
 		Logs: NewLogController(&fakeLogService{}, &fakeFollowService{}, time.Now),
 	})
 	method, path, _ := strings.Cut(target, " ")
@@ -100,17 +113,17 @@ func TestAccess_WorkloadKeyRoutes(test *testing.T) {
 	cases := []struct {
 		method string
 		path   string
-		action model.Action // 空なら、権限によらず 403
+		action rule.Action // 空なら、権限によらず 403
 	}{
-		{http.MethodGet, workload, model.ActionRead},
-		{http.MethodGet, workload + "/specs", model.ActionRead},
-		{http.MethodGet, workload + "/specs/1", model.ActionRead},
-		{http.MethodGet, workload + "/instances", model.ActionRead},
-		{http.MethodGet, workload + "/events", model.ActionRead},
-		{http.MethodGet, workload + "/instance-exits", model.ActionRead},
-		{http.MethodPatch, workload, model.ActionScale},
-		{http.MethodPost, workload + "/restart", model.ActionRestart},
-		{http.MethodGet, workload + "/logs", model.ActionLogs},
+		{http.MethodGet, workload, rule.ActionRead},
+		{http.MethodGet, workload + "/specs", rule.ActionRead},
+		{http.MethodGet, workload + "/specs/1", rule.ActionRead},
+		{http.MethodGet, workload + "/instances", rule.ActionRead},
+		{http.MethodGet, workload + "/opened", rule.ActionRead}, // 機能が権限を書いたもの
+		{http.MethodGet, workload + "/closed", ""},              // 機能が権限を書いていないもの
+		{http.MethodPatch, workload, rule.ActionScale},
+		{http.MethodPost, workload + "/restart", rule.ActionRestart},
+		{http.MethodGet, workload + "/logs", rule.ActionLogs},
 		{http.MethodDelete, workload, ""},
 		{http.MethodPost, workload + "/specs", ""},
 		{http.MethodPost, workload + "/rollback", ""},
@@ -135,7 +148,7 @@ func TestAccess_WorkloadKeyRoutes(test *testing.T) {
 				}
 				return
 			}
-			if recorder.Code >= 300 || !slices.Equal(access.actions, []model.Action{testCase.action}) {
+			if recorder.Code >= 300 || !slices.Equal(access.actions, []rule.Action{testCase.action}) {
 				test.Errorf("%s を確かめて通すはずが %d、%v でした", testCase.action, recorder.Code, access.actions)
 			}
 			// 権限が無ければ、処理まで届かない
