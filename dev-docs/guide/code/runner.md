@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-24 00:02 JST
+最終更新: 2026-12-24 00:27 JST
 
 [← コードの索引](README.md)
 
@@ -25,14 +25,11 @@
 - [runner/src/log/model](#runnersrclogmodel)
 - [runner/src/log/repository](#runnersrclogrepository)
 - [runner/src/log/service](#runnersrclogservice)
-- [runner/src/model](#runnersrcmodel)
 - [runner/src/registry](#runnersrcregistry)
-- [runner/src/repository](#runnersrcrepository)
 - [runner/src/route/controller](#runnersrcroutecontroller)
 - [runner/src/route/model](#runnersrcroutemodel)
 - [runner/src/route/repository](#runnersrcrouterepository)
 - [runner/src/route/service](#runnersrcrouteservice)
-- [runner/src/service](#runnersrcservice)
 - [runner/src/tenant/controller](#runnersrctenantcontroller)
 - [runner/src/tenant/model](#runnersrctenantmodel)
 - [runner/src/tenant/repository](#runnersrctenantrepository)
@@ -41,6 +38,11 @@
 - [runner/src/volume/model](#runnersrcvolumemodel)
 - [runner/src/volume/repository](#runnersrcvolumerepository)
 - [runner/src/volume/service](#runnersrcvolumeservice)
+- [runner/src/workload/cluster](#runnersrcworkloadcluster)
+- [runner/src/workload/controller](#runnersrcworkloadcontroller)
+- [runner/src/workload/model](#runnersrcworkloadmodel)
+- [runner/src/workload/repository](#runnersrcworkloadrepository)
+- [runner/src/workload/service](#runnersrcworkloadservice)
 
 ## runner/src
 
@@ -70,6 +72,7 @@ runner のエントリーポイント
 | `wire` | 関数 | 設定から部品を下の層から順に組み立てる |
 | `wireWithTelemetry` | 関数 | 監視ができた後の部品を組み立てる |
 | `wireWithDatabase` | 関数 | DB に接続した後の部品を組み立てる |
+| `wireWorkloads` | 関数 | Workload(Spec を含む)と Instance の機能を組み立てる |
 | `wireTenants` | 関数 | Tenant の機能を組み立てる |
 | `wireVolumes` | 関数 | Volume の機能を組み立てる |
 | `wireRoutes` | 関数 | Route の機能を組み立てる |
@@ -139,6 +142,14 @@ API の鍵を確かめ、できる操作かと、呼びすぎていないかを�
 
 API を呼んだのが誰で、何をしてよいか(呼び出し元と権限)の値を持つ
 
+### [context.go](../../../runner/src/base/auth/context.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `principalContextKey` | 構造体 | context に呼び出し元を入れるときの鍵 |
+| `WithPrincipal` | 関数 | 鍵を確かめ終えた呼び出し元を context に入れる |
+| `PrincipalFrom` | 関数 | context から呼び出し元を取り出す |
+
 ### [permission.go](../../../runner/src/base/auth/permission.go)
 
 | 名前 | 種類 | 何をするか |
@@ -181,12 +192,29 @@ API を呼んだのが誰で、何をしてよいか(呼び出し元と権限)�
 | `Action` | 型 | Workload の鍵に許せる操作 |
 | `Action.Valid` | メソッド | 知っている操作かを返す |
 
+### [cluster_domain.go](../../../runner/src/base/rule/cluster_domain.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ClusterDomain` | 構造体 | クラスタの中の DNS のドメイン(多くは cluster.local) |
+| `NewClusterDomain` | 関数 | 文字列から ClusterDomain を作る |
+| `ClusterDomain.String` | メソッド | 文字列を返す |
+
 ### [cursor.go](../../../runner/src/base/rule/cursor.go)
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `EncodeCursor` | 関数 | 作った順(created_at、id)の続きの位置を、中身を見せない文字列にする |
 | `DecodeCursor` | 関数 | EncodeCursor の文字列を元に戻す |
+
+### [image.go](../../../runner/src/base/rule/image.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ImageRef` | 型 | PaaS が送ったままのイメージ(タグのこともある) |
+| `ImageRef.String` | メソッド | 文字列を返す |
+| `ImageDigest` | 型 | レジストリに問い合わせて固定した、digest 付きのイメージ(repo@sha256:...) |
+| `ImageDigest.String` | メソッド | 文字列を返す |
 
 ### [input.go](../../../runner/src/base/rule/input.go)
 
@@ -201,6 +229,12 @@ API を呼んだのが誰で、何をしてよいか(呼び出し元と権限)�
 | `Problems.Len` | メソッド | 集めた不正の数を返す |
 | `Problems.Err` | メソッド | 集めた不正から error を作る |
 | `Range` | 関数 | 値が minimum 以上 maximum 以下かを確かめ、外れていれば理由を返す |
+
+### [limits.go](../../../runner/src/base/rule/limits.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Limits` | 構造体 | PaaS が指定できる値の上限(dev-docs/concepts.md の「指定できる値の上限」) |
 
 ### [name.go](../../../runner/src/base/rule/name.go)
 
@@ -256,7 +290,7 @@ API を呼んだのが誰で、何をしてよいか(呼び出し元と権限)�
 | `TenantIDFrom` | 関数 | パスの tenant_id を読む |
 | `WorkloadIDFrom` | 関数 | パスの workload_id を読む |
 | `ListLimit` | 関数 | クエリの limit を読む |
-| `WriteCommonError` | 関数 | どの機能でも起きるエラー(入力、cursor、Tenant、Workload)を、HTTP の番号とエラーの形にする |
+| `WriteCommonError` | 関数 | どの機能でも起きるエラー(入力、cursor、権限、Tenant、Workload)を、HTTP の番号とエラーの形にする |
 
 ### [error.go](../../../runner/src/base/web/error.go)
 
@@ -297,18 +331,6 @@ runner が使う Kubernetes の操作を持つ
 | `NewClient` | 関数 | Client を作る(この時点ではまだクラスタと通信しない) |
 | `Client.Ping` | メソッド | Kubernetes に接続できるか(認証と権限が正しいか)を確かめる(GET /healthz) |
 
-### [instance.go](../../../runner/src/cluster/instance.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `InstanceCluster` | 構造体 | Kubernetes の Pod から Instance を読む |
-| `NewInstanceCluster` | 関数 | InstanceCluster を作る |
-| `InstanceCluster.List` | メソッド | Workload の Pod を Instance にして、名前の順に返す |
-| `observe` | 関数 | Kubernetes の Pod から、状態の判断に使う事実だけを取り出す |
-| `translatePhase` | 関数 | Pod の phase を、model の言葉(InstancePhase)にする |
-| `parseSpecVersion` | 関数 | Pod のラベルの Spec の版を読む |
-| `timePointer` | 関数 | Kubernetes の時刻を UTC の時刻の指す先にする |
-
 ## runner/src/config
 
 環境変数から runner の設定を読み込む
@@ -348,16 +370,8 @@ HTTP の入出力を担当する
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Authenticator` | interface | 送られた鍵を確かめる(api_key/service の AuthService) |
-| `principalContextKey` | 構造体 | context に呼び出し元を入れるときの鍵 |
-| `principalFrom` | 関数 | context から呼び出し元を取り出す |
 | `bearerToken` | 関数 | 要求の Authorization ヘッダーから鍵を取り出す |
 | `unauthorized` | 関数 | 401 を返す |
-
-### [deploy.go](../../../runner/src/controller/deploy.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadController.deploy` | メソッド | POST /api/v1/workloads/{workload_id}/specs |
 
 ### [health.go](../../../runner/src/controller/health.go)
 
@@ -369,92 +383,13 @@ HTTP の入出力を担当する
 | `NewHealthController` | 関数 | HealthController を作る |
 | `HealthController.handle` | メソッド | DB と Kubernetes に接続できれば 200、できなければ 503 を返す |
 
-### [instance.go](../../../runner/src/controller/instance.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `InstanceService` | interface | controller が必要とする Instance の手順(service.InstanceService が満たす) |
-| `InstanceController` | 構造体 | Instance の API を担当する |
-| `NewInstanceController` | 関数 | InstanceController を作る |
-| `InstanceController.list` | メソッド | GET /api/v1/workloads/{workload_id}/instances |
-| `instanceResponse` | 構造体 | Instance の応答(runner/docs/openapi.yaml の Instance) |
-| `newInstanceResponse` | 関数 | Instance を応答の形にする |
-
-### [rollback.go](../../../runner/src/controller/rollback.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `rollbackRequest` | 構造体 | POST /api/v1/workloads/{workload_id}/rollback の本文 |
-| `WorkloadController.rollback` | メソッド | POST /api/v1/workloads/{workload_id}/rollback |
-
 ### [router.go](../../../runner/src/controller/router.go)
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
-| `Controllers` | 構造体 | /api/ の下を担当する controller の一式 |
 | `Feature` | interface | 自分の API の一覧を持つ機能(volume/controller など) |
 | `NewRouter` | 関数 | URL とハンドラーの対応表を作る |
 | `notFound` | 関数 | 知らないパスに 404 を返す |
-
-### [spec.go](../../../runner/src/controller/spec.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadController.getSpec` | メソッド | GET /api/v1/workloads/{workload_id}/specs/{version} |
-| `WorkloadController.listSpecs` | メソッド | GET /api/v1/workloads/{workload_id}/specs |
-
-### [spec_body.go](../../../runner/src/controller/spec_body.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `envResponse` | 構造体 | 応答の環境変数 |
-| `fileResponse` | 構造体 | 応答のファイル |
-| `resourcesResponse` | 構造体 | 応答の資源 |
-| `probeResponse` | 構造体 | 応答の1つの確認 |
-| `healthCheckResponse` | 構造体 | 応答のヘルスチェック |
-| `newProbeResponse` | 関数 | 確認を応答の形にする |
-| `specResponse` | 構造体 | Spec の応答(runner/docs/openapi.yaml の Spec) |
-| `newSpecResponse` | 関数 | Spec を応答の形にする |
-
-### [workload.go](../../../runner/src/controller/workload.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadService` | interface | controller が必要とする Workload と Spec の手順(service.WorkloadService が満たす) |
-| `WorkloadController` | 構造体 | Workload と Spec の API を担当する |
-| `NewWorkloadController` | 関数 | WorkloadController を作る |
-| `WorkloadController.create` | メソッド | POST /api/v1/tenants/{tenant_id}/workloads |
-| `WorkloadController.get` | メソッド | GET /api/v1/workloads/{workload_id} |
-| `WorkloadController.list` | メソッド | GET /api/v1/tenants/{tenant_id}/workloads |
-| `WorkloadController.scale` | メソッド | PATCH /api/v1/workloads/{workload_id} |
-| `WorkloadController.remove` | メソッド | DELETE /api/v1/workloads/{workload_id} |
-| `WorkloadController.restart` | メソッド | POST /api/v1/workloads/{workload_id}/restart |
-| `writeWorkloadError` | 関数 | Workload に関わるエラーを HTTP の番号とエラーの形にする |
-| `specFields` | 構造体 | Spec の入力の誤りを、応答の details のどの項目の場所として返すかを決める |
-| `writeSpecError` | 関数 | writeWorkloadError の本体 |
-| `writeRelationConflict` | 関数 | Workload に関わる Route と Volume のために断ったエラーなら、応答を書いて true を返す |
-
-### [workload_body.go](../../../runner/src/controller/workload_body.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `envRequest` | 構造体 | 要求の環境変数 |
-| `fileRequest` | 構造体 | 要求のファイル |
-| `portBody` | 構造体 | 要求と応答で共通のポート |
-| `mountBody` | 構造体 | 要求と応答で共通の mounts の1項目 |
-| `resourcesRequest` | 構造体 | 要求の資源 |
-| `probeRequest` | 構造体 | 要求の1つの確認 |
-| `healthCheckRequest` | 構造体 | 要求のヘルスチェック |
-| `healthCheckRequest.input` | メソッド | 要求のヘルスチェックを model の入力にする |
-| `probeRequest.input` | メソッド | 要求の確認を model の入力にする |
-| `specRequest` | 構造体 | 要求の Spec |
-| `permissionBody` | 構造体 | api_permissions の1項目 |
-| `specRequest.input` | メソッド | 要求の Spec を model の入力にする |
-| `createWorkloadRequest` | 構造体 | POST /api/v1/tenants/{tenant_id}/workloads の本文 |
-| `scaleWorkloadRequest` | 構造体 | PATCH /api/v1/workloads/{workload_id} の本文 |
-| `reasonResponse` | 構造体 | 応答の理由 |
-| `workloadResponse` | 構造体 | Workload の応答(runner/docs/openapi.yaml の Workload) |
-| `newWorkloadResponse` | 関数 | Workload を応答の形にする |
 
 ## runner/src/history/controller
 
@@ -658,341 +593,6 @@ logger が書いた logs テーブルを読む
 | `LogService.ListByTenant` | メソッド | Tenant のログを1ページ分返す |
 | `LogService.list` | メソッド | 条件どおりに読んで、1ページにする |
 
-## runner/src/model
-
-Workload(Spec、Instance を含む)の値と規則を持つ
-
-### [cluster_domain.go](../../../runner/src/model/cluster_domain.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `ClusterDomain` | 構造体 | クラスタの中の DNS のドメイン(多くは cluster.local) |
-| `NewClusterDomain` | 関数 | 文字列から ClusterDomain を作る |
-
-### [deploy.go](../../../runner/src/model/deploy.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `DeployState` | 構造体 | デプロイの判断に要る、ロックした後の今の状態 |
-| `DeployChange` | 構造体 | デプロイで書く内容 |
-| `DeployState.NextVersion` | メソッド | 新しい版の番号を返す(一番大きい版 + 1) |
-| `Workload.Deploy` | メソッド | 公開した Spec の版に切り替える |
-| `Workload.Rollback` | メソッド | 指定した版に切り替える |
-| `Workload.switchSpec` | メソッド | 動かす版を切り替える |
-
-### [env.go](../../../runner/src/model/env.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `EnvInput` | 構造体 | API で受け取った環境変数 |
-| `EnvVar` | 構造体 | コンテナに渡す環境変数 |
-| `EnvVar.Name` | メソッド | 環境変数の名前を返す |
-| `EnvVar.IsSecret` | メソッド | 秘密の値かを返す |
-| `EnvVar.PlainValue` | メソッド | 秘密でない環境変数の値を返す |
-| `EnvVar.Secret` | メソッド | 秘密の値を返す |
-| `envNameProblem` | 関数 | 環境変数の名前の決まりを破っている理由を返す |
-| `isEnvNameChar` | 関数 | 環境変数の名前に使える文字(英字、数字、-、_、.)かを返す |
-| `requiredValue` | 関数 | env の value と files の content が送られていて、使える中身かを確かめる |
-| `newEnvVars` | 関数 | 環境変数の一覧を確かめて作る |
-
-### [file.go](../../../runner/src/model/file.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `reservedPath` | 関数 | path が置けない場所(の中)にあるとき、その場所を返す |
-| `FileInput` | 構造体 | API で受け取ったファイル |
-| `File` | 構造体 | コンテナにファイルとしてマウントする中身 |
-| `File.Path` | メソッド | コンテナの中の path を返す |
-| `File.IsSecret` | メソッド | 秘密の値かを返す |
-| `File.PlainContent` | メソッド | 秘密でないファイルの中身を返す |
-| `File.Secret` | メソッド | 秘密の中身を返す |
-| `filePathProblem` | 関数 | ファイルの path の決まりを破っている理由を返す |
-| `hasLongElement` | 関数 | path の / で区切った要素に、255 バイトを超えるものがあるかを返す |
-| `newFiles` | 関数 | ファイルの一覧を確かめて作る |
-| `findPathConflict` | 関数 | これまでのファイルと path がぶつかる理由を返す |
-
-### [health_check.go](../../../runner/src/model/health_check.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `ProbeInput` | 構造体 | API で受け取った1つの確認 |
-| `HealthCheckInput` | 構造体 | API で受け取ったヘルスチェック |
-| `Probe` | 構造体 | 検証を通った1つの確認 |
-| `Probe.Type` | メソッド | 確認の種類(http、tcp、command)を返す |
-| `Probe.Port` | メソッド | 確認するポートの name を返す |
-| `Probe.Path` | メソッド | http の確認のパスを返す |
-| `Probe.Command` | メソッド | command の確認のコマンドを返す |
-| `Probe.InitialDelaySeconds` | メソッド | 確かめ始めるまでの猶予の秒数を返す |
-| `Probe.PeriodSeconds` | メソッド | 確かめる間隔の秒数を返す |
-| `Probe.TimeoutSeconds` | メソッド | 1回の確認を待つ秒数を返す |
-| `Probe.FailureThreshold` | メソッド | 続けて何回失敗したら失敗とみなすかを返す |
-| `HealthCheck` | 構造体 | Spec のヘルスチェック |
-| `HealthCheck.Readiness` | メソッド | 省かれていれば nil を返す(応答でも省いたままにする) |
-| `HealthCheck.Liveness` | メソッド | 省かれていれば nil を返す |
-| `HealthCheck.IsEmpty` | メソッド | どちらの確認も省かれているかを返す |
-| `HealthCheck.Record` | メソッド | DB に書くための値を返す |
-| `restoreHealthCheck` | 関数 | DB から読んだ値を HealthCheck に戻す |
-| `probeContext` | 構造体 | 確認の検証に要る、同じ Spec の他の項目 |
-| `newHealthCheck` | 関数 | ヘルスチェックを確かめて作る |
-| `newProbe` | 関数 | 1つの確認を確かめて作る |
-| `rejectProbeField` | 関数 | その種類で使わない項目が送られていたら断る(効いていないのに、効いていると思い込まれないため) |
-| `pickProbeNumber` | 関数 | 確認の数の項目を確かめる |
-| `checkProbePort` | 関数 | http と tcp の確認の port が、同じ Spec の http か tcp のポートの name かを確かめる |
-| `checkProbePath` | 関数 | http の確認のパスを確かめる |
-| `unsafePathRune` | 関数 | 確認のパスに使えない文字(制御文字、空白、#)かを返す |
-| `HealthCheckInput.probeCommands` | メソッド | ヘルスチェックの command の確認のコマンドを、項目の場所つきで返す(command と args に足して数えるため) |
-| `sameProbe` | 関数 | 2つの確認が、実際に同じ確認かを返す |
-| `sameHealthCheck` | 関数 | 実際に使う確認どうしが同じかを返す |
-| `liveness` | 関数 | DB の値から liveness を取り出す |
-
-### [image.go](../../../runner/src/model/image.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `ImageRef` | 型 | PaaS が送ったままのイメージ(タグのこともある) |
-| `ImageRef.String` | メソッド | 文字列を返す |
-| `ImageDigest` | 型 | レジストリに問い合わせて固定した、digest 付きのイメージ(repo@sha256:...) |
-| `ImageDigest.String` | メソッド | 文字列を返す |
-
-### [input.go](../../../runner/src/model/input.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `problemList` | 構造体 | Workload の入力の不正を集める入れ物 |
-| `problemList.err` | メソッド | 集めた不正から error を作る |
-
-### [instance.go](../../../runner/src/model/instance.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `InstanceState` | 型 | Instance(動いている1つ)の状態 |
-| `isFailedWaitingReason` | 関数 | コンテナの待ちの理由が、失敗とみなすものかを返す |
-| `Termination` | 構造体 | コンテナが前に終わったときの記録 |
-| `InstancePhase` | 型 | Instance の段階 |
-| `InstanceObservation` | 構造体 | Kubernetes の Pod から読み取った Instance の事実 |
-| `Instance` | 構造体 | 実際に動いている1つ |
-| `NewInstance` | 関数 | Pod の事実(InstanceObservation)から Instance を作る |
-| `judgeState` | 関数 | Pod の事実から Instance の状態を決める |
-| `describeLastError` | 関数 | 失敗とみなす待ちの理由と、一番新しい終了の理由と終了コードを、1つの文にする |
-
-### [limits.go](../../../runner/src/model/limits.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `Limits` | 構造体 | PaaS が指定できる値の上限(dev-docs/concepts.md の「指定できる値の上限」) |
-| `Count` | 型 | Workload の台数 |
-| `NewCount` | 関数 | 台数を確かめて作る |
-| `countProblem` | 関数 | 台数の決まりを破っている理由を返す |
-| `Count.Int` | メソッド | 台数を int で返す |
-
-### [mount.go](../../../runner/src/model/mount.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `MountInput` | 構造体 | API で受け取った mounts の1項目 |
-| `Mount` | 構造体 | Volume をコンテナのどこに置くか |
-| `Mount.Volume` | メソッド | Volume の name を返す |
-| `Mount.Path` | メソッド | コンテナの中の path を返す |
-| `Mount.ReadOnly` | メソッド | 読み取り専用かを返す |
-| `newMounts` | 関数 | mounts を確かめて作る |
-| `Spec.Mounts` | メソッド | mounts の一覧を返す |
-| `Spec.MountRecords` | メソッド | mounts を DB の形にする |
-| `restoreMounts` | 関数 | DB の形を mounts に戻す |
-| `sameMounts` | 関数 | 並び順を無視して、同じ mounts かを返す |
-| `MountedVolume` | 構造体 | マウントしようとしている Volume の、今の様子 |
-| `CheckMounts` | 関数 | mounts を持つ Workload にしてよいかを確かめる |
-
-### [name.go](../../../runner/src/model/name.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `Name` | 型 | Workload とポートの name |
-| `NewName` | 関数 | name を確かめて作る |
-| `Name.String` | メソッド | name の文字列を返す |
-
-### [port.go](../../../runner/src/model/port.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `Protocol` | 型 | ポートの protocol(shared/model と同じもの。reconciler と同じ意味で使う) |
-| `PortInput` | 構造体 | API で受け取ったポート |
-| `Port` | 構造体 | Workload が受け付けるポート |
-| `Port.Name` | メソッド | ポートの name を返す |
-| `Port.Number` | メソッド | ポートの番号を返す |
-| `Port.Protocol` | メソッド | ポートの protocol を返す |
-| `newPorts` | 関数 | ポートの一覧を確かめて作る |
-| `newPort` | 関数 | 1つのポートを確かめる |
-
-### [resources.go](../../../runner/src/model/resources.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `ResourcesInput` | 構造体 | API で受け取った資源 |
-| `Resources` | 構造体 | 1つの Instance に確保する資源 |
-| `newResources` | 関数 | 資源を確かめて作る |
-
-### [routed_ports.go](../../../runner/src/model/routed_ports.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `CheckRoutedPorts` | 関数 | これから動かす版の ports に、Route が使っているポート(routed)がすべてあるかを確かめる |
-
-### [spec.go](../../../runner/src/model/spec.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `SpecInput` | 構造体 | API で受け取った Spec |
-| `Spec` | 構造体 | 何を動かすかの1つの版 |
-| `NewSpec` | 関数 | long_running の Spec を確かめて作る |
-| `fieldPath` | 関数 | 項目の場所を作る |
-| `newSpec` | 関数 | Spec の各項目を確かめて、不正を list に集める |
-| `Spec.addLongRunningFields` | メソッド | long_running だけの項目を確かめて入れ、job の項目が送られていたら断る |
-| `newImage` | 関数 | イメージの書き方の、レジストリに問い合わせる前の確認を行う |
-| `commandGroup` | 構造体 | コマンドの並びと、その項目の場所 |
-| `checkCommand` | 関数 | command と args と、ヘルスチェックの command の確認に、NUL が無いことと、個数と合計の大きさを確かめる |
-| `secondsRange` | 構造体 | 秒数の既定値と、許す範囲 |
-| `pickSeconds` | 関数 | 秒数(や回数)を確かめる |
-| `checkUnsupported` | 関数 | まだ使えない項目が送られたら断る |
-| `Spec.contentBytes` | メソッド | env の value と files の content の、UTF-8 のバイト数の合計を返す(秘密の値も暗号化する前の大きさで数える) |
-| `Spec.Publish` | メソッド | 版とイメージの digest を決めた Spec を返す |
-| `Spec.Version` | メソッド | 版を返す |
-| `Spec.Image` | メソッド | 送られたままのイメージ(タグのこともある)を返す |
-| `Spec.ImageDigest` | メソッド | digest に固定したイメージを返す |
-| `Spec.Command` | メソッド | command を返す |
-| `Spec.Args` | メソッド | args を返す |
-| `Spec.Env` | メソッド | 環境変数の一覧を返す |
-| `Spec.Files` | メソッド | ファイルの一覧を返す |
-| `Spec.Ports` | メソッド | ポートの一覧を返す |
-| `Spec.HealthCheck` | メソッド | ヘルスチェックを返す |
-| `Spec.portRecords` | メソッド | ポートを DB の形で返す(実際に使う readiness を決めるのに使う) |
-| `Spec.Resources` | メソッド | 確保する資源を返す |
-| `Spec.StopGraceSeconds` | メソッド | 止めるときに待つ秒数を返す |
-| `Spec.DeployTimeoutSeconds` | メソッド | 反映を待つ秒数を返す |
-| `Spec.CreatedAt` | メソッド | 作った時刻を返す |
-| `Spec.APIPermissions` | メソッド | この版の Workload が、実行基盤の API でできることを返す |
-
-### [spec_compare.go](../../../runner/src/model/spec_compare.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `Spec.SameContent` | メソッド | 2つの Spec の中身が同じかを返す |
-| `Spec.SameNonSecret` | メソッド | 秘密の値の中身を除いて、2つの Spec が同じかを返す(秘密の項目は、名前と secret の印だけを比べる) |
-| `Spec.sameWith` | メソッド | SameContent と SameNonSecret の本体 |
-| `sameStrings` | 関数 | 順番まで同じかを返す |
-| `sameValue` | 関数 | 2つの値が同じかを、一定の時間で比べる |
-| `sameEnv` | 関数 | 環境変数の一覧が、並び順を無視して同じかを返す |
-| `sameFiles` | 関数 | ファイルの一覧が、並び順を無視して同じかを返す |
-| `samePorts` | 関数 | ポートの一覧が、並び順を無視して同じかを返す |
-
-### [spec_job.go](../../../runner/src/model/spec_job.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `Spec.addJobFields` | メソッド | job だけの項目を確かめて入れ、long_running の項目が送られていたら断る |
-| `Spec.Retries` | メソッド | job がやり直す回数を返す |
-| `Spec.TimeoutSeconds` | メソッド | job の実行時間の上限を返す |
-
-### [spec_record.go](../../../runner/src/model/spec_record.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `Sealer` | 型 | 秘密の値を暗号化する関数 |
-| `EnvRecord` | 型 | DB の env(jsonb)の1項目 |
-| `FileRecord` | 型 | DB の files(jsonb)の1項目 |
-| `PortRecord` | 型 | DB の ports(jsonb)の1項目 |
-| `SpecRecord` | 構造体 | DB の specs の1行と Spec を行き来するための値 |
-| `Spec.Record` | メソッド | DB に書くための値を返す |
-| `Opener` | 型 | 秘密の値を復号する関数 |
-| `RestoreSpecWithSecrets` | 関数 | DB から読んだ行を、秘密の値を復号して Spec に戻す |
-| `RestoreSpec` | 関数 | DB から読んだ行を Spec に戻す |
-
-### [spec_version.go](../../../runner/src/model/spec_version.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `SpecVersion` | 型 | Spec の版の番号 |
-| `NewSpecVersion` | 関数 | 指された版の番号を確かめて作る |
-| `SpecVersion.Int` | メソッド | 版の番号を int で返す |
-
-### [tenant_room.go](../../../runner/src/model/tenant_room.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `TenantRoom` | 構造体 | Workload を作れるかの判断に要る、Tenant の様子 |
-| `TenantRoom.Admit` | メソッド | この Tenant の中に Workload をもう1つ作ってよいかを決める |
-
-### [workload.go](../../../runner/src/model/workload.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadStatus` | 型 | API で返す Workload の状態 |
-| `NewWorkloadID` | 関数 | 新しい Workload の ID(UUID v7)を発行する |
-| `Reason` | 構造体 | 状態の理由(Workload の reasons の1項目) |
-| `WorkloadRecord` | 構造体 | DB の1行と Workload を行き来するための値 |
-| `Workload` | 構造体 | 動かすものの本体 |
-| `NewWorkload` | 関数 | 受け付けた Workload を作る |
-| `RestoreWorkload` | 関数 | DB から読んだ行を Workload に戻す |
-| `Workload.Record` | メソッド | DB に書くための値を返す |
-| `Workload.ID` | メソッド | Workload の ID を返す |
-| `Workload.TenantID` | メソッド | 属する Tenant の ID を返す |
-| `Workload.Name` | メソッド | Workload の name を返す |
-| `Workload.Type` | メソッド | Workload の種類を返す |
-| `Workload.Count` | メソッド | 台数を返す |
-| `Workload.SpecVersion` | メソッド | 今動かすべき Spec の版を返す |
-| `Workload.ObservedSpecVersion` | メソッド | 全台への反映が終わった版を返す |
-| `Workload.RestartGeneration` | メソッド | 再起動を指示した回数を返す |
-| `Workload.Reasons` | メソッド | 状態の理由の一覧を返す |
-| `Workload.ReadyCount` | メソッド | 動いている数を返す |
-| `Workload.ExitCode` | メソッド | job の終了コードを返す |
-| `Workload.FinishedAt` | メソッド | job が終わった時刻を返す |
-| `Workload.CreatedAt` | メソッド | 作った時刻を返す |
-| `Workload.awaitingObservation` | メソッド | watcher が status を書いた後で、あるべき状態が変わり、まだ見直していないかを返す |
-| `Workload.Status` | メソッド | API で返す状態を決める(dev-docs/database.md の「状態と削除の列の分け方」) |
-| `Workload.InternalAddress` | メソッド | クラスタ内のアドレス(&lt;name&gt;.&lt;namespace&gt;.svc.&lt;クラスタのドメイン&gt;)を返す |
-| `Workload.Cursor` | メソッド | この Workload を最後に返した一覧の続きの位置を返す |
-| `Workload.CheckAcceptsChange` | メソッド | 変えてよい状態かを確かめる |
-| `Workload.Scale` | メソッド | 台数を変える |
-| `Workload.RequestDelete` | メソッド | 削除を受け付けた印を付ける |
-
-### [workload_cursor.go](../../../runner/src/model/workload_cursor.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadCursor` | 構造体 | Workload の一覧の続きの位置 |
-| `WorkloadCursor.Encode` | メソッド | 中身を見せない文字列にする |
-| `DecodeWorkloadCursor` | 関数 | Encode した文字列を元に戻す |
-| `WorkloadPage` | 構造体 | Workload の一覧の1ページ分 |
-| `SpecCursor` | 構造体 | Spec の一覧の続きの位置 |
-| `SpecCursor.Encode` | メソッド | 中身を見せない文字列にする |
-| `DecodeSpecCursor` | 関数 | Encode した文字列を元に戻す |
-| `SpecPage` | 構造体 | Spec の一覧の1ページ分 |
-
-### [workload_job.go](../../../runner/src/model/workload_job.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `Workload.CheckLongRunning` | メソッド | long_running だけの操作ができるかを確かめる |
-| `Workload.CheckAcceptsSpecChange` | メソッド | 台数や版を変えてよいかを確かめる |
-
-### [workload_request.go](../../../runner/src/model/workload_request.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadInput` | 構造体 | API で受け取った Workload の作成の要求 |
-| `WorkloadRequest` | 構造体 | 確かめ終えた Workload の作成の要求 |
-| `NewWorkloadRequest` | 関数 | 作成の要求を確かめて作る |
-| `WorkloadRequest.Type` | メソッド | Workload の種類を返す |
-| `WorkloadRequest.Name` | メソッド | Workload の name を返す |
-| `WorkloadRequest.Count` | メソッド | 台数を返す |
-| `WorkloadRequest.Spec` | メソッド | Spec(まだ版と digest が決まっていない)を返す |
-
-### [workload_restart.go](../../../runner/src/model/workload_restart.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `Workload.advance` | メソッド | あるべき状態を変えたので、世代を 1 増やし、時刻を進める |
-| `Workload.Restart` | メソッド | 中身を変えずに入れ替える(再起動)ことを受け付ける |
-
 ## runner/src/registry
 
 コンテナレジストリへの問い合わせを持つ
@@ -1019,93 +619,6 @@ Workload(Spec、Instance を含む)の値と規則を持つ
 | `parseReference` | 関数 | イメージの書き方を、2つの読み方で確かめる |
 | `pinned` | 関数 | レジストリの名前とリポジトリの名前に digest を付けた形にする |
 | `classify` | 関数 | レジストリの失敗を、API で区別するエラーにする |
-
-## runner/src/repository
-
-runner が使う DB の操作を持つ
-
-### [mount.go](../../../runner/src/repository/mount.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `mountRow` | 構造体 | spec_mounts の行(runner だけが書く) |
-| `mountRow.TableName` | メソッド | GORM に、この構造体が spec_mounts テーブルの行であることを伝える |
-| `insertSpec` | 関数 | Spec の行と mounts の行を入れる |
-| `readMounts` | 関数 | Spec の版の mounts を path の順に読む |
-| `lockedVolumes` | 関数 | mounts が指す Volume の行を FOR UPDATE でロックする(同時に2つの Workload が、同じ専有のVolume を使わないようにするため) |
-| `checkMounts` | 関数 | Workload が mounts を持ってよいかを確かめる |
-
-### [routed_ports.go](../../../runner/src/repository/routed_ports.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `routedPorts` | 関数 | Workload に向いている Route が使っているポートの name を返す |
-| `checkRoutedPorts` | 関数 | これから動かす版の ports に、Route が使っているポートがあるかを確かめる |
-| `checkDelete` | 関数 | 削除を新しく受け付けるときに、向いている Route が無いかを確かめる |
-
-### [spec.go](../../../runner/src/repository/spec.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `ensureWorkload` | 関数 | Workload があることを確かめる |
-| `WorkloadRepository.GetSpec` | メソッド | Spec の1つの版を読む |
-| `specSize` | 構造体 | Spec の一覧で、1つの版を返すと応答がどれだけ大きくなるかを表す |
-| `WorkloadRepository.ListSpecs` | メソッド | 版の新しい順に、cursor の次から読む |
-| `chooseSpecVersions` | 関数 | 新しい順の大きさの並びから、返す版を決める |
-
-### [spec_row.go](../../../runner/src/repository/spec_row.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `specRow` | 構造体 | specs の行のうち、runner が書く列(dev-docs/database.md) |
-| `specRow.TableName` | メソッド | GORM に、この構造体が specs テーブルの行であることを伝える |
-| `marshalOptional` | 関数 | 省かれた値(nil)は NULL のまま、あれば JSON にする |
-| `newSpecRow` | 関数 | model の SpecRecord から、書く行を作る |
-| `specRow.record` | メソッド | 読んだ行を model の値に戻す |
-
-### [workload.go](../../../runner/src/repository/workload.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadRepository` | 構造体 | runner が使う workloads と specs テーブルの操作 |
-| `NewWorkloadRepository` | 関数 | WorkloadRepository を作る |
-| `lockTenant` | 関数 | Tenant の行をロックして、Workload を作れるかの判断に要る列だけを読む |
-| `WorkloadRepository.CheckTenant` | メソッド | Tenant が Workload の作成を受け付ける状態かを、ロックせずに確かめる(保存のときに、ロックして確かめ直す) |
-| `WorkloadRepository.Create` | メソッド | 1つのトランザクションの中で、Tenant をロックし、Workload の数を数えて上限を確かめ、Workload と Spec(v1)を保存する |
-| `translateInsertError` | 関数 | workloads への挿入の失敗を変える |
-| `workloadQuery` | 関数 | Workload を読む問い合わせ |
-| `WorkloadRepository.Get` | メソッド | Workload を読む |
-| `restoreWorkload` | 関数 | 読んだ行と、読んだときのエラーから、Workload か適切なエラーを返す |
-| `WorkloadRepository.List` | メソッド | Tenant の中の Workload を、作った順(created_at、id)に、cursor の続きから最大 limit 件読む |
-
-### [workload_change.go](../../../runner/src/repository/workload_change.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `lockWorkload` | 関数 | Tenant を FOR SHARE、Workload を FOR UPDATE でロックしてから、Workload を読む |
-| `runnerWriteColumns` | 関数 | runner が変える列を返す |
-| `saveWorkload` | 関数 | 変えた Workload を書く |
-| `WorkloadRepository.Update` | メソッド | 1つのトランザクションの中で、Tenant と Workload の行をロックして読み、change を適用して保存する |
-| `checkScale` | 関数 | 台数を 2 以上に変えるときに、今の版が専有の Volume を使っていないかを確かめる |
-| `readSpecRecord` | 関数 | Spec の1つの版の行を読む |
-| `WorkloadRepository.Deploy` | メソッド | ロックした Workload の今の版と一番大きい版を読んで plan に渡し、返された変更を、1つのトランザクションで保存する |
-| `specRowMissing` | 関数 | 今の版の Spec の行が無いこと(外部キーがあるので起きないはずの不整合)を、内部のエラーとして返す |
-
-### [workload_rollback.go](../../../runner/src/repository/workload_rollback.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadRepository.Rollback` | メソッド | Update と同じロックの下で、指定した版の Spec の行を読んで change に渡し、変わったときだけ保存する |
-
-### [workload_row.go](../../../runner/src/repository/workload_row.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `workloadRow` | 構造体 | workloads の行のうち、runner が書く列(dev-docs/database.md) |
-| `workloadRow.TableName` | メソッド | GORM に、この構造体が workloads テーブルの行であることを伝える |
-| `workloadView` | 構造体 | API で返すために読む行 |
-| `workloadView.record` | メソッド | 読んだ行を model の値に戻す |
-| `newWorkloadRow` | 関数 | model の Workload から、書く行を作る |
 
 ## runner/src/route/controller
 
@@ -1235,76 +748,6 @@ Route の操作の手順を組み立てる
 | `RouteService.List` | メソッド | query の条件に合う Route を1ページ分返す |
 | `RouteService.Retarget` | メソッド | 向け先を付け替える |
 | `RouteService.Delete` | メソッド | Route の削除を受け付ける |
-
-## runner/src/service
-
-Workload の手順を組み立てる
-
-### [deploy.go](../../../runner/src/service/deploy.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadService.Deploy` | メソッド | Workload の中身を新しい Spec に差し替える(デプロイ) |
-| `WorkloadService.planDeploy` | メソッド | ロックした後の今の状態から、デプロイで書く内容を決める |
-| `WorkloadService.sameAsCurrent` | メソッド | 新しい Spec が、今の版と同じ中身かを返す |
-
-### [image.go](../../../runner/src/service/image.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `resolveImage` | 関数 | イメージを digest に固定する |
-
-### [instance.go](../../../runner/src/service/instance.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `InstanceReader` | interface | Kubernetes から Instance を読む操作(cluster が満たす) |
-| `InstanceService` | 構造体 | Instance の一覧の手順を組み立てる |
-| `WorkloadFinder` | interface | Instance を読む前に Workload があるかを確かめる操作(WorkloadStore の一部) |
-| `NewInstanceService` | 関数 | InstanceService を作る |
-| `InstanceService.List` | メソッド | Workload の Instance を返す |
-
-### [rollback.go](../../../runner/src/service/rollback.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadService.Rollback` | メソッド | 動かす版を、これまでの版のどれかに向け直す |
-
-### [spec.go](../../../runner/src/service/spec.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadService.GetSpec` | メソッド | Spec の1つの版を返す |
-| `WorkloadService.ListSpecs` | メソッド | Spec を版の新しい順に、1ページ分返す |
-
-### [workload.go](../../../runner/src/service/workload.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadStore` | interface | service が必要とする Workload と Spec の保存の操作(repository が満たす) |
-| `TenantChecker` | interface | Workload の作成の前に、Tenant が受け付ける状態かを確かめる操作(repository が満たす) |
-| `ImageResolver` | interface | イメージを digest に固定する操作(registry が満たす) |
-| `SecretOpener` | interface | 暗号化した秘密の値を復号する操作(shared/secret の Cipher が満たす) |
-| `SecretSealer` | interface | 秘密の値を暗号化する操作(shared/secret の Cipher が満たす) |
-| `WorkloadService` | 構造体 | Workload と Spec の作成、取得、一覧、台数の変更、デプロイ、巻き戻し、削除の手順を組み立てる |
-| `WorkloadDependencies` | 構造体 | WorkloadService が使う部品 |
-| `NewWorkloadService` | 関数 | WorkloadService を作る |
-| `WorkloadService.Create` | メソッド | Tenant の中に Workload を作る |
-
-### [workload_change.go](../../../runner/src/service/workload_change.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadService.Scale` | メソッド | 台数を変える |
-| `WorkloadService.Delete` | メソッド | Workload の削除を受け付ける |
-| `WorkloadService.Restart` | メソッド | 中身を変えずに入れ替える(再起動)ことを受け付ける |
-
-### [workload_read.go](../../../runner/src/service/workload_read.go)
-
-| 名前 | 種類 | 何をするか |
-|---|---|---|
-| `WorkloadService.Get` | メソッド | Workload を返す |
-| `WorkloadService.List` | メソッド | Tenant の中の Workload を作った順に、1ページ分返す |
 
 ## runner/src/tenant/controller
 
@@ -1542,3 +985,584 @@ Volume の作成、取得、一覧、容量の変更、削除の手順を組み�
 | `VolumeService.List` | メソッド | Tenant の中の Volume を1ページ分返す |
 | `VolumeService.Resize` | メソッド | 容量を増やす |
 | `VolumeService.Delete` | メソッド | Volume の削除を受け付ける |
+
+## runner/src/workload/cluster
+
+Workload の機能が使う Kubernetes の操作を持つ
+
+### [instance.go](../../../runner/src/workload/cluster/instance.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `InstanceCluster` | 構造体 | Kubernetes の Pod から Instance を読む |
+| `NewInstanceCluster` | 関数 | InstanceCluster を作る |
+| `InstanceCluster.List` | メソッド | Workload の Pod を Instance にして、名前の順に返す |
+| `observe` | 関数 | Kubernetes の Pod から、状態の判断に使う事実だけを取り出す |
+| `translatePhase` | 関数 | Pod の phase を、model の言葉(InstancePhase)にする |
+| `parseSpecVersion` | 関数 | Pod のラベルの Spec の版を読む |
+| `timePointer` | 関数 | Kubernetes の時刻を UTC の時刻の指す先にする |
+
+## runner/src/workload/controller
+
+Workload、Spec、Instance の API の入出力を担当する
+
+### [deploy.go](../../../runner/src/workload/controller/deploy.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadController.deploy` | メソッド | POST /api/v1/workloads/{workload_id}/specs |
+
+### [instance.go](../../../runner/src/workload/controller/instance.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `InstanceService` | interface | controller が必要とする Instance の手順(service.InstanceService が満たす) |
+| `InstanceController` | 構造体 | Instance の API を担当する |
+| `NewInstanceController` | 関数 | InstanceController を作る |
+| `InstanceController.Routes` | メソッド | Instance の API の一覧を返す |
+| `InstanceController.list` | メソッド | GET /api/v1/workloads/{workload_id}/instances |
+| `instanceResponse` | 構造体 | Instance の応答(runner/docs/openapi.yaml の Instance) |
+| `newInstanceResponse` | 関数 | Instance を応答の形にする |
+
+### [rollback.go](../../../runner/src/workload/controller/rollback.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `rollbackRequest` | 構造体 | POST /api/v1/workloads/{workload_id}/rollback の本文 |
+| `WorkloadController.rollback` | メソッド | POST /api/v1/workloads/{workload_id}/rollback |
+
+### [spec.go](../../../runner/src/workload/controller/spec.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadController.getSpec` | メソッド | GET /api/v1/workloads/{workload_id}/specs/{version} |
+| `WorkloadController.listSpecs` | メソッド | GET /api/v1/workloads/{workload_id}/specs |
+
+### [spec_body.go](../../../runner/src/workload/controller/spec_body.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `envResponse` | 構造体 | 応答の環境変数 |
+| `fileResponse` | 構造体 | 応答のファイル |
+| `resourcesResponse` | 構造体 | 応答の資源 |
+| `probeResponse` | 構造体 | 応答の1つの確認 |
+| `healthCheckResponse` | 構造体 | 応答のヘルスチェック |
+| `newProbeResponse` | 関数 | 確認を応答の形にする |
+| `specResponse` | 構造体 | Spec の応答(runner/docs/openapi.yaml の Spec) |
+| `newSpecResponse` | 関数 | Spec を応答の形にする |
+
+### [workload.go](../../../runner/src/workload/controller/workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadService` | interface | controller が必要とする Workload と Spec の手順(service.WorkloadService が満たす) |
+| `WorkloadController` | 構造体 | Workload と Spec の API を担当する |
+| `NewWorkloadController` | 関数 | WorkloadController を作る |
+| `WorkloadController.Routes` | メソッド | Workload と Spec の API の一覧を返す |
+| `WorkloadController.create` | メソッド | POST /api/v1/tenants/{tenant_id}/workloads |
+| `WorkloadController.get` | メソッド | GET /api/v1/workloads/{workload_id} |
+| `WorkloadController.list` | メソッド | GET /api/v1/tenants/{tenant_id}/workloads |
+| `WorkloadController.scale` | メソッド | PATCH /api/v1/workloads/{workload_id} |
+| `WorkloadController.remove` | メソッド | DELETE /api/v1/workloads/{workload_id} |
+| `WorkloadController.restart` | メソッド | POST /api/v1/workloads/{workload_id}/restart |
+| `writeWorkloadError` | 関数 | Workload に関わるエラーを HTTP の番号とエラーの形にする |
+| `specFields` | 構造体 | Spec の入力の誤りを、応答の details のどの項目の場所として返すかを決める |
+| `writeSpecError` | 関数 | writeWorkloadError の本体 |
+| `writeRelationConflict` | 関数 | Workload に関わる Route と Volume のために断ったエラーなら、応答を書いて true を返す |
+
+### [workload_body.go](../../../runner/src/workload/controller/workload_body.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `envRequest` | 構造体 | 要求の環境変数 |
+| `fileRequest` | 構造体 | 要求のファイル |
+| `portBody` | 構造体 | 要求と応答で共通のポート |
+| `mountBody` | 構造体 | 要求と応答で共通の mounts の1項目 |
+| `resourcesRequest` | 構造体 | 要求の資源 |
+| `probeRequest` | 構造体 | 要求の1つの確認 |
+| `healthCheckRequest` | 構造体 | 要求のヘルスチェック |
+| `healthCheckRequest.input` | メソッド | 要求のヘルスチェックを model の入力にする |
+| `probeRequest.input` | メソッド | 要求の確認を model の入力にする |
+| `specRequest` | 構造体 | 要求の Spec |
+| `permissionBody` | 構造体 | api_permissions の1項目 |
+| `specRequest.input` | メソッド | 要求の Spec を model の入力にする |
+| `createWorkloadRequest` | 構造体 | POST /api/v1/tenants/{tenant_id}/workloads の本文 |
+| `scaleWorkloadRequest` | 構造体 | PATCH /api/v1/workloads/{workload_id} の本文 |
+| `reasonResponse` | 構造体 | 応答の理由 |
+| `workloadResponse` | 構造体 | Workload の応答(runner/docs/openapi.yaml の Workload) |
+| `newWorkloadResponse` | 関数 | Workload を応答の形にする |
+
+## runner/src/workload/model
+
+Workload(Spec、Instance を含む)の値と規則を持つ
+
+### [count.go](../../../runner/src/workload/model/count.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Count` | 型 | Workload の台数 |
+| `NewCount` | 関数 | 台数を確かめて作る |
+| `countProblem` | 関数 | 台数の決まりを破っている理由を返す |
+| `Count.Int` | メソッド | 台数を int で返す |
+
+### [deploy.go](../../../runner/src/workload/model/deploy.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `DeployState` | 構造体 | デプロイの判断に要る、ロックした後の今の状態 |
+| `DeployChange` | 構造体 | デプロイで書く内容 |
+| `DeployState.NextVersion` | メソッド | 新しい版の番号を返す(一番大きい版 + 1) |
+| `Workload.Deploy` | メソッド | 公開した Spec の版に切り替える |
+| `Workload.Rollback` | メソッド | 指定した版に切り替える |
+| `Workload.switchSpec` | メソッド | 動かす版を切り替える |
+
+### [env.go](../../../runner/src/workload/model/env.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `EnvInput` | 構造体 | API で受け取った環境変数 |
+| `EnvVar` | 構造体 | コンテナに渡す環境変数 |
+| `EnvVar.Name` | メソッド | 環境変数の名前を返す |
+| `EnvVar.IsSecret` | メソッド | 秘密の値かを返す |
+| `EnvVar.PlainValue` | メソッド | 秘密でない環境変数の値を返す |
+| `EnvVar.Secret` | メソッド | 秘密の値を返す |
+| `envNameProblem` | 関数 | 環境変数の名前の決まりを破っている理由を返す |
+| `isEnvNameChar` | 関数 | 環境変数の名前に使える文字(英字、数字、-、_、.)かを返す |
+| `requiredValue` | 関数 | env の value と files の content が送られていて、使える中身かを確かめる |
+| `newEnvVars` | 関数 | 環境変数の一覧を確かめて作る |
+
+### [file.go](../../../runner/src/workload/model/file.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `reservedPath` | 関数 | path が置けない場所(の中)にあるとき、その場所を返す |
+| `FileInput` | 構造体 | API で受け取ったファイル |
+| `File` | 構造体 | コンテナにファイルとしてマウントする中身 |
+| `File.Path` | メソッド | コンテナの中の path を返す |
+| `File.IsSecret` | メソッド | 秘密の値かを返す |
+| `File.PlainContent` | メソッド | 秘密でないファイルの中身を返す |
+| `File.Secret` | メソッド | 秘密の中身を返す |
+| `filePathProblem` | 関数 | ファイルの path の決まりを破っている理由を返す |
+| `hasLongElement` | 関数 | path の / で区切った要素に、255 バイトを超えるものがあるかを返す |
+| `newFiles` | 関数 | ファイルの一覧を確かめて作る |
+| `findPathConflict` | 関数 | これまでのファイルと path がぶつかる理由を返す |
+
+### [health_check.go](../../../runner/src/workload/model/health_check.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ProbeInput` | 構造体 | API で受け取った1つの確認 |
+| `HealthCheckInput` | 構造体 | API で受け取ったヘルスチェック |
+| `Probe` | 構造体 | 検証を通った1つの確認 |
+| `Probe.Type` | メソッド | 確認の種類(http、tcp、command)を返す |
+| `Probe.Port` | メソッド | 確認するポートの name を返す |
+| `Probe.Path` | メソッド | http の確認のパスを返す |
+| `Probe.Command` | メソッド | command の確認のコマンドを返す |
+| `Probe.InitialDelaySeconds` | メソッド | 確かめ始めるまでの猶予の秒数を返す |
+| `Probe.PeriodSeconds` | メソッド | 確かめる間隔の秒数を返す |
+| `Probe.TimeoutSeconds` | メソッド | 1回の確認を待つ秒数を返す |
+| `Probe.FailureThreshold` | メソッド | 続けて何回失敗したら失敗とみなすかを返す |
+| `HealthCheck` | 構造体 | Spec のヘルスチェック |
+| `HealthCheck.Readiness` | メソッド | 省かれていれば nil を返す(応答でも省いたままにする) |
+| `HealthCheck.Liveness` | メソッド | 省かれていれば nil を返す |
+| `HealthCheck.IsEmpty` | メソッド | どちらの確認も省かれているかを返す |
+| `HealthCheck.Record` | メソッド | DB に書くための値を返す |
+| `restoreHealthCheck` | 関数 | DB から読んだ値を HealthCheck に戻す |
+| `probeContext` | 構造体 | 確認の検証に要る、同じ Spec の他の項目 |
+| `newHealthCheck` | 関数 | ヘルスチェックを確かめて作る |
+| `newProbe` | 関数 | 1つの確認を確かめて作る |
+| `rejectProbeField` | 関数 | その種類で使わない項目が送られていたら断る(効いていないのに、効いていると思い込まれないため) |
+| `pickProbeNumber` | 関数 | 確認の数の項目を確かめる |
+| `checkProbePort` | 関数 | http と tcp の確認の port が、同じ Spec の http か tcp のポートの name かを確かめる |
+| `checkProbePath` | 関数 | http の確認のパスを確かめる |
+| `unsafePathRune` | 関数 | 確認のパスに使えない文字(制御文字、空白、#)かを返す |
+| `HealthCheckInput.probeCommands` | メソッド | ヘルスチェックの command の確認のコマンドを、項目の場所つきで返す(command と args に足して数えるため) |
+| `sameProbe` | 関数 | 2つの確認が、実際に同じ確認かを返す |
+| `sameHealthCheck` | 関数 | 実際に使う確認どうしが同じかを返す |
+| `liveness` | 関数 | DB の値から liveness を取り出す |
+
+### [input.go](../../../runner/src/workload/model/input.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `problemList` | 構造体 | Workload の入力の不正を集める入れ物 |
+| `problemList.err` | メソッド | 集めた不正から error を作る |
+
+### [instance.go](../../../runner/src/workload/model/instance.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `InstanceState` | 型 | Instance(動いている1つ)の状態 |
+| `isFailedWaitingReason` | 関数 | コンテナの待ちの理由が、失敗とみなすものかを返す |
+| `Termination` | 構造体 | コンテナが前に終わったときの記録 |
+| `InstancePhase` | 型 | Instance の段階 |
+| `InstanceObservation` | 構造体 | Kubernetes の Pod から読み取った Instance の事実 |
+| `Instance` | 構造体 | 実際に動いている1つ |
+| `NewInstance` | 関数 | Pod の事実(InstanceObservation)から Instance を作る |
+| `judgeState` | 関数 | Pod の事実から Instance の状態を決める |
+| `describeLastError` | 関数 | 失敗とみなす待ちの理由と、一番新しい終了の理由と終了コードを、1つの文にする |
+
+### [mount.go](../../../runner/src/workload/model/mount.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `MountInput` | 構造体 | API で受け取った mounts の1項目 |
+| `Mount` | 構造体 | Volume をコンテナのどこに置くか |
+| `Mount.Volume` | メソッド | Volume の name を返す |
+| `Mount.Path` | メソッド | コンテナの中の path を返す |
+| `Mount.ReadOnly` | メソッド | 読み取り専用かを返す |
+| `newMounts` | 関数 | mounts を確かめて作る |
+| `Spec.Mounts` | メソッド | mounts の一覧を返す |
+| `Spec.MountRecords` | メソッド | mounts を DB の形にする |
+| `restoreMounts` | 関数 | DB の形を mounts に戻す |
+| `sameMounts` | 関数 | 並び順を無視して、同じ mounts かを返す |
+| `MountedVolume` | 構造体 | マウントしようとしている Volume の、今の様子 |
+| `CheckMounts` | 関数 | mounts を持つ Workload にしてよいかを確かめる |
+
+### [name.go](../../../runner/src/workload/model/name.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Name` | 型 | Workload とポートの name |
+| `NewName` | 関数 | name を確かめて作る |
+| `Name.String` | メソッド | name の文字列を返す |
+
+### [port.go](../../../runner/src/workload/model/port.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Protocol` | 型 | ポートの protocol(shared/model と同じもの。reconciler と同じ意味で使う) |
+| `PortInput` | 構造体 | API で受け取ったポート |
+| `Port` | 構造体 | Workload が受け付けるポート |
+| `Port.Name` | メソッド | ポートの name を返す |
+| `Port.Number` | メソッド | ポートの番号を返す |
+| `Port.Protocol` | メソッド | ポートの protocol を返す |
+| `newPorts` | 関数 | ポートの一覧を確かめて作る |
+| `newPort` | 関数 | 1つのポートを確かめる |
+
+### [resources.go](../../../runner/src/workload/model/resources.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ResourcesInput` | 構造体 | API で受け取った資源 |
+| `Resources` | 構造体 | 1つの Instance に確保する資源 |
+| `newResources` | 関数 | 資源を確かめて作る |
+
+### [routed_ports.go](../../../runner/src/workload/model/routed_ports.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `CheckRoutedPorts` | 関数 | これから動かす版の ports に、Route が使っているポート(routed)がすべてあるかを確かめる |
+
+### [spec.go](../../../runner/src/workload/model/spec.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `SpecInput` | 構造体 | API で受け取った Spec |
+| `Spec` | 構造体 | 何を動かすかの1つの版 |
+| `NewSpec` | 関数 | long_running の Spec を確かめて作る |
+| `fieldPath` | 関数 | 項目の場所を作る |
+| `newSpec` | 関数 | Spec の各項目を確かめて、不正を list に集める |
+| `Spec.addLongRunningFields` | メソッド | long_running だけの項目を確かめて入れ、job の項目が送られていたら断る |
+| `newImage` | 関数 | イメージの書き方の、レジストリに問い合わせる前の確認を行う |
+| `commandGroup` | 構造体 | コマンドの並びと、その項目の場所 |
+| `checkCommand` | 関数 | command と args と、ヘルスチェックの command の確認に、NUL が無いことと、個数と合計の大きさを確かめる |
+| `secondsRange` | 構造体 | 秒数の既定値と、許す範囲 |
+| `pickSeconds` | 関数 | 秒数(や回数)を確かめる |
+| `checkUnsupported` | 関数 | まだ使えない項目が送られたら断る |
+| `Spec.contentBytes` | メソッド | env の value と files の content の、UTF-8 のバイト数の合計を返す(秘密の値も暗号化する前の大きさで数える) |
+| `Spec.Publish` | メソッド | 版とイメージの digest を決めた Spec を返す |
+| `Spec.Version` | メソッド | 版を返す |
+| `Spec.Image` | メソッド | 送られたままのイメージ(タグのこともある)を返す |
+| `Spec.ImageDigest` | メソッド | digest に固定したイメージを返す |
+| `Spec.Command` | メソッド | command を返す |
+| `Spec.Args` | メソッド | args を返す |
+| `Spec.Env` | メソッド | 環境変数の一覧を返す |
+| `Spec.Files` | メソッド | ファイルの一覧を返す |
+| `Spec.Ports` | メソッド | ポートの一覧を返す |
+| `Spec.HealthCheck` | メソッド | ヘルスチェックを返す |
+| `Spec.portRecords` | メソッド | ポートを DB の形で返す(実際に使う readiness を決めるのに使う) |
+| `Spec.Resources` | メソッド | 確保する資源を返す |
+| `Spec.StopGraceSeconds` | メソッド | 止めるときに待つ秒数を返す |
+| `Spec.DeployTimeoutSeconds` | メソッド | 反映を待つ秒数を返す |
+| `Spec.CreatedAt` | メソッド | 作った時刻を返す |
+| `Spec.APIPermissions` | メソッド | この版の Workload が、実行基盤の API でできることを返す |
+
+### [spec_compare.go](../../../runner/src/workload/model/spec_compare.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Spec.SameContent` | メソッド | 2つの Spec の中身が同じかを返す |
+| `Spec.SameNonSecret` | メソッド | 秘密の値の中身を除いて、2つの Spec が同じかを返す(秘密の項目は、名前と secret の印だけを比べる) |
+| `Spec.sameWith` | メソッド | SameContent と SameNonSecret の本体 |
+| `sameStrings` | 関数 | 順番まで同じかを返す |
+| `sameValue` | 関数 | 2つの値が同じかを、一定の時間で比べる |
+| `sameEnv` | 関数 | 環境変数の一覧が、並び順を無視して同じかを返す |
+| `sameFiles` | 関数 | ファイルの一覧が、並び順を無視して同じかを返す |
+| `samePorts` | 関数 | ポートの一覧が、並び順を無視して同じかを返す |
+
+### [spec_job.go](../../../runner/src/workload/model/spec_job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Spec.addJobFields` | メソッド | job だけの項目を確かめて入れ、long_running の項目が送られていたら断る |
+| `Spec.Retries` | メソッド | job がやり直す回数を返す |
+| `Spec.TimeoutSeconds` | メソッド | job の実行時間の上限を返す |
+
+### [spec_record.go](../../../runner/src/workload/model/spec_record.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Sealer` | 型 | 秘密の値を暗号化する関数 |
+| `EnvRecord` | 型 | DB の env(jsonb)の1項目 |
+| `FileRecord` | 型 | DB の files(jsonb)の1項目 |
+| `PortRecord` | 型 | DB の ports(jsonb)の1項目 |
+| `SpecRecord` | 構造体 | DB の specs の1行と Spec を行き来するための値 |
+| `Spec.Record` | メソッド | DB に書くための値を返す |
+| `Opener` | 型 | 秘密の値を復号する関数 |
+| `RestoreSpecWithSecrets` | 関数 | DB から読んだ行を、秘密の値を復号して Spec に戻す |
+| `RestoreSpec` | 関数 | DB から読んだ行を Spec に戻す |
+
+### [spec_version.go](../../../runner/src/workload/model/spec_version.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `SpecVersion` | 型 | Spec の版の番号 |
+| `NewSpecVersion` | 関数 | 指された版の番号を確かめて作る |
+| `SpecVersion.Int` | メソッド | 版の番号を int で返す |
+
+### [tenant_room.go](../../../runner/src/workload/model/tenant_room.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `TenantRoom` | 構造体 | Workload を作れるかの判断に要る、Tenant の様子 |
+| `TenantRoom.Admit` | メソッド | この Tenant の中に Workload をもう1つ作ってよいかを決める |
+
+### [workload.go](../../../runner/src/workload/model/workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadStatus` | 型 | API で返す Workload の状態 |
+| `NewWorkloadID` | 関数 | 新しい Workload の ID(UUID v7)を発行する |
+| `Reason` | 構造体 | 状態の理由(Workload の reasons の1項目) |
+| `WorkloadRecord` | 構造体 | DB の1行と Workload を行き来するための値 |
+| `Workload` | 構造体 | 動かすものの本体 |
+| `NewWorkload` | 関数 | 受け付けた Workload を作る |
+| `RestoreWorkload` | 関数 | DB から読んだ行を Workload に戻す |
+| `Workload.Record` | メソッド | DB に書くための値を返す |
+| `Workload.ID` | メソッド | Workload の ID を返す |
+| `Workload.TenantID` | メソッド | 属する Tenant の ID を返す |
+| `Workload.Name` | メソッド | Workload の name を返す |
+| `Workload.Type` | メソッド | Workload の種類を返す |
+| `Workload.Count` | メソッド | 台数を返す |
+| `Workload.SpecVersion` | メソッド | 今動かすべき Spec の版を返す |
+| `Workload.ObservedSpecVersion` | メソッド | 全台への反映が終わった版を返す |
+| `Workload.RestartGeneration` | メソッド | 再起動を指示した回数を返す |
+| `Workload.Reasons` | メソッド | 状態の理由の一覧を返す |
+| `Workload.ReadyCount` | メソッド | 動いている数を返す |
+| `Workload.ExitCode` | メソッド | job の終了コードを返す |
+| `Workload.FinishedAt` | メソッド | job が終わった時刻を返す |
+| `Workload.CreatedAt` | メソッド | 作った時刻を返す |
+| `Workload.awaitingObservation` | メソッド | watcher が status を書いた後で、あるべき状態が変わり、まだ見直していないかを返す |
+| `Workload.Status` | メソッド | API で返す状態を決める(dev-docs/database.md の「状態と削除の列の分け方」) |
+| `Workload.InternalAddress` | メソッド | クラスタ内のアドレス(&lt;name&gt;.&lt;namespace&gt;.svc.&lt;クラスタのドメイン&gt;)を返す |
+| `Workload.Cursor` | メソッド | この Workload を最後に返した一覧の続きの位置を返す |
+| `Workload.CheckAcceptsChange` | メソッド | 変えてよい状態かを確かめる |
+| `Workload.Scale` | メソッド | 台数を変える |
+| `Workload.RequestDelete` | メソッド | 削除を受け付けた印を付ける |
+
+### [workload_cursor.go](../../../runner/src/workload/model/workload_cursor.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadCursor` | 構造体 | Workload の一覧の続きの位置 |
+| `WorkloadCursor.Encode` | メソッド | 中身を見せない文字列にする |
+| `DecodeWorkloadCursor` | 関数 | Encode した文字列を元に戻す |
+| `WorkloadPage` | 構造体 | Workload の一覧の1ページ分 |
+| `SpecCursor` | 構造体 | Spec の一覧の続きの位置 |
+| `SpecCursor.Encode` | メソッド | 中身を見せない文字列にする |
+| `DecodeSpecCursor` | 関数 | Encode した文字列を元に戻す |
+| `SpecPage` | 構造体 | Spec の一覧の1ページ分 |
+
+### [workload_job.go](../../../runner/src/workload/model/workload_job.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Workload.CheckLongRunning` | メソッド | long_running だけの操作ができるかを確かめる |
+| `Workload.CheckAcceptsSpecChange` | メソッド | 台数や版を変えてよいかを確かめる |
+
+### [workload_request.go](../../../runner/src/workload/model/workload_request.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadInput` | 構造体 | API で受け取った Workload の作成の要求 |
+| `WorkloadRequest` | 構造体 | 確かめ終えた Workload の作成の要求 |
+| `NewWorkloadRequest` | 関数 | 作成の要求を確かめて作る |
+| `WorkloadRequest.Type` | メソッド | Workload の種類を返す |
+| `WorkloadRequest.Name` | メソッド | Workload の name を返す |
+| `WorkloadRequest.Count` | メソッド | 台数を返す |
+| `WorkloadRequest.Spec` | メソッド | Spec(まだ版と digest が決まっていない)を返す |
+
+### [workload_restart.go](../../../runner/src/workload/model/workload_restart.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Workload.advance` | メソッド | あるべき状態を変えたので、世代を 1 増やし、時刻を進める |
+| `Workload.Restart` | メソッド | 中身を変えずに入れ替える(再起動)ことを受け付ける |
+
+## runner/src/workload/repository
+
+runner が使う DB の操作を持つ
+
+### [mount.go](../../../runner/src/workload/repository/mount.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `mountRow` | 構造体 | spec_mounts の行(runner だけが書く) |
+| `mountRow.TableName` | メソッド | GORM に、この構造体が spec_mounts テーブルの行であることを伝える |
+| `insertSpec` | 関数 | Spec の行と mounts の行を入れる |
+| `readMounts` | 関数 | Spec の版の mounts を path の順に読む |
+| `lockedVolumes` | 関数 | mounts が指す Volume の行を FOR UPDATE でロックする(同時に2つの Workload が、同じ専有のVolume を使わないようにするため) |
+| `checkMounts` | 関数 | Workload が mounts を持ってよいかを確かめる |
+
+### [routed_ports.go](../../../runner/src/workload/repository/routed_ports.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `routedPorts` | 関数 | Workload に向いている Route が使っているポートの name を返す |
+| `checkRoutedPorts` | 関数 | これから動かす版の ports に、Route が使っているポートがあるかを確かめる |
+| `checkDelete` | 関数 | 削除を新しく受け付けるときに、向いている Route が無いかを確かめる |
+
+### [spec.go](../../../runner/src/workload/repository/spec.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ensureWorkload` | 関数 | Workload があることを確かめる |
+| `WorkloadRepository.GetSpec` | メソッド | Spec の1つの版を読む |
+| `specSize` | 構造体 | Spec の一覧で、1つの版を返すと応答がどれだけ大きくなるかを表す |
+| `WorkloadRepository.ListSpecs` | メソッド | 版の新しい順に、cursor の次から読む |
+| `chooseSpecVersions` | 関数 | 新しい順の大きさの並びから、返す版を決める |
+
+### [spec_row.go](../../../runner/src/workload/repository/spec_row.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `specRow` | 構造体 | specs の行のうち、runner が書く列(dev-docs/database.md) |
+| `specRow.TableName` | メソッド | GORM に、この構造体が specs テーブルの行であることを伝える |
+| `marshalOptional` | 関数 | 省かれた値(nil)は NULL のまま、あれば JSON にする |
+| `newSpecRow` | 関数 | model の SpecRecord から、書く行を作る |
+| `specRow.record` | メソッド | 読んだ行を model の値に戻す |
+
+### [workload.go](../../../runner/src/workload/repository/workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadRepository` | 構造体 | runner が使う workloads と specs テーブルの操作 |
+| `NewWorkloadRepository` | 関数 | WorkloadRepository を作る |
+| `lockTenant` | 関数 | Tenant の行をロックして、Workload を作れるかの判断に要る列だけを読む |
+| `WorkloadRepository.CheckTenant` | メソッド | Tenant が Workload の作成を受け付ける状態かを、ロックせずに確かめる(保存のときに、ロックして確かめ直す) |
+| `WorkloadRepository.Create` | メソッド | 1つのトランザクションの中で、Tenant をロックし、Workload の数を数えて上限を確かめ、Workload と Spec(v1)を保存する |
+| `translateInsertError` | 関数 | workloads への挿入の失敗を変える |
+| `workloadQuery` | 関数 | Workload を読む問い合わせ |
+| `WorkloadRepository.Get` | メソッド | Workload を読む |
+| `restoreWorkload` | 関数 | 読んだ行と、読んだときのエラーから、Workload か適切なエラーを返す |
+| `WorkloadRepository.List` | メソッド | Tenant の中の Workload を、作った順(created_at、id)に、cursor の続きから最大 limit 件読む |
+
+### [workload_change.go](../../../runner/src/workload/repository/workload_change.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `lockWorkload` | 関数 | Tenant を FOR SHARE、Workload を FOR UPDATE でロックしてから、Workload を読む |
+| `runnerWriteColumns` | 関数 | runner が変える列を返す |
+| `saveWorkload` | 関数 | 変えた Workload を書く |
+| `WorkloadRepository.Update` | メソッド | 1つのトランザクションの中で、Tenant と Workload の行をロックして読み、change を適用して保存する |
+| `checkScale` | 関数 | 台数を 2 以上に変えるときに、今の版が専有の Volume を使っていないかを確かめる |
+| `readSpecRecord` | 関数 | Spec の1つの版の行を読む |
+| `WorkloadRepository.Deploy` | メソッド | ロックした Workload の今の版と一番大きい版を読んで plan に渡し、返された変更を、1つのトランザクションで保存する |
+| `specRowMissing` | 関数 | 今の版の Spec の行が無いこと(外部キーがあるので起きないはずの不整合)を、内部のエラーとして返す |
+
+### [workload_rollback.go](../../../runner/src/workload/repository/workload_rollback.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadRepository.Rollback` | メソッド | Update と同じロックの下で、指定した版の Spec の行を読んで change に渡し、変わったときだけ保存する |
+
+### [workload_row.go](../../../runner/src/workload/repository/workload_row.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `workloadRow` | 構造体 | workloads の行のうち、runner が書く列(dev-docs/database.md) |
+| `workloadRow.TableName` | メソッド | GORM に、この構造体が workloads テーブルの行であることを伝える |
+| `workloadView` | 構造体 | API で返すために読む行 |
+| `workloadView.record` | メソッド | 読んだ行を model の値に戻す |
+| `newWorkloadRow` | 関数 | model の Workload から、書く行を作る |
+
+## runner/src/workload/service
+
+Workload の手順を組み立てる
+
+### [deploy.go](../../../runner/src/workload/service/deploy.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadService.Deploy` | メソッド | Workload の中身を新しい Spec に差し替える(デプロイ) |
+| `WorkloadService.planDeploy` | メソッド | ロックした後の今の状態から、デプロイで書く内容を決める |
+| `WorkloadService.sameAsCurrent` | メソッド | 新しい Spec が、今の版と同じ中身かを返す |
+
+### [image.go](../../../runner/src/workload/service/image.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `resolveImage` | 関数 | イメージを digest に固定する |
+
+### [instance.go](../../../runner/src/workload/service/instance.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `InstanceReader` | interface | Kubernetes から Instance を読む操作(cluster が満たす) |
+| `InstanceService` | 構造体 | Instance の一覧の手順を組み立てる |
+| `WorkloadFinder` | interface | Instance を読む前に Workload があるかを確かめる操作(WorkloadStore の一部) |
+| `NewInstanceService` | 関数 | InstanceService を作る |
+| `InstanceService.List` | メソッド | Workload の Instance を返す |
+
+### [rollback.go](../../../runner/src/workload/service/rollback.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadService.Rollback` | メソッド | 動かす版を、これまでの版のどれかに向け直す |
+
+### [spec.go](../../../runner/src/workload/service/spec.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadService.GetSpec` | メソッド | Spec の1つの版を返す |
+| `WorkloadService.ListSpecs` | メソッド | Spec を版の新しい順に、1ページ分返す |
+
+### [workload.go](../../../runner/src/workload/service/workload.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadStore` | interface | service が必要とする Workload と Spec の保存の操作(repository が満たす) |
+| `TenantChecker` | interface | Workload の作成の前に、Tenant が受け付ける状態かを確かめる操作(repository が満たす) |
+| `ImageResolver` | interface | イメージを digest に固定する操作(registry が満たす) |
+| `SecretOpener` | interface | 暗号化した秘密の値を復号する操作(shared/secret の Cipher が満たす) |
+| `SecretSealer` | interface | 秘密の値を暗号化する操作(shared/secret の Cipher が満たす) |
+| `WorkloadService` | 構造体 | Workload と Spec の作成、取得、一覧、台数の変更、デプロイ、巻き戻し、削除の手順を組み立てる |
+| `WorkloadDependencies` | 構造体 | WorkloadService が使う部品 |
+| `NewWorkloadService` | 関数 | WorkloadService を作る |
+| `WorkloadService.Create` | メソッド | Tenant の中に Workload を作る |
+
+### [workload_change.go](../../../runner/src/workload/service/workload_change.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadService.Scale` | メソッド | 台数を変える |
+| `WorkloadService.Delete` | メソッド | Workload の削除を受け付ける |
+| `WorkloadService.Restart` | メソッド | 中身を変えずに入れ替える(再起動)ことを受け付ける |
+
+### [workload_read.go](../../../runner/src/workload/service/workload_read.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadService.Get` | メソッド | Workload を返す |
+| `WorkloadService.List` | メソッド | Tenant の中の Workload を作った順に、1ページ分返す |

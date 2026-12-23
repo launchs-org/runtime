@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/launchs-org/runner/base/rule"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
 // TestGuard_Check は、公開のアドレスだけを許し、内部のアドレスと、IPv4 を別の形で書いたものを断ることを確かめる。
@@ -122,8 +122,8 @@ func TestClient_ResolveBlocked(test *testing.T) {
 	port := fake.host()[strings.LastIndex(fake.host(), ":")+1:]
 	client := NewClient(2*time.Second, NewGuard(nil), remote.WithRetryBackoff(remote.Backoff{Steps: 1}))
 	for _, host := range []string{"127.0.0.1:" + port, "localhost:" + port, "[::1]:" + port} {
-		_, err := client.Resolve(test.Context(), model.ImageRef(host+"/team/app:1.0"))
-		if !errors.Is(err, model.ErrRegistryUnavailable) {
+		_, err := client.Resolve(test.Context(), rule.ImageRef(host+"/team/app:1.0"))
+		if !errors.Is(err, rule.ErrRegistryUnavailable) {
 			test.Errorf("%s は ErrRegistryUnavailable のはずが %v でした", host, err)
 		}
 		if err != nil && strings.Contains(err.Error(), "127.0.0.1") {
@@ -171,8 +171,8 @@ func TestClient_ResolveRedirectBlocked(test *testing.T) {
 		writer.Header().Set("Location", target.URL+request.URL.Path)
 		writer.WriteHeader(http.StatusFound)
 	})
-	_, err := onlyFirstLoopback().Resolve(test.Context(), model.ImageRef(fake.host()+"/team/app:1.0"))
-	if !errors.Is(err, model.ErrRegistryUnavailable) {
+	_, err := onlyFirstLoopback().Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"))
+	if !errors.Is(err, rule.ErrRegistryUnavailable) {
 		test.Errorf("ErrRegistryUnavailable のはずが %v でした", err)
 	}
 	if *hits != 0 {
@@ -193,7 +193,7 @@ func TestClient_ResolveTokenRealmBlocked(test *testing.T) {
 		}
 		manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest)(writer, request)
 	})
-	_, err := onlyFirstLoopback().Resolve(test.Context(), model.ImageRef(fake.host()+"/team/app:1.0"))
+	_, err := onlyFirstLoopback().Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"))
 	if err == nil {
 		test.Error("realm が許していない宛先なら失敗するはずです")
 	}
@@ -206,7 +206,7 @@ func TestClient_ResolveTokenRealmBlocked(test *testing.T) {
 func TestClient_ResolveAllowedRange(test *testing.T) {
 	_, hits := secondLoopbackServer(test, manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest))
 	fake := newFakeRegistry(test, manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest))
-	if _, err := onlyFirstLoopback().Resolve(test.Context(), model.ImageRef(fake.host()+"/team/app:1.0")); err != nil {
+	if _, err := onlyFirstLoopback().Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0")); err != nil {
 		test.Errorf("許した宛先は通るはずが %v でした", err)
 	}
 	if *hits != 0 {
@@ -223,9 +223,9 @@ func TestClient_ResolveErrorText(test *testing.T) {
 		want   error
 		text   string
 	}{
-		{"404 の本文", http.StatusNotFound, model.ErrImageNotFound, "HTTP 404"},
-		{"401 の本文", http.StatusUnauthorized, model.ErrImageNotFound, "HTTP 401"},
-		{"500 の本文", http.StatusInternalServerError, model.ErrRegistryUnavailable, "HTTP 500"},
+		{"404 の本文", http.StatusNotFound, rule.ErrImageNotFound, "HTTP 404"},
+		{"401 の本文", http.StatusUnauthorized, rule.ErrImageNotFound, "HTTP 401"},
+		{"500 の本文", http.StatusInternalServerError, rule.ErrRegistryUnavailable, "HTTP 500"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -238,7 +238,7 @@ func TestClient_ResolveErrorText(test *testing.T) {
 				_, _ = writer.Write([]byte(`{"errors":[{"code":"X","message":"` + body + `"}]}`))
 			})
 			client := newTestClient(2*time.Second, remote.WithRetryBackoff(remote.Backoff{Steps: 1}))
-			_, err := client.Resolve(test.Context(), model.ImageRef(fake.host()+"/team/app:1.0"))
+			_, err := client.Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"))
 			if !errors.Is(err, testCase.want) {
 				test.Fatalf("%v のはずが %v でした", testCase.want, err)
 			}

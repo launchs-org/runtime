@@ -11,11 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/launchs-org/runner/base/rule"
+
 	"gorm.io/gorm"
 
 	"github.com/launchs-org/migration/testdb"
-	"github.com/launchs-org/runner/model"
-	"github.com/launchs-org/runner/repository"
+	"github.com/launchs-org/runner/workload/model"
+	"github.com/launchs-org/runner/workload/repository"
 	"github.com/launchs-org/shared/database"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
@@ -29,8 +31,8 @@ type workloadFixture struct {
 }
 
 // testLimits は、既定の上限。
-func testLimits() model.Limits {
-	return model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600, MaxJobRetries: 10, MaxJobTimeoutSeconds: 86400}
+func testLimits() rule.Limits {
+	return rule.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600, MaxJobRetries: 10, MaxJobTimeoutSeconds: 86400}
 }
 
 // newWorkloadFixture は、使い捨てのデータベースを作る。
@@ -71,7 +73,7 @@ func (fixture *workloadFixture) build(test *testing.T, tenantID sharedmodel.Tena
 	if err != nil {
 		test.Fatal(err)
 	}
-	spec, err := request.Spec().Publish(1, model.ImageDigest("docker.io/library/nginx@sha256:aaa"), time.Now()).Record(id, fixture.cipher.Seal)
+	spec, err := request.Spec().Publish(1, rule.ImageDigest("docker.io/library/nginx@sha256:aaa"), time.Now()).Record(id, fixture.cipher.Seal)
 	if err != nil {
 		test.Fatal(err)
 	}

@@ -24,14 +24,11 @@ import (
 	logcontroller "github.com/launchs-org/runner/log/controller"
 	logrepository "github.com/launchs-org/runner/log/repository"
 	logservice "github.com/launchs-org/runner/log/service"
-	"github.com/launchs-org/runner/model"
 	"github.com/launchs-org/runner/registry"
-	"github.com/launchs-org/runner/repository"
 	routecontroller "github.com/launchs-org/runner/route/controller"
 	routemodel "github.com/launchs-org/runner/route/model"
 	routerepository "github.com/launchs-org/runner/route/repository"
 	routeservice "github.com/launchs-org/runner/route/service"
-	"github.com/launchs-org/runner/service"
 	tenantcontroller "github.com/launchs-org/runner/tenant/controller"
 	tenantmodel "github.com/launchs-org/runner/tenant/model"
 	tenantrepository "github.com/launchs-org/runner/tenant/repository"
@@ -40,6 +37,11 @@ import (
 	volumemodel "github.com/launchs-org/runner/volume/model"
 	volumerepository "github.com/launchs-org/runner/volume/repository"
 	volumeservice "github.com/launchs-org/runner/volume/service"
+	workloadcluster "github.com/launchs-org/runner/workload/cluster"
+	workloadcontroller "github.com/launchs-org/runner/workload/controller"
+	workloadmodel "github.com/launchs-org/runner/workload/model"
+	workloadrepository "github.com/launchs-org/runner/workload/repository"
+	workloadservice "github.com/launchs-org/runner/workload/service"
 	"github.com/launchs-org/shared/database"
 	"github.com/launchs-org/shared/httpobserve"
 	"github.com/launchs-org/shared/secret"
@@ -168,12 +170,6 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 	if err != nil {
 		return nil, err
 	}
-	workloadRepository := repository.NewWorkloadRepository(db)
-	workloadService := service.NewWorkloadService(service.WorkloadDependencies{
-		Store: workloadRepository, Tenants: workloadRepository, Images: registry.NewClient(registryTimeout, registry.NewGuard(cfg.RegistryAllowedCIDRs)), Sealer: input.cipher, Opener: input.cipher,
-		NewID: model.NewWorkloadID, Now: input.now, Limits: cfg.Limits,
-	})
-	instanceService := service.NewInstanceService(workloadRepository, cluster.NewInstanceCluster(clusterClient), instanceTimeout)
 	logs, logFollows, followDB, err := wireLogs(db, input)
 	if err != nil {
 		return nil, err
@@ -185,16 +181,26 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 			Authenticator: authService, Authorizer: authService,
 			Limiter: apikeyservice.NewKeyLimiter(cfg.WorkloadKeyRate, cfg.WorkloadKeyBurst, input.now),
 		},
-		controller.Controllers{
-			Features:  []controller.Feature{wireTenants(db, input), wireVolumes(db, input), wireRoutes(db, input), wireHistory(db), logs},
-			Workloads: controller.NewWorkloadController(workloadService, cfg.ClusterDomain),
-			Instances: controller.NewInstanceController(instanceService),
-		},
+		append(wireWorkloads(db, input, clusterClient), wireTenants(db, input), wireVolumes(db, input), wireRoutes(db, input), wireHistory(db), logs),
 	)
 	server := newServer(cfg.Addr, router)
 	// Shutdown は処理中の要求が終わるのを待つだけなので、追尾はこちらから閉じる
 	server.RegisterOnShutdown(logFollows.Close)
 	return &application{telemetry: monitoring, server: server, followDB: followDB}, nil
+}
+
+// wireWorkloads は、Workload(Spec を含む)と Instance の機能を組み立てる。
+func wireWorkloads(db *gorm.DB, input settings, clusterClient *cluster.Client) []controller.Feature {
+	workloads := workloadrepository.NewWorkloadRepository(db)
+	workloadService := workloadservice.NewWorkloadService(workloadservice.WorkloadDependencies{
+		Store: workloads, Tenants: workloads, Images: registry.NewClient(registryTimeout, registry.NewGuard(input.cfg.RegistryAllowedCIDRs)),
+		Sealer: input.cipher, Opener: input.cipher, NewID: workloadmodel.NewWorkloadID, Now: input.now, Limits: input.cfg.Limits,
+	})
+	instanceService := workloadservice.NewInstanceService(workloads, workloadcluster.NewInstanceCluster(clusterClient.Client), instanceTimeout)
+	return []controller.Feature{
+		workloadcontroller.NewWorkloadController(workloadService, input.cfg.ClusterDomain),
+		workloadcontroller.NewInstanceController(instanceService),
+	}
 }
 
 // wireTenants は、Tenant の機能を組み立てる。

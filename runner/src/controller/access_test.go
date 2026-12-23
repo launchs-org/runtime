@@ -12,12 +12,14 @@ import (
 	"github.com/launchs-org/runner/base/auth"
 	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
-	"github.com/launchs-org/runner/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
 // validTenantID は、パスに入れる、UUID の形の Tenant の ID。
 const validTenantID = "0190a1b2-0000-7000-8000-000000000001"
+
+// validWorkloadID は、パスに入れる、UUID の形の Workload の ID。
+const validWorkloadID = "0190a1b2-0000-7000-8000-0000000000aa"
 
 // workloadToken は、偽物の認証が Workload の鍵とみなす文字列。
 const workloadToken = "lk_test"
@@ -71,34 +73,35 @@ func (fake *fakeAccess) StartFollow(string) bool {
 // EndFollow は、終えた分を引く。
 func (fake *fakeAccess) EndFollow(string) { fake.follows-- }
 
-// fakeFeature は、権限を書いた API、書いていない API、追尾のある API を1つずつ持つ機能の偽物。
-type fakeFeature struct{}
+// fakeFeature は、開き方の違う API を1つずつ持つ機能の偽物。呼ばれた API と、そのときの鍵を記録する。
+type fakeFeature struct {
+	called string
+	keyID  string
+}
 
 // Routes は、どれも 200 を返す API の一覧を返す。
-func (fakeFeature) Routes() []web.Route {
-	succeed := func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) }
+func (fake *fakeFeature) Routes() []web.Route {
+	succeed := func(writer http.ResponseWriter, request *http.Request) {
+		fake.called, fake.keyID = request.URL.Path, auth.PrincipalFrom(request.Context()).KeyID()
+		writer.WriteHeader(http.StatusOK)
+	}
 	return []web.Route{
 		{Pattern: "GET /api/v1/workloads/{workload_id}/opened", Handler: succeed, Action: rule.ActionRead},
+		{Pattern: "POST /api/v1/workloads/{workload_id}/opened", Handler: succeed, Action: rule.ActionRestart},
 		{Pattern: "GET /api/v1/workloads/{workload_id}/closed", Handler: succeed},
 		{Pattern: "GET /api/v1/workloads/{workload_id}/followed", Handler: succeed, Action: rule.ActionLogs, Follow: true},
+		{Pattern: "GET /api/v1/tenants/{tenant_id}/filtered", Handler: succeed, Filtered: true},
+		{Pattern: "GET /api/v1/tenants/{tenant_id}/closed", Handler: succeed},
 	}
 }
 
 // callWithKey は、鍵を付けて API を呼ぶ。target は「メソッド パス」。
-func callWithKey(test *testing.T, access *fakeAccess, workloads *fakeWorkloadService, token, target string) *httptest.ResponseRecorder {
+func callWithKey(test *testing.T, access *fakeAccess, feature *fakeFeature, token, target string) *httptest.ResponseRecorder {
 	test.Helper()
-	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: access, Authorizer: access, Limiter: access}, Controllers{
-		Workloads: NewWorkloadController(workloads, model.ClusterDomain{}),
-		Instances: NewInstanceController(&fakeInstanceService{}), Features: []Feature{fakeFeature{}},
-	})
+	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: access, Authorizer: access, Limiter: access}, []Feature{feature})
 	method, path, _ := strings.Cut(target, " ")
-	body := ""
-	if method == http.MethodPatch {
-		body = `{"count":2}`
-	}
-	request := httptest.NewRequestWithContext(test.Context(), method, path, strings.NewReader(body))
+	request := httptest.NewRequestWithContext(test.Context(), method, path, nil)
 	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
 	return recorder
@@ -109,56 +112,41 @@ func newWorkloadPrincipal(permissions ...sharedmodel.PermissionRecord) auth.Prin
 	return auth.NewWorkloadPrincipal("key-1", validTenantID, permissions)
 }
 
-// TestAccess_WorkloadKeyRoutes は、Workload の鍵で使える API が決めたものだけで、それぞれ正しい操作の権限を確かめることを見る。
+// TestAccess_WorkloadKeyRoutes は、Workload の鍵で使える API が、機能が権限を書いたものだけで、その権限を確かめることを見る。
+// どの API にどの権限を書くかは、機能ごとのテストで確かめる。
 func TestAccess_WorkloadKeyRoutes(test *testing.T) {
 	workload := "/api/v1/workloads/" + validWorkloadID
 	tenant := "/api/v1/tenants/" + validTenantID
 	cases := []struct {
-		method string
-		path   string
+		target string
 		action rule.Action // 空なら、権限によらず 403
 	}{
-		{http.MethodGet, workload, rule.ActionRead},
-		{http.MethodGet, workload + "/specs", rule.ActionRead},
-		{http.MethodGet, workload + "/specs/1", rule.ActionRead},
-		{http.MethodGet, workload + "/instances", rule.ActionRead},
-		{http.MethodGet, workload + "/opened", rule.ActionRead}, // 機能が権限を書いたもの
-		{http.MethodGet, workload + "/closed", ""},              // 機能が権限を書いていないもの
-		{http.MethodPatch, workload, rule.ActionScale},
-		{http.MethodPost, workload + "/restart", rule.ActionRestart},
-		{http.MethodGet, workload + "/followed", rule.ActionLogs},
-		{http.MethodDelete, workload, ""},
-		{http.MethodPost, workload + "/specs", ""},
-		{http.MethodPost, workload + "/rollback", ""},
-		{http.MethodPost, tenant + "/workloads", ""},
-		{http.MethodGet, tenant + "/logs", ""},
-		{http.MethodGet, tenant, ""},
-		{http.MethodPatch, tenant, ""},
-		{http.MethodDelete, tenant, ""},
-		{http.MethodGet, "/api/v1/tenants", ""},
-		{http.MethodPost, "/api/v1/tenants", ""},
-		{http.MethodGet, tenant + "/volumes", ""},
-		{http.MethodGet, tenant + "/routes", ""},
-		{http.MethodGet, "/api/v1/nothing", ""},
+		{"GET " + workload + "/opened", rule.ActionRead},
+		{"POST " + workload + "/opened", rule.ActionRestart},
+		{"GET " + workload + "/followed", rule.ActionLogs},
+		{"DELETE " + workload + "/opened", ""}, // 開いているパスでも、メソッドが違えば開かない
+		{"GET " + workload + "/closed", ""},
+		{"GET " + tenant + "/closed", ""},
+		{"GET /api/v1/nothing", ""},
 	}
 	for _, testCase := range cases {
-		test.Run(testCase.method+" "+testCase.path, func(test *testing.T) {
-			access := &fakeAccess{principal: newWorkloadPrincipal()}
-			recorder := callWithKey(test, access, &fakeWorkloadService{workload: newFakeWorkload(test)}, workloadToken, testCase.method+" "+testCase.path)
+		test.Run(testCase.target, func(test *testing.T) {
+			access, feature := &fakeAccess{principal: newWorkloadPrincipal()}, &fakeFeature{}
+			recorder := callWithKey(test, access, feature, workloadToken, testCase.target)
 			if testCase.action == "" {
-				if recorder.Code != http.StatusForbidden || decodeError(test, recorder).Code != web.CodeForbidden || len(access.actions) != 0 {
+				if recorder.Code != http.StatusForbidden || decodeError(test, recorder).Code != web.CodeForbidden || len(access.actions) != 0 || feature.called != "" {
 					test.Errorf("403 のはずが %d でした", recorder.Code)
 				}
 				return
 			}
-			if recorder.Code >= 300 || !slices.Equal(access.actions, []rule.Action{testCase.action}) {
+			if recorder.Code != http.StatusOK || !slices.Equal(access.actions, []rule.Action{testCase.action}) {
 				test.Errorf("%s を確かめて通すはずが %d、%v でした", testCase.action, recorder.Code, access.actions)
 			}
 			// 権限が無ければ、処理まで届かない
-			workloads := &fakeWorkloadService{}
-			denied := callWithKey(test, &fakeAccess{principal: newWorkloadPrincipal(), denied: true}, workloads, workloadToken, testCase.method+" "+testCase.path)
-			if denied.Code != http.StatusForbidden || workloads.called != "" {
-				test.Errorf("権限が無ければ 403 のはずが %d、%q でした", denied.Code, workloads.called)
+			unreached := &fakeFeature{}
+			denied := callWithKey(test, &fakeAccess{principal: newWorkloadPrincipal(), denied: true}, unreached, workloadToken, testCase.target)
+			if denied.Code != http.StatusForbidden || unreached.called != "" {
+				test.Errorf("権限が無ければ 403 のはずが %d、%q でした", denied.Code, unreached.called)
 			}
 		})
 	}
@@ -179,27 +167,18 @@ func TestAccess_TenantAuth(test *testing.T) {
 	}
 }
 
-// TestAccess_ListFiltered は、一覧が、読める name だけに絞られることを確かめる。
-func TestAccess_ListFiltered(test *testing.T) {
-	path := "/api/v1/tenants/" + validTenantID + "/workloads"
-	readAPI := newWorkloadPrincipal(sharedmodel.PermissionRecord{Action: "workload.read", Workload: "api"})
-	workloads := &fakeWorkloadService{}
-	if recorder := callWithKey(test, &fakeAccess{principal: readAPI}, workloads, workloadToken, "GET "+path); recorder.Code != http.StatusOK || !slices.Equal(workloads.names, []string{"api"}) {
-		test.Errorf("api だけに絞るはずが %d、%v でした", recorder.Code, workloads.names)
-	}
-	workloads = &fakeWorkloadService{}
-	if recorder := callWithKey(test, &fakeAccess{principal: newWorkloadPrincipal()}, workloads, workloadToken, "GET "+path); recorder.Code != http.StatusForbidden || workloads.called != "" {
-		test.Errorf("読める対象が無ければ 403 のはずが %d でした", recorder.Code)
-	}
-	workloads = &fakeWorkloadService{}
-	if recorder := callWithKey(test, &fakeAccess{}, workloads, testToken, "GET "+path); recorder.Code != http.StatusOK || workloads.names != nil {
-		test.Errorf("PaaS の鍵は絞らないはずが %d、%v でした", recorder.Code, workloads.names)
+// TestAccess_Filtered は、自分で絞る API が Workload の鍵にも開き、絞るための呼び出し元を受け取ることを確かめる。
+func TestAccess_Filtered(test *testing.T) {
+	feature := &fakeFeature{}
+	recorder := callWithKey(test, &fakeAccess{principal: newWorkloadPrincipal()}, feature, workloadToken, "GET /api/v1/tenants/"+validTenantID+"/filtered")
+	if recorder.Code != http.StatusOK || feature.keyID != "key-1" {
+		test.Errorf("呼び出し元 key-1 で通るはずが %d、%q でした", recorder.Code, feature.keyID)
 	}
 }
 
 // TestAccess_Limits は、回数の制限が Workload の鍵だけに効き、認証を通らない鍵は数えないこと、DB の失敗を 401 にしないことを確かめる。
 func TestAccess_Limits(test *testing.T) {
-	path := "/api/v1/workloads/" + validWorkloadID
+	path := "/api/v1/workloads/" + validWorkloadID + "/opened"
 	cases := []struct {
 		name   string
 		access *fakeAccess
@@ -212,7 +191,7 @@ func TestAccess_Limits(test *testing.T) {
 		{"DB の失敗は 500", &fakeAccess{authErr: errors.New("DB に届かない")}, workloadToken, http.StatusInternalServerError},
 	}
 	for _, testCase := range cases {
-		recorder := callWithKey(test, testCase.access, &fakeWorkloadService{workload: newFakeWorkload(test)}, testCase.token, "GET "+path)
+		recorder := callWithKey(test, testCase.access, &fakeFeature{}, testCase.token, "GET "+path)
 		if recorder.Code != testCase.status {
 			test.Errorf("%s: %d のはずが %d でした", testCase.name, testCase.status, recorder.Code)
 		}
@@ -226,12 +205,12 @@ func TestAccess_Limits(test *testing.T) {
 func TestAccess_FollowLimit(test *testing.T) {
 	path := "/api/v1/workloads/" + validWorkloadID + "/followed?follow=true"
 	access := &fakeAccess{principal: newWorkloadPrincipal()}
-	callWithKey(test, access, &fakeWorkloadService{}, workloadToken, "GET "+path)
+	callWithKey(test, access, &fakeFeature{}, workloadToken, "GET "+path)
 	if access.follows != 0 || len(access.actions) != 1 {
 		test.Errorf("終わった追尾の枠は返すはずが %d でした", access.follows)
 	}
 	denied := &fakeAccess{principal: newWorkloadPrincipal(), followDenied: true}
-	if recorder := callWithKey(test, denied, &fakeWorkloadService{}, workloadToken, "GET "+path); recorder.Code != http.StatusTooManyRequests || recorder.Header().Get("Retry-After") == "" {
+	if recorder := callWithKey(test, denied, &fakeFeature{}, workloadToken, "GET "+path); recorder.Code != http.StatusTooManyRequests || recorder.Header().Get("Retry-After") == "" {
 		test.Errorf("429 のはずが %d でした", recorder.Code)
 	}
 }

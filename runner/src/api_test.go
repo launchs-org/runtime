@@ -12,12 +12,14 @@ import (
 	"testing"
 	"time"
 
+	workloadcontroller "github.com/launchs-org/runner/workload/controller"
+
 	apikeymodel "github.com/launchs-org/runner/api_key/model"
 	apikeyservice "github.com/launchs-org/runner/api_key/service"
 	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/controller"
-	"github.com/launchs-org/runner/model"
-	"github.com/launchs-org/runner/service"
+	"github.com/launchs-org/runner/workload/model"
+	"github.com/launchs-org/runner/workload/service"
 	sharedmodel "github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/secret"
 )
@@ -104,11 +106,11 @@ func (readyTenants) CheckTenant(context.Context, sharedmodel.TenantID) error { r
 type stubImages struct{ err error }
 
 // Resolve は、決めたエラーか、固定した digest を返す。
-func (fake stubImages) Resolve(_ context.Context, image model.ImageRef) (model.ImageDigest, error) {
+func (fake stubImages) Resolve(_ context.Context, image rule.ImageRef) (rule.ImageDigest, error) {
 	if fake.err != nil {
 		return "", fake.err
 	}
-	return model.ImageDigest("docker.io/library/" + strings.SplitN(image.String(), ":", 2)[0] + "@sha256:abc"), nil
+	return rule.ImageDigest("docker.io/library/" + strings.SplitN(image.String(), ":", 2)[0] + "@sha256:abc"), nil
 }
 
 // swapImages は、問い合わせ先を後から差し替えられる service.ImageResolver。
@@ -116,7 +118,7 @@ func (fake stubImages) Resolve(_ context.Context, image model.ImageRef) (model.I
 type swapImages struct{ inner service.ImageResolver }
 
 // Resolve は、今の問い合わせ先に任せる。
-func (fake *swapImages) Resolve(ctx context.Context, image model.ImageRef) (model.ImageDigest, error) {
+func (fake *swapImages) Resolve(ctx context.Context, image rule.ImageRef) (rule.ImageDigest, error) {
 	return fake.inner.Resolve(ctx, image)
 }
 
@@ -166,9 +168,9 @@ func newAPIHarnessOpening(test *testing.T, images service.ImageResolver, sealer 
 	workloads := service.NewWorkloadService(service.WorkloadDependencies{
 		Store: store, Tenants: readyTenants{}, Images: swappable, Sealer: sealer, Opener: opener, NewID: model.NewWorkloadID,
 		Now:    func() time.Time { return time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC) },
-		Limits: model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600, MaxJobRetries: 10, MaxJobTimeoutSeconds: 86400},
+		Limits: rule.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600, MaxJobRetries: 10, MaxJobTimeoutSeconds: 86400},
 	})
-	router := controller.NewRouter(controller.NewHealthController(okPinger{}, okPinger{}), controller.Access{Authenticator: apikeyservice.NewAuthService(key, nil, nil)}, controller.Controllers{Workloads: controller.NewWorkloadController(workloads, model.ClusterDomain{}), Instances: controller.NewInstanceController(nil)})
+	router := controller.NewRouter(controller.NewHealthController(okPinger{}, okPinger{}), controller.Access{Authenticator: apikeyservice.NewAuthService(key, nil, nil)}, []controller.Feature{workloadcontroller.NewWorkloadController(workloads, rule.ClusterDomain{})})
 	return &apiHarness{router: router, store: store, logs: logs, images: swappable}
 }
 
@@ -206,9 +208,9 @@ func TestAPI_SecretsNeverLeak(test *testing.T) {
 		{"別の項目の不正と同時(400)", stubImages{}, newCipher(test), secretBody("api", `,"resources":{"memory_mib":0},"mounts":[{"volume":"data","path":"relative"}]`), http.StatusBadRequest},
 		{"value が無い項目と同時(400)", stubImages{}, newCipher(test), strings.Replace(secretBody("api", ""), `"value":"visible"`, `"x":1`, 1), http.StatusBadRequest},
 		{"秘密の値の NUL(400)", stubImages{}, newCipher(test), strings.Replace(secretBody("api", ""), canaryValue(), canaryValue()+`\u0000`, 1), http.StatusBadRequest},
-		{"レジストリの想定外のエラー(500)", stubImages{err: errors.New("registry: " + model.ErrRegistryUnavailable.Error() + ": HTTP 500")}, newCipher(test), secretBody("api", ""), http.StatusInternalServerError},
-		{"レジストリが使えない(502)", stubImages{err: model.ErrRegistryUnavailable}, newCipher(test), secretBody("api", ""), http.StatusBadGateway},
-		{"イメージが無い(400)", stubImages{err: model.ErrImageNotFound}, newCipher(test), secretBody("api", ""), http.StatusBadRequest},
+		{"レジストリの想定外のエラー(500)", stubImages{err: errors.New("registry: " + rule.ErrRegistryUnavailable.Error() + ": HTTP 500")}, newCipher(test), secretBody("api", ""), http.StatusInternalServerError},
+		{"レジストリが使えない(502)", stubImages{err: rule.ErrRegistryUnavailable}, newCipher(test), secretBody("api", ""), http.StatusBadGateway},
+		{"イメージが無い(400)", stubImages{err: rule.ErrImageNotFound}, newCipher(test), secretBody("api", ""), http.StatusBadRequest},
 		{"暗号化の失敗(500)", stubImages{}, failingSealer{}, secretBody("api", ""), http.StatusInternalServerError},
 	}
 	for _, testCase := range cases {

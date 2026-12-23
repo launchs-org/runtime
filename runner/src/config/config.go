@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	runnermodel "github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/shared/model"
 	"github.com/launchs-org/shared/telemetry"
 )
@@ -24,15 +24,15 @@ type Config struct {
 	PaaSAPIKey   string           // PaaS の鍵。実行基盤の API のすべての操作ができる
 	DefaultQuota model.Quota      // Tenant の上限を省かれたときの既定値
 
-	SecretEncryptionKey string             // 秘密の値を暗号化する鍵(base64 で 32 バイト)。runner と reconciler で同じ値にする
-	Limits              runnermodel.Limits // PaaS が指定できる値の上限(MAX_*)
+	SecretEncryptionKey string      // 秘密の値を暗号化する鍵(base64 で 32 バイト)。runner と reconciler で同じ値にする
+	Limits              rule.Limits // PaaS が指定できる値の上限(MAX_*)
 
 	// RegistryAllowedCIDRs は、レジストリへの接続を、公開のアドレスでなくても許す範囲(REGISTRY_ALLOWED_CIDRS)。
 	// 既定は空で、内部のアドレスには接続しない。
 	RegistryAllowedCIDRs []netip.Prefix
 
 	// ClusterDomain は、クラスタの中の DNS のドメイン(CLUSTER_DOMAIN)。internal_address に使う。
-	ClusterDomain runnermodel.ClusterDomain
+	ClusterDomain rule.ClusterDomain
 
 	// MaxLogFollows は、この runner で同時にできるログの追尾の数(MAX_LOG_FOLLOWS)。
 	MaxLogFollows int
@@ -80,7 +80,7 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.RegistryAllowedCIDRs = allowed
-	if cfg.ClusterDomain, err = runnermodel.NewClusterDomain(getEnv("CLUSTER_DOMAIN", "cluster.local")); err != nil {
+	if cfg.ClusterDomain, err = rule.NewClusterDomain(getEnv("CLUSTER_DOMAIN", "cluster.local")); err != nil {
 		return Config{}, fmt.Errorf("CLUSTER_DOMAIN: %w", err)
 	}
 	follows, err := positiveInt("MAX_LOG_FOLLOWS", 200)
@@ -145,8 +145,8 @@ func loadDefaultQuota() (model.Quota, error) {
 
 // loadLimits は、PaaS が指定できる値の上限を環境変数から読む(dev-docs/concepts.md の「指定できる値の上限」)。
 // 小さなクラスタでも安全な値を既定にし、足りなければ環境変数で上げる。0 以下は、何も指定できなくなるので断る。
-func loadLimits() (runnermodel.Limits, error) {
-	var limits runnermodel.Limits
+func loadLimits() (rule.Limits, error) {
+	var limits rule.Limits
 	items := []struct {
 		key      string
 		fallback int
@@ -164,17 +164,17 @@ func loadLimits() (runnermodel.Limits, error) {
 	for _, item := range items {
 		value, err := positiveInt(item.key, item.fallback)
 		if err != nil {
-			return runnermodel.Limits{}, err
+			return rule.Limits{}, err
 		}
 		*item.target = value
 	}
 	// メモリの下限より小さい上限では、どんな値も通らず、省いた項目の既定値(上限の値)でもコンテナが起動できない
-	if limits.MaxMemoryMiB < runnermodel.MinMemoryMiB {
-		return runnermodel.Limits{}, fmt.Errorf("MAX_MEMORY_MIB は %d 以上にしてください(これより小さいとコンテナが起動できません): %d", runnermodel.MinMemoryMiB, limits.MaxMemoryMiB)
+	if limits.MaxMemoryMiB < rule.MinMemoryMiB {
+		return rule.Limits{}, fmt.Errorf("MAX_MEMORY_MIB は %d 以上にしてください(これより小さいとコンテナが起動できません): %d", rule.MinMemoryMiB, limits.MaxMemoryMiB)
 	}
 	// deploy_timeout_seconds の下限より小さい上限では、省いた項目の既定値(上限の値)でも、必ず時間切れになる
 	if limits.MaxDeployTimeoutSeconds < model.MinDeployTimeoutSeconds {
-		return runnermodel.Limits{}, fmt.Errorf("MAX_DEPLOY_TIMEOUT_SECONDS は %d 以上にしてください(これより小さいと、正しい版でも時間切れになります): %d",
+		return rule.Limits{}, fmt.Errorf("MAX_DEPLOY_TIMEOUT_SECONDS は %d 以上にしてください(これより小さいと、正しい版でも時間切れになります): %d",
 			model.MinDeployTimeoutSeconds, limits.MaxDeployTimeoutSeconds)
 	}
 	return limits, nil

@@ -1,6 +1,6 @@
 # 3. ファイルの場所
 
-最終更新: 2026-12-23 23:37 JST
+最終更新: 2026-12-24 00:27 JST
 
 [← 環境を作る](02-setup.md) | [目次](README.md) | [次: アーキテクチャ →](04-architecture.md)
 
@@ -70,7 +70,7 @@ runner/
     └── registry/        コンテナレジストリへの問い合わせ(runner だけ)
 ```
 
-ファイルは操作ごとに分かれている。たとえばデプロイは `runner/src/controller/deploy.go`、`runner/src/service/deploy.go`、`runner/src/model/deploy.go` のように、層をまたいで同じ名前が付く。
+ファイルは操作ごとに分かれている。たとえばデプロイは `runner/src/workload/controller/deploy.go`、`runner/src/workload/service/deploy.go`、`runner/src/workload/model/deploy.go` のように、層をまたいで同じ名前が付く。
 
 ## shared の中
 
@@ -88,12 +88,12 @@ runner/
 
 | 直したいこと | 見る場所 |
 |---|---|
-| API の URL | `runner/src/controller/router.go` |
-| API の入力の形(JSON) | `runner/src/controller/spec_body.go`、`runner/src/controller/workload_body.go` |
-| 入力の検証(範囲、長さ、形) | `runner/src/model/` の、その値のファイル(`runner/src/model/port.go` など) |
+| API の URL | 機能ごとの controller の `Routes()`(`runner/src/workload/controller/workload.go` など) |
+| API の入力の形(JSON) | `runner/src/workload/controller/spec_body.go`、`runner/src/workload/controller/workload_body.go` |
+| 入力の検証(範囲、長さ、形) | `runner/src/workload/model/` の、その値のファイル(`runner/src/workload/model/port.go` など) |
 | API のエラーの `code` | `runner/src/base/web/error.go` |
 | API の認証 | `runner/src/controller/auth.go`、`runner/src/api_key/model/key.go` |
-| 「同じ中身か」の比較 | `runner/src/model/spec_compare.go` |
+| 「同じ中身か」の比較 | `runner/src/workload/model/spec_compare.go` |
 | Pod の作り方 | `reconciler/src/cluster/workload_manifest.go` |
 | 反映の順番 | `reconciler/src/cluster/workload.go`、`reconciler/src/cluster/workload_create.go`、`reconciler/src/cluster/workload_replace.go` |
 | Tenant の通信の制限 | `reconciler/src/cluster/tenant_manifest.go`、`reconciler/src/model/tenant.go` |

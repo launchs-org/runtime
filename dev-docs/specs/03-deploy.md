@@ -59,10 +59,10 @@
 
 | 層 | ファイル | 中身 |
 |---|---|---|
-| runner model | `runner/src/model` の spec_compare.go、workload.go ほか | Spec の比較(並び順を無視するものとしないもの)、`Deploy`、`Rollback` |
-| runner service | `runner/src/service` の deploy.go、rollback.go | 手順。秘密の値の復号は service が持つ |
-| runner repository | `runner/src/repository` | 新しい版の挿入と切り替えを1つのトランザクションで行う |
-| runner controller | `runner/src/controller` | `POST /specs`、`POST /rollback` |
+| runner model | `runner/src/workload/model` の spec_compare.go、workload.go ほか | Spec の比較(並び順を無視するものとしないもの)、`Deploy`、`Rollback` |
+| runner service | `runner/src/workload/service` の deploy.go、rollback.go | 手順。秘密の値の復号は service が持つ |
+| runner repository | `runner/src/workload/repository` | 新しい版の挿入と切り替えを1つのトランザクションで行う |
+| runner controller | `runner/src/workload/controller` | `POST /specs`、`POST /rollback` |
 | reconciler | `reconciler/src/cluster` | Service の削除、ポートの名前 |
 | E2E、ドキュメント | `e2e`、`openapi.yaml`、`api.http`、`architecture.md`、`memory.md` | |
 

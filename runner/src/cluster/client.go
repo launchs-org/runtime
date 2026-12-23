@@ -11,7 +11,7 @@ import (
 )
 
 // Client は runner の Kubernetes クライアント。
-// Instance の一覧(Pod の読み出し)は段階 2 でここに足す。
+// 機能ごとの操作(Instance の一覧など)は、その機能の cluster に置き、ここには接続と、つながるかの確認だけを置く。
 type Client struct {
 	*kube.Client
 }

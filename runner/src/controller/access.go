@@ -39,38 +39,22 @@ type Access struct {
 
 // workloadKeyRoutes は、Workload の鍵で使える API だけの対応表を作る。
 //
-// PaaS の鍵の対応表とは分け、ここに登録したものと、機能が権限(Action)を書いたもののほかは、すべて 403 にする。
+// PaaS の鍵の対応表とは分け、機能が権限(Action)か、自分で絞る印(Filtered)を書いたもののほかは、すべて 403 にする。
 // API を足したときに権限の確認を書き忘れても、Workload の鍵には開かないようにするため。
-func (access Access) workloadKeyRoutes(controllers Controllers) http.Handler {
-	workloads := controllers.Workloads
+func (access Access) workloadKeyRoutes(features []Feature) http.Handler {
 	mux := http.NewServeMux()
-	// 一覧の対象は、handler が、読める name だけに絞る
-	mux.HandleFunc("GET /api/v1/tenants/{tenant_id}/workloads", workloads.list)
-	for _, route := range []struct {
-		pattern string
-		action  rule.Action
-		handler http.HandlerFunc
-	}{
-		{"GET /api/v1/workloads/{workload_id}", rule.ActionRead, workloads.get},
-		{"GET /api/v1/workloads/{workload_id}/specs", rule.ActionRead, workloads.listSpecs},
-		{"GET /api/v1/workloads/{workload_id}/specs/{version}", rule.ActionRead, workloads.getSpec},
-		{"GET /api/v1/workloads/{workload_id}/instances", rule.ActionRead, controllers.Instances.list},
-		{"PATCH /api/v1/workloads/{workload_id}", rule.ActionScale, workloads.scale},
-		{"POST /api/v1/workloads/{workload_id}/restart", rule.ActionRestart, workloads.restart},
-	} {
-		mux.HandleFunc(route.pattern, access.require(route.action, route.handler))
-	}
-	// 機能ごとのパッケージの API は、権限(Action)を書いたものだけを開く
-	for _, feature := range controllers.Features {
+	for _, feature := range features {
 		for _, route := range feature.Routes() {
-			if route.Action == "" {
-				continue
-			}
 			handler := route.Handler
 			if route.Follow {
 				handler = access.limitFollow(handler)
 			}
-			mux.HandleFunc(route.Pattern, access.require(route.Action, handler))
+			switch {
+			case route.Action != "":
+				mux.HandleFunc(route.Pattern, access.require(route.Action, handler))
+			case route.Filtered:
+				mux.HandleFunc(route.Pattern, handler)
+			}
 		}
 	}
 	mux.HandleFunc("/", forbidden)
@@ -84,8 +68,8 @@ func (access Access) require(action rule.Action, next http.HandlerFunc) http.Han
 		if !ok {
 			return
 		}
-		if err := access.Authorizer.Authorize(request.Context(), principalFrom(request.Context()), action, id); err != nil {
-			writeWorkloadError(request.Context(), writer, err)
+		if err := access.Authorizer.Authorize(request.Context(), auth.PrincipalFrom(request.Context()), action, id); err != nil {
+			web.WriteCommonError(request.Context(), writer, err)
 			return
 		}
 		next(writer, request)
@@ -99,7 +83,7 @@ func (access Access) limitFollow(next http.HandlerFunc) http.HandlerFunc {
 			next(writer, request)
 			return
 		}
-		keyID := principalFrom(request.Context()).KeyID()
+		keyID := auth.PrincipalFrom(request.Context()).KeyID()
 		if !access.Limiter.StartFollow(keyID) {
 			writer.Header().Set("Retry-After", web.FollowRetryAfter)
 			web.WriteError(writer, http.StatusTooManyRequests, web.CodeRateLimited, "この鍵での同時のログの追尾が多すぎます")
@@ -121,7 +105,7 @@ func (access Access) requireAuth(paas, workloadKey http.Handler) http.Handler {
 		if !ok {
 			return
 		}
-		authorized := request.WithContext(context.WithValue(request.Context(), principalContextKey{}, principal))
+		authorized := request.WithContext(auth.WithPrincipal(request.Context(), principal))
 		if principal.IsPaaS() {
 			paas.ServeHTTP(writer, authorized)
 			return

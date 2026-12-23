@@ -1,6 +1,6 @@
 # 6. 変更の作り方
 
-最終更新: 2026-12-23 18:19 JST
+最終更新: 2026-12-24 00:27 JST
 
 [← コーディング規約](05-coding.md) | [目次](README.md) | [次: テストと検証 →](07-testing.md)
 
@@ -18,13 +18,13 @@
 
 ## API を足す
 
-新しい機能は、機能ごとのパッケージに作る(見本は `runner/src/volume/`。controller の `Routes()` に API を書き、`runner/src/wire.go` の `Features` に足す)。まだ分けていない機能に足すときは、次のとおり。
+新しい機能は、機能ごとのパッケージに作る(見本は `runner/src/volume/`)。例は Workload に足すとき。
 
-1. `runner/src/model/`: 規則と、起きうる `Err...`
-2. `runner/src/service/`: 手順。使う保存先を interface で宣言する
-3. `runner/src/repository/`: DB の読み書き
-4. `runner/src/controller/`: ハンドラーと、`runner/src/controller/router.go` への登録。新しいエラーは `runner/src/base/web/error.go`
-5. `runner/src/wire.go`: 新しい部品があればつなぐ
+1. `runner/src/workload/model/`: 規則と、起きうる `Err...`
+2. `runner/src/workload/service/`: 手順。使う保存先を interface で宣言する
+3. `runner/src/workload/repository/`: DB の読み書き
+4. `runner/src/workload/controller/`: ハンドラーと、`Routes()` への登録(Workload の鍵に開くなら、権限の `Action` も)。新しいエラーは `runner/src/base/web/error.go`
+5. `runner/src/wire.go`: 新しい部品か機能があればつなぐ
 6. `runner/docs/openapi.yaml` と `runner/docs/api.http`
 7. テスト: 各層と、`e2e/`
 
@@ -36,11 +36,11 @@ Spec の項目なら、次を全部通る。1 つでも抜けると、保存さ�
 
 | 場所 | すること |
 |---|---|
-| `runner/src/controller/workload_body.go` | JSON で受け取る(`specRequest` と `input()`) |
-| `runner/src/controller/spec_body.go` | 応答で返す |
-| `runner/src/model/input.go`、`runner/src/model/spec.go` | 検証する |
-| `runner/src/model/spec_compare.go` | 「同じ中身か」の比較に足す |
-| `runner/src/model/spec_record.go`、`runner/src/repository/spec_row.go` | 保存と復元 |
+| `runner/src/workload/controller/workload_body.go` | JSON で受け取る(`specRequest` と `input()`) |
+| `runner/src/workload/controller/spec_body.go` | 応答で返す |
+| `runner/src/workload/model/input.go`、`runner/src/workload/model/spec.go` | 検証する |
+| `runner/src/workload/model/spec_compare.go` | 「同じ中身か」の比較に足す |
+| `runner/src/workload/model/spec_record.go`、`runner/src/workload/repository/spec_row.go` | 保存と復元 |
 | `migrate/migration/` | 列を足す |
 | `reconciler/src/repository/workload.go` | DB から読む |
 | `reconciler/src/model/workload.go` | 読んだ行を写す(`SpecRecord` と `Restore`) |
