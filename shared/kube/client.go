@@ -66,7 +66,7 @@ func tuneRateLimit(restConfig *rest.Config) {
 // NewClientFromClientset は作成済みの clientset から Client を作る。
 // テストで client-go の偽物(fake.NewSimpleClientset)を渡すために使う。
 func NewClientFromClientset(clientset kubernetes.Interface, host string) *Client {
-	return &Client{clientset: clientset, cache: &objectCache{}, host: host}
+	return &Client{clientset: clientset, cache: &objectCache{changed: make(chan struct{}, 1)}, host: host}
 }
 
 // Host は接続先の API サーバーを返す。

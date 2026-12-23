@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 742 本。うち E2E(検証用の k3s)が 66 本、本物の PostgreSQL を使うものが 131 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 743 本。うち E2E(検証用の k3s)が 66 本、本物の PostgreSQL を使うものが 131 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(66 本)
@@ -808,7 +808,7 @@ Go のテストの関数は 742 本。うち E2E(検証用の k3s)が 66 本、�
 | `TestValue_ZeroValue` | ゼロ値の Reveal が空で、出力にも値が出ないことを確かめる。 |  |
 | `TestValue_UnmarshalJSON` | JSON の文字列から読めることと、文字列でないものを型の違いとして断ることを確かめる。 要求の本文をこの型で受ければ、丸ごとログに出しても値が漏れない。 |  |
 
-## shared/service(5 本)
+## shared/service(6 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -817,6 +817,7 @@ Go のテストの関数は 742 本。うち E2E(検証用の k3s)が 66 本、�
 | `TestLoop_RunStopsWhenClusterIDIsUnavailable` | クラスタの ID が取れないときに、仕事をせずにエラーを返すことを確かめる。 |  |
 | `TestLoop_RunRepeatsStepsAndContinuesAfterFailure` | 仕事を間隔ごとに繰り返し、1つが失敗しても残りを続け、止めたら nil で戻ることを確かめる。 |  |
 | `TestLoop_RunSkipsClusterCheckWithoutIdentifier` | クラスタの確認が無い(nil)なら、確認せずに仕事を1回以上することを確かめる。 |  |
+| `TestLoop_WakeOn` | 間隔を待たずに合図で動き、待っている間でも止められることを確かめる。 |  |
 
 ## shared/telemetry(7 本)
 

@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-23 15:26 JST
+最終更新: 2026-12-23 15:34 JST
 
 [← コードの索引](README.md)
 
@@ -140,9 +140,12 @@ Kubernetes への接続を担当する
 |---|---|---|
 | `Resource` | 型 | 手元に写しを持つ種類 |
 | `objectCache` | 構造体 | watch で受け取った、実行基盤の印の付いたものの写し |
+| `Client.Changes` | メソッド | 写しのどれかが変わるたびに合図が届く通路を返す |
+| `objectCache.notify` | メソッド | 変わったことを知らせる |
 | `PodHandler` | interface | Pod の変化を1つずつ受け取る相手 |
 | `Client.HandlePods` | メソッド | StartCache で Pods の写しを作る間、変化を handler にも渡すようにする |
 | `Client.StartCache` | メソッド | resources の写しを作り始める |
+| `subscribe` | 関数 | informer の通知を受け取り始める |
 | `podEvents` | 関数 | informer の通知を PodHandler の形にする |
 | `withoutManagedFields` | 関数 | 使わない管理用の情報(どの項目を誰が書いたか)を捨てる |
 | `informerOf` | 関数 | 種類ごとの informer を返す |
@@ -359,8 +362,10 @@ reconciler と watcher が共通で使う、リーダーの間の仕事の繰り
 | `Step` | interface | 1回分の仕事(例: Tenant を反映する、DB に無いものを消す) |
 | `Loop` | 構造体 | リーダーの間、決まった間隔で Step を順に動かす |
 | `NewLoop` | 関数 | Loop を作る |
+| `Loop.WakeOn` | メソッド | 合図が届いたら、間隔を待たずに仕事をするようにする |
 | `Loop.Instrument` | メソッド | 仕事1回ごとの区間を記録する提供者を設定する |
 | `Loop.Run` | メソッド | リーダーになったときに呼ばれ、leaderCtx が終わるまで仕事を繰り返す |
+| `waitFor` | 関数 | delay だけ待つ |
 | `Loop.verifyCluster` | メソッド | DB とクラスタの組み合わせを確かめる |
 | `Loop.runSteps` | メソッド | Step を順に1回ずつ動かす |
 | `Loop.runStep` | メソッド | Step を1回動かし、1回ごとに区間を作る |

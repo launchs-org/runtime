@@ -217,6 +217,7 @@ dev-docs/             開発者向けドキュメント
 ## 読み方(段階 9c)
 
 - reconciler と watcher は、リーダーの間だけ、印の付いたものを watch で受け取り、手元に写しを持つ(`shared/kube` の `StartCache`)。ConfigMap と Secret は対象にしない。
+- watcher は、写しが変わると、間隔(`WATCH_INTERVAL`)を待たずに判断する(`Loop.WakeOn`。変化は 0.3 秒まとめる)。合図は「何かが変わった」だけで、`Loop` と Step は、どの基盤の変化かを知らない。間隔ごとの判断も続ける(DB の変化と、時間切れの判断には、合図が無いため)。
 - 1つずつの仕事は `shared/model` の `CachedFirst` で動かす。まず写しを読んで判断し、書く必要があったとき(`ErrNeedLive`)だけ、API を読んで最初からやり直す。写しは「何もしなくてよい」と判断するためだけに使うので、古くても反映が遅れるだけになる。
 - 写しを読んだ判断のまま Kubernetes に書くことは、HTTP の通信の直前(`readOnlyTransport`)で断る。DB に書く所は、直前で `RequireLive` を呼ぶ(watcher の状態の書き込みと行の削除、鍵の失効、job を始めた記録)。**watcher に書く所を足すときは、必ず呼ぶ。**
 - 写しに無いもの、写しができる前、写しで答えられない条件の一覧は、API を読む。

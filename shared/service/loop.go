@@ -32,14 +32,19 @@ type Step interface {
 	Run(ctx context.Context) error
 }
 
-// Loop はリーダーの間、決まった間隔で Step を順に動かす。
+// wakeDelay は、変化の合図を受けてから仕事を始めるまで待つ時間。
+// 1台の入れ替えだけでも変化は続けていくつも届くので、まとめて1回で済ませる。変化が途切れないときの、仕事の頻度の上限にもなる。
+const wakeDelay = 300 * time.Millisecond
+
+// Loop はリーダーの間、決まった間隔で Step を順に動かす。変化の合図(WakeOn)があれば、間隔を待たずに動かす。
 type Loop struct {
 	name       string // サービスの名前(ログ用)
 	identifier ClusterIdentifier
 	verifier   ClusterVerifier
 	steps      []Step
 	interval   time.Duration
-	tracer     trace.Tracer // 仕事1回ごとの区間を作る(既定は何も記録しない)
+	tracer     trace.Tracer    // 仕事1回ごとの区間を作る(既定は何も記録しない)
+	wake       <-chan struct{} // 変化の合図。nil なら間隔だけで動く
 }
 
 // NewLoop は Loop を作る。name はログに出すサービスの名前、interval は仕事を繰り返す間隔。
@@ -49,6 +54,14 @@ func NewLoop(name string, identifier ClusterIdentifier, verifier ClusterVerifier
 		name: name, identifier: identifier, verifier: verifier, steps: steps, interval: interval,
 		tracer: noop.NewTracerProvider().Tracer("launchs.loop"),
 	}
+}
+
+// WakeOn は、合図が届いたら、間隔を待たずに仕事をするようにする。
+// 何が変わったかは受け取らない。どの基盤の、どの種類の変化かを、この繰り返しと Step が知らなくて済むようにするため。
+// 間隔ごとの仕事も続ける(DB の変化と、時間がたつだけで変わる判断は、合図が来ないため)。
+func (loop *Loop) WakeOn(wake <-chan struct{}) *Loop {
+	loop.wake = wake
+	return loop
 }
 
 // Instrument は、仕事1回ごとの区間を記録する提供者を設定する。
@@ -76,7 +89,23 @@ func (loop *Loop) Run(leaderCtx context.Context) error {
 		case <-leaderCtx.Done():
 			return nil
 		case <-ticker.C:
+		case <-loop.wake:
+			if !waitFor(leaderCtx, wakeDelay) {
+				return nil
+			}
 		}
+	}
+}
+
+// waitFor は、delay だけ待つ。その前に ctx が終われば false。
+func waitFor(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 

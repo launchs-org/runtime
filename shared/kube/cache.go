@@ -38,6 +38,20 @@ type objectCache struct {
 	mutex      sync.RWMutex
 	informers  map[Resource]cache.SharedIndexInformer
 	podHandler PodHandler
+	changed    chan struct{} // 写しのどれかが変わった合図。1つ溜まっていれば、それ以上は溜めない
+}
+
+// Changes は、写しのどれかが変わるたびに合図が届く通路を返す。続けて変われば、1つにまとまることがある。
+func (client *Client) Changes() <-chan struct{} {
+	return client.cache.changed
+}
+
+// notify は、変わったことを知らせる。受け取る側が前の合図をまだ見ていなければ、何もしない(watch を待たせないため)。
+func (store *objectCache) notify() {
+	select {
+	case store.changed <- struct{}{}:
+	default:
+	}
 }
 
 // PodHandler は、Pod の変化を1つずつ受け取る相手。渡された Pod は写しと共有しているので、変えてはならない。
@@ -76,14 +90,26 @@ func (client *Client) StartCache(ctx context.Context, resources ...Resource) {
 	handler := client.cache.podHandler
 	client.cache.mutex.RUnlock()
 	if informer := started[Pods]; informer != nil && handler != nil {
-		if _, err := informer.AddEventHandler(podEvents(handler)); err != nil {
-			slog.WarnContext(ctx, "Pod の変化を受け取れません", "error", err)
-		}
+		subscribe(ctx, Pods, informer, podEvents(handler))
+	}
+	for resource, informer := range started {
+		subscribe(ctx, resource, informer, cache.ResourceEventHandlerFuncs{
+			AddFunc:    func(any) { client.cache.notify() },
+			UpdateFunc: func(any, any) { client.cache.notify() },
+			DeleteFunc: func(any) { client.cache.notify() },
+		})
 	}
 	factory.Start(ctx.Done())
 	client.cache.mutex.Lock()
 	defer client.cache.mutex.Unlock()
 	client.cache.informers = started
+}
+
+// subscribe は、informer の通知を受け取り始める。受け取れなくても、間隔ごとの仕事は動くので、警告だけにする。
+func subscribe(ctx context.Context, resource Resource, informer cache.SharedIndexInformer, handler cache.ResourceEventHandler) {
+	if _, err := informer.AddEventHandler(handler); err != nil {
+		slog.WarnContext(ctx, "変化の通知を受け取れません", "resource", string(resource), "error", err)
+	}
 }
 
 // podEvents は、informer の通知を PodHandler の形にする。
