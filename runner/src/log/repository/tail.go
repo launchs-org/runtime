@@ -8,7 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/log/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 

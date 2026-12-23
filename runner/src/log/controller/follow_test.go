@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/log/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -55,10 +55,7 @@ func TestLogController_Follow(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
-				Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
-				Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(&fakeLogService{}, testCase.fake, time.Now),
-			})
+			router := newMux(NewLogController(&fakeLogService{}, testCase.fake, time.Now))
 			server := httptest.NewUnstartedServer(router)
 			server.Config.ReadTimeout, server.Config.WriteTimeout = 100*time.Millisecond, 100*time.Millisecond
 			server.Start()
@@ -67,7 +64,6 @@ func TestLogController_Follow(test *testing.T) {
 			if err != nil {
 				test.Fatal(err)
 			}
-			request.Header.Set("Authorization", "Bearer "+testToken)
 			request.Header.Set("Last-Event-ID", "abc")
 			response, err := server.Client().Do(request)
 			if err != nil {
@@ -96,12 +92,8 @@ func TestLogController_Follow(test *testing.T) {
 // TestLogController_FollowHead は、HEAD では追尾を始めないことを確かめる。
 func TestLogController_FollowHead(test *testing.T) {
 	// follow の手順が nil なので、呼んでしまえば panic する
-	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
-		Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
-		Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(&fakeLogService{}, nil, time.Now),
-	})
+	router := newMux(NewLogController(&fakeLogService{}, nil, time.Now))
 	request := httptest.NewRequestWithContext(test.Context(), http.MethodHead, "/api/v1/workloads/01997a3e-0000-7000-8000-000000000001/logs?follow=true", nil)
-	request.Header.Set("Authorization", "Bearer "+testToken)
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusMethodNotAllowed {

@@ -1,3 +1,4 @@
+// Package repository は、logger が書いた logs テーブルを読む。
 package repository
 
 import (
@@ -7,7 +8,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/base/table"
+	"github.com/launchs-org/runner/log/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -32,6 +34,17 @@ type LogRepository struct {
 // NewLogRepository は LogRepository を作る。
 func NewLogRepository(db *gorm.DB) *LogRepository {
 	return &LogRepository{db: db}
+}
+
+// WorkloadTenant は、Workload がどの Tenant のものかを返す。無ければ rule.ErrWorkloadNotFound。
+func (repo *LogRepository) WorkloadTenant(ctx context.Context, id sharedmodel.WorkloadID) (sharedmodel.TenantID, error) {
+	return table.WorkloadTenant(repo.db.WithContext(ctx), id)
+}
+
+// CheckTenant は、Tenant があるかを確かめる(削除中でもよい)。無ければ rule.ErrTenantNotFound。
+func (repo *LogRepository) CheckTenant(ctx context.Context, id sharedmodel.TenantID) error {
+	_, err := table.TenantDeleting(repo.db.WithContext(ctx), id)
+	return err
 }
 
 // List は、条件に合う行を、読む向きの順に返す。

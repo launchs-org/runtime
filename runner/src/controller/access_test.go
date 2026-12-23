@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/runner/base/web"
@@ -68,15 +67,16 @@ func (fake *fakeAccess) StartFollow(string) bool {
 // EndFollow は、終えた分を引く。
 func (fake *fakeAccess) EndFollow(string) { fake.follows-- }
 
-// fakeFeature は、権限を書いた API と、書いていない API を1つずつ持つ機能の偽物。
+// fakeFeature は、権限を書いた API、書いていない API、追尾のある API を1つずつ持つ機能の偽物。
 type fakeFeature struct{}
 
-// Routes は、どちらも 200 を返す API の一覧を返す。
+// Routes は、どれも 200 を返す API の一覧を返す。
 func (fakeFeature) Routes() []web.Route {
 	succeed := func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusOK) }
 	return []web.Route{
 		{Pattern: "GET /api/v1/workloads/{workload_id}/opened", Handler: succeed, Action: rule.ActionRead},
 		{Pattern: "GET /api/v1/workloads/{workload_id}/closed", Handler: succeed},
+		{Pattern: "GET /api/v1/workloads/{workload_id}/followed", Handler: succeed, Action: rule.ActionLogs, Follow: true},
 	}
 }
 
@@ -86,7 +86,6 @@ func callWithKey(test *testing.T, access *fakeAccess, workloads *fakeWorkloadSer
 	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: access, Authorizer: access, Limiter: access}, Controllers{
 		Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(workloads, model.ClusterDomain{}),
 		Instances: NewInstanceController(&fakeInstanceService{}), Features: []Feature{fakeFeature{}},
-		Logs: NewLogController(&fakeLogService{}, &fakeFollowService{}, time.Now),
 	})
 	method, path, _ := strings.Cut(target, " ")
 	body := ""
@@ -123,7 +122,7 @@ func TestAccess_WorkloadKeyRoutes(test *testing.T) {
 		{http.MethodGet, workload + "/closed", ""},              // 機能が権限を書いていないもの
 		{http.MethodPatch, workload, rule.ActionScale},
 		{http.MethodPost, workload + "/restart", rule.ActionRestart},
-		{http.MethodGet, workload + "/logs", rule.ActionLogs},
+		{http.MethodGet, workload + "/followed", rule.ActionLogs},
 		{http.MethodDelete, workload, ""},
 		{http.MethodPost, workload + "/specs", ""},
 		{http.MethodPost, workload + "/rollback", ""},
@@ -206,7 +205,7 @@ func TestAccess_Limits(test *testing.T) {
 
 // TestAccess_FollowLimit は、追尾の枠を、終わったら返し、上限なら 429 にすることを確かめる。
 func TestAccess_FollowLimit(test *testing.T) {
-	path := "/api/v1/workloads/" + validWorkloadID + "/logs?follow=true"
+	path := "/api/v1/workloads/" + validWorkloadID + "/followed?follow=true"
 	access := &fakeAccess{principal: newWorkloadPrincipal()}
 	callWithKey(test, access, &fakeWorkloadService{}, workloadToken, "GET "+path)
 	if access.follows != 0 || len(access.actions) != 1 {

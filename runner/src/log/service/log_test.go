@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/launchs-org/runner/base/rule"
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/log/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -23,35 +23,29 @@ func (fake *fakeLogs) List(_ context.Context, query model.LogQuery) ([]model.Log
 	return []model.LogEntry{{ID: 1, Time: time.Unix(1, 0)}}, false, fake.err
 }
 
-// fakeLogWorkloads は、決めた Workload を返す偽物。
+// fakeLogWorkloads は、Workload の Tenant として決めた値を返す偽物。
 type fakeLogWorkloads struct {
-	workload model.Workload
+	tenantID sharedmodel.TenantID
 	err      error
 }
 
-// Get は決めた値を返す。
-func (fake *fakeLogWorkloads) Get(context.Context, sharedmodel.WorkloadID) (model.Workload, error) {
-	return fake.workload, fake.err
+// WorkloadTenant は決めた値を返す。
+func (fake *fakeLogWorkloads) WorkloadTenant(context.Context, sharedmodel.WorkloadID) (sharedmodel.TenantID, error) {
+	return fake.tenantID, fake.err
 }
 
 // fakeLogTenants は、Tenant があるかだけを答える偽物。
 type fakeLogTenants struct{ err error }
 
-// Get は決めたエラーを返す。
-func (fake *fakeLogTenants) Get(context.Context, sharedmodel.TenantID) (model.Tenant, error) {
-	return model.Tenant{}, fake.err
+// CheckTenant は決めたエラーを返す。
+func (fake *fakeLogTenants) CheckTenant(context.Context, sharedmodel.TenantID) error {
+	return fake.err
 }
 
 // TestLogService_ListByWorkload は、Workload の Tenant と ID で絞り、別の Workload を指定できないことを確かめる。
 func TestLogService_ListByWorkload(test *testing.T) {
-	now := time.Unix(0, 0)
-	request, err := model.NewWorkloadRequest(model.WorkloadInput{Name: "api", Type: "long_running", Count: new(int), Spec: model.SpecInput{Image: "nginx"}},
-		model.Limits{MaxCount: 100, MaxCPUMillis: 4000, MaxMemoryMiB: 8192, MaxEphemeralStorageMiB: 10240, MaxDeployTimeoutSeconds: 3600})
-	if err != nil {
-		test.Fatal(err)
-	}
 	logs := &fakeLogs{}
-	workloads := &fakeLogWorkloads{workload: model.NewWorkload("w-1", "t-1", request, now)}
+	workloads := &fakeLogWorkloads{tenantID: "t-1"}
 	svc := NewLogService(logs, workloads, &fakeLogTenants{})
 
 	page, err := svc.ListByWorkload(test.Context(), "w-1", model.LogQueryInput{Limit: 1, WorkloadID: "other"})

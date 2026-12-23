@@ -18,6 +18,9 @@ const (
 	MaxListLimit     = 500
 )
 
+// FollowRetryAfter は、追尾の上限で断ったときに、やり直すまで待ってもらう秒数。
+const FollowRetryAfter = "5"
+
 // Route は、1つの API。機能の controller が一覧にして返し、router が並べる。
 // Action を書かなければ、PaaS の鍵だけで使える。書き忘れても、Workload の鍵には開かない。
 type Route struct {
@@ -25,6 +28,8 @@ type Route struct {
 	Handler http.HandlerFunc
 	// Action は、Workload の鍵で使うときに要る権限。パスの {workload_id} の Workload に対して、router が確かめてから Handler を呼ぶ。
 	Action rule.Action
+	// Follow は、?follow=true でつなぎ続けられるか。Workload の鍵では、鍵ごとの同時の数と、1本の長さを制限する。
+	Follow bool
 }
 
 // NextCursor は、次の cursor を応答の形にする。最後のページなら null。

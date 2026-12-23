@@ -3,6 +3,7 @@
 package repository
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,7 +12,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/migration/testdb"
+	"github.com/launchs-org/runner/base/rule"
+	"github.com/launchs-org/runner/log/model"
+	"github.com/launchs-org/shared/database"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -28,7 +32,10 @@ var logBase = time.Date(2026, 12, 19, 3, 0, 0, 0, time.UTC)
 // openLogDB は、どの日の行も入る区画(DEFAULT)を持つ使い捨ての DB を開く。日ごとの区画は logger が作るもの。
 func openLogDB(test *testing.T) *gorm.DB {
 	test.Helper()
-	db := openTestDB(test)
+	db, err := database.Open(testdb.Create(test))
+	if err != nil {
+		test.Fatal(err)
+	}
 	if err := db.Exec("CREATE TABLE logs_all PARTITION OF logs DEFAULT").Error; err != nil {
 		test.Fatal(err)
 	}
@@ -127,5 +134,36 @@ func TestLogRepository_ListBySize(test *testing.T) {
 	}
 	if got := readAll(test, repo, query); len(got) != 4 {
 		test.Errorf("続きから 4 件すべて読めるはずが %d 件でした", len(got))
+	}
+}
+
+// TestLogRepository_Owners は、Workload の Tenant と、Tenant があるかを、削除中でも答えることを確かめる。
+func TestLogRepository_Owners(test *testing.T) {
+	db := openLogDB(test)
+	repo := NewLogRepository(db)
+	if _, err := repo.WorkloadTenant(test.Context(), logWorkload); !errors.Is(err, rule.ErrWorkloadNotFound) {
+		test.Errorf("ErrWorkloadNotFound のはずが %v でした", err)
+	}
+	if err := repo.CheckTenant(test.Context(), logTenant); !errors.Is(err, rule.ErrTenantNotFound) {
+		test.Errorf("ErrTenantNotFound のはずが %v でした", err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO tenants (id, name, namespace, quota_cpu_millis, quota_memory_mib, quota_ephemeral_storage_mib, quota_volume_gib, quota_workloads, delete_requested_at, created_at, updated_at)
+			VALUES ('` + logTenant.String() + `', 'tenant', 't-aa', 1, 1, 1, 1, 1, now(), now(), now())`,
+		// Spec の行を作らずに確かめるため、外部キーを外す
+		`SET session_replication_role = replica;
+		INSERT INTO workloads (id, tenant_id, name, type, count, spec_version, restart_generation, generation, created_at, updated_at)
+			VALUES ('` + logWorkload.String() + `', '` + logTenant.String() + `', 'web', 'long_running', 1, 1, 0, 1, now(), now());
+		SET session_replication_role = DEFAULT`,
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			test.Fatal(err)
+		}
+	}
+	if tenantID, err := repo.WorkloadTenant(test.Context(), logWorkload); err != nil || tenantID != logTenant {
+		test.Errorf("%s のはずが %s、%v でした", logTenant, tenantID, err)
+	}
+	if err := repo.CheckTenant(test.Context(), logTenant); err != nil {
+		test.Errorf("削除中でもログは読めるはずが %v でした", err)
 	}
 }

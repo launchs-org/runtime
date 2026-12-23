@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/launchs-org/runner/model"
+	"github.com/launchs-org/runner/log/model"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
@@ -65,11 +65,11 @@ func (svc *LogFollowService) Follow(ctx context.Context, id sharedmodel.Workload
 	if err != nil {
 		return err
 	}
-	workload, err := svc.settings.Workloads.Get(ctx, id)
+	tenantID, err := svc.settings.Workloads.WorkloadTenant(ctx, id)
 	if err != nil {
 		return fmt.Errorf("Workload の取得: %w", err)
 	}
-	follow.Query.TenantID, follow.Query.WorkloadID = workload.TenantID(), id
+	follow.Query.TenantID, follow.Query.WorkloadID = tenantID, id
 
 	if !svc.acquire() {
 		return model.ErrTooManyLogFollows

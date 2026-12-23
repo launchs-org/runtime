@@ -11,7 +11,6 @@ type Controllers struct {
 	Tenants   *TenantController
 	Workloads *WorkloadController
 	Instances *InstanceController
-	Logs      *LogController
 	Features  []Feature // 機能ごとのパッケージに分けたもの
 }
 
@@ -29,7 +28,7 @@ type Feature interface {
 //
 // 各リソースの API は、段階ごとに api に足す(今は Tenant と Workload)。
 func NewRouter(health *HealthController, access Access, controllers Controllers) http.Handler {
-	tenants, workloads, instances, logs := controllers.Tenants, controllers.Workloads, controllers.Instances, controllers.Logs
+	tenants, workloads, instances := controllers.Tenants, controllers.Workloads, controllers.Instances
 	api := http.NewServeMux()
 	api.HandleFunc("POST /api/v1/tenants", tenants.create)
 	api.HandleFunc("GET /api/v1/tenants", tenants.list)
@@ -47,8 +46,6 @@ func NewRouter(health *HealthController, access Access, controllers Controllers)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/specs", workloads.listSpecs)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/specs/{version}", workloads.getSpec)
 	api.HandleFunc("GET /api/v1/workloads/{workload_id}/instances", instances.list)
-	api.HandleFunc("GET /api/v1/workloads/{workload_id}/logs", logs.listByWorkload)
-	api.HandleFunc("GET /api/v1/tenants/{tenant_id}/logs", logs.listByTenant)
 	for _, feature := range controllers.Features {
 		for _, route := range feature.Routes() {
 			api.HandleFunc(route.Pattern, route.Handler)
