@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop hook: Go のファイルを変えたまま終わろうとしたら、task check を通すよう促す。
+"""Stop hook: Go のファイルを変えたまま終わろうとしたら、task check:changed を通すよう促す。
 
 なぜ: 編集のたびの確認(after_edit.py)は1ファイルずつなので、パッケージをまたぐ崩れや
 テストの失敗は、最後に全体を確かめないと見逃す。人が確かめ忘れても、ここで止める。
@@ -87,8 +87,8 @@ def decide(payload, root):
         return None
     return {
         "decision": "block",
-        "reason": "Go のファイルを変えたまま、task check をまだ通していません。"
-        "終わる前に task check を実行し、失敗があれば直してください。変えたファイル: "
+        "reason": "Go のファイルを変えたまま、task check:changed をまだ通していません。"
+        "終わる前に task check:changed を実行し、失敗があれば直してください。変えたファイル: "
         + ", ".join(files[:10]),
     }
 

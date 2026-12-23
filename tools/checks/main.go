@@ -101,6 +101,11 @@ func run(root string) ([]finding, error) {
 		return nil, err
 	}
 	findings = append(findings, referenceFindings...)
+	sizeFindings, err := checkAlwaysReadSize(root)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, sizeFindings...)
 	packages := newPackageComments()
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {

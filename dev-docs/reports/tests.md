@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 750 本。うち E2E(検証用の k3s)が 67 本、本物の PostgreSQL を使うものが 131 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 751 本。うち E2E(検証用の k3s)が 67 本、本物の PostgreSQL を使うものが 131 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(67 本)
@@ -835,7 +835,7 @@ Go のテストの関数は 750 本。うち E2E(検証用の k3s)が 67 本、�
 | `TestTelemetry_Logger` | (コメント無し。名前のとおり) |  |
 | `TestTelemetry_Shutdown` | (コメント無し。名前のとおり) |  |
 
-## tools/checks(16 本)
+## tools/checks(17 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -846,6 +846,7 @@ Go のテストの関数は 750 本。うち E2E(検証用の k3s)が 67 本、�
 | `TestCheckCoverage_Minimum` | model と service だけを数え、下限を下回るものとテストの無いものを指摘することを確かめる。 |  |
 | `TestCheckDockerfiles_Rules` | digest、Go の版、ステージ、ヘルスチェック、同じ形を確かめる。 |  |
 | `TestCheckDocReferences_Paths` | 実在する経路とサービスの中の相対の経路は通し、無い経路と、ひな形は扱いを分けることを確かめる。 |  |
+| `TestCheckAlwaysReadSize_Limit` | 読み込む文書も合わせて数え、上限を超えたときだけ指摘することを確かめる。 |  |
 | `TestCheckShortNames_Declarations` | 1文字の名前を宣言のどの場所でも見つけ、長い名前と `_` は指摘しないことを確かめる。 |  |
 | `TestRun_Layout` | 決まりどおりのリポジトリは通り、internal/ とサービスのファイルの不足は指摘することを確かめる。 |  |
 | `TestReadServices_Parse` | コメントと空行を除いて、サービスの一覧を読むことを確かめる。 |  |
