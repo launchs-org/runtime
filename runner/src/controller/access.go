@@ -52,6 +52,8 @@ func (access Access) workloadKeyRoutes(controllers Controllers) http.Handler {
 		{"GET /api/v1/workloads/{workload_id}/specs", model.ActionRead, workloads.listSpecs},
 		{"GET /api/v1/workloads/{workload_id}/specs/{version}", model.ActionRead, workloads.getSpec},
 		{"GET /api/v1/workloads/{workload_id}/instances", model.ActionRead, controllers.Instances.list},
+		{"GET /api/v1/workloads/{workload_id}/events", model.ActionRead, controllers.History.listEvents},
+		{"GET /api/v1/workloads/{workload_id}/instance-exits", model.ActionRead, controllers.History.listExits},
 		{"PATCH /api/v1/workloads/{workload_id}", model.ActionScale, workloads.scale},
 		{"POST /api/v1/workloads/{workload_id}/restart", model.ActionRestart, workloads.restart},
 		{"GET /api/v1/workloads/{workload_id}/logs", model.ActionLogs, access.limitFollow(logs.listByWorkload)},

@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-23 05:23 JST
+最終更新: 2026-12-23 15:26 JST
 
 [← コードの索引](README.md)
 
@@ -140,7 +140,10 @@ Kubernetes への接続を担当する
 |---|---|---|
 | `Resource` | 型 | 手元に写しを持つ種類 |
 | `objectCache` | 構造体 | watch で受け取った、実行基盤の印の付いたものの写し |
+| `PodHandler` | interface | Pod の変化を1つずつ受け取る相手 |
+| `Client.HandlePods` | メソッド | StartCache で Pods の写しを作る間、変化を handler にも渡すようにする |
 | `Client.StartCache` | メソッド | resources の写しを作り始める |
+| `podEvents` | 関数 | informer の通知を PodHandler の形にする |
 | `withoutManagedFields` | 関数 | 使わない管理用の情報(どの項目を誰が書いたか)を捨てる |
 | `informerOf` | 関数 | 種類ごとの informer を返す |
 | `objectCache.ready` | メソッド | 写しを読んでよいとき(ctx に印があり、最初の一覧を読み終わっている)だけ、その種類の写しを返す |

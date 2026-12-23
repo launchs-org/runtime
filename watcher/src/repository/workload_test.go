@@ -105,7 +105,7 @@ func TestWorkloadRepository_UpdateState(test *testing.T) {
 		Status: model.WorkloadDegraded, ReadyCount: 2, ObservedSpecVersion: &version, ObservedGeneration: 7, SettledGeneration: &settled, UnreadySince: &since,
 		Reasons: []model.Reason{{Code: "oom_killed", Message: "メモリの上限を超えて終了しました"}},
 	}
-	if err := repo.UpdateState(test.Context(), workloadOne, state); err != nil {
+	if err := repo.UpdateState(test.Context(), workloadOne, state, nil); err != nil {
 		test.Fatal(err)
 	}
 	workloads, err := repo.List(test.Context())
@@ -141,7 +141,7 @@ func TestWorkloadRepository_UpdateState(test *testing.T) {
 		test.Error("列の数が変わらず、他の行(workloadTwo)の status も NULL のままのはずです")
 	}
 	// 反映済みの版が無い(NULL)状態も書ける
-	if err := repo.UpdateState(test.Context(), workloadOne, model.WorkloadState{Status: model.WorkloadProgressing, ObservedGeneration: 8}); err != nil {
+	if err := repo.UpdateState(test.Context(), workloadOne, model.WorkloadState{Status: model.WorkloadProgressing, ObservedGeneration: 8}, nil); err != nil {
 		test.Fatal(err)
 	}
 	if workloads, _ = repo.List(test.Context()); workloads[0].ObservedSpecVersion != nil || *workloads[0].ReadyCount != 0 {
@@ -199,10 +199,10 @@ func TestWorkloadRepository_UpdateStateStale(test *testing.T) {
 	repo := NewWorkloadRepository(openWithWorkloads(test))
 	newer := model.WorkloadState{Status: model.WorkloadRunning, ReadyCount: 2, ObservedGeneration: 8}
 	older := model.WorkloadState{Status: model.WorkloadProgressing, ReadyCount: 0, ObservedGeneration: 7}
-	if err := repo.UpdateState(test.Context(), workloadOne, newer); err != nil {
+	if err := repo.UpdateState(test.Context(), workloadOne, newer, nil); err != nil {
 		test.Fatal(err)
 	}
-	if err := repo.UpdateState(test.Context(), workloadOne, older); err != nil {
+	if err := repo.UpdateState(test.Context(), workloadOne, older, nil); err != nil {
 		test.Fatal(err)
 	}
 	workloads, _ := repo.List(test.Context())
@@ -211,7 +211,7 @@ func TestWorkloadRepository_UpdateStateStale(test *testing.T) {
 	}
 	// 同じ generation の書き直しは通る(同じ世代の中で、状態が進むため)
 	same := model.WorkloadState{Status: model.WorkloadProgressing, ReadyCount: 1, ObservedGeneration: 8}
-	if err := repo.UpdateState(test.Context(), workloadOne, same); err != nil {
+	if err := repo.UpdateState(test.Context(), workloadOne, same, nil); err != nil {
 		test.Fatal(err)
 	}
 	if workloads, _ = repo.List(test.Context()); *workloads[0].Status != "progressing" {

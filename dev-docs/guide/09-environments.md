@@ -1,6 +1,6 @@
 # 9. 環境と設定
 
-最終更新: 2026-12-23 14:22 JST
+最終更新: 2026-12-23 15:26 JST
 
 [← ブランチから PR まで](08-workflow.md) | [目次](README.md) | [次: 本番に出す →](10-production.md)
 
@@ -128,6 +128,7 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | 名前 | 既定 | 内容 |
 |---|---|---|
 | `WATCH_INTERVAL` | `3s` | 繰り返しの間隔 |
+| `EVENT_RETENTION_DAYS` | `30` | 状態の履歴と、終わった Instance の記録を残す日数 |
 
 ### logger
 

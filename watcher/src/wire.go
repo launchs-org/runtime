@@ -93,14 +93,19 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	if err := leader.Observe(monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
+	exits := cluster.NewExitCollector(now)
+	clusterClient.HandlePods(exits)
+	historyRepository := repository.NewHistoryRepository(db)
 	steps := []service.Step{
 		watcherservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient),
+		watcherservice.NewInstanceExitStep(historyRepository, exits),
 		// Route の行が残っている間は、向け先の Workload の行を消せないので、先に動かす
 		watcherservice.NewRouteStep(repository.NewRouteRepository(db), clusterClient),
 		watcherservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, now),
 		watcherservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, now),
 		watcherservice.NewAPIKeyStep(repository.NewAPIKeyRepository(db), clusterClient, now),
 		watcherservice.NewVolumeStep(repository.NewVolumeRepository(db), clusterClient),
+		watcherservice.NewHistoryCleanupStep(historyRepository, cfg.HistoryRetention, now),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
 	return &application{telemetry: monitoring, leader: leader, loop: loop, cluster: clusterClient}, nil

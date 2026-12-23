@@ -17,6 +17,7 @@ type fakeWorkloadStore struct {
 	err       error
 	updated   map[sharedmodel.WorkloadID]model.WorkloadState
 	deleted   []sharedmodel.WorkloadID
+	events    []*model.WorkloadEvent // 状態と一緒に渡された履歴(無ければ nil)
 }
 
 // List は、決めた Workload かエラーを返す。
@@ -25,7 +26,8 @@ func (fake *fakeWorkloadStore) List(context.Context) ([]model.Workload, error) {
 }
 
 // UpdateState は、書いた状態を記録する。
-func (fake *fakeWorkloadStore) UpdateState(_ context.Context, id sharedmodel.WorkloadID, state model.WorkloadState) error {
+func (fake *fakeWorkloadStore) UpdateState(_ context.Context, id sharedmodel.WorkloadID, state model.WorkloadState, event *model.WorkloadEvent) error {
+	fake.events = append(fake.events, event)
 	if fake.updated == nil {
 		fake.updated = map[sharedmodel.WorkloadID]model.WorkloadState{}
 	}

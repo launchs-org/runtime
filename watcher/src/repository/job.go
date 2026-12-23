@@ -57,17 +57,13 @@ func (repo *WorkloadRepository) ListJobs(ctx context.Context) ([]model.Job, erro
 }
 
 // UpdateJobState は、job の状態と結果を1回の更新で書く。結果を記録した行は、変えない。
-func (repo *WorkloadRepository) UpdateJobState(ctx context.Context, id sharedmodel.WorkloadID, state model.JobState) error {
+func (repo *WorkloadRepository) UpdateJobState(ctx context.Context, id sharedmodel.WorkloadID, state model.JobState, event *model.WorkloadEvent) error {
 	reasons, err := json.Marshal(append([]model.Reason{}, state.Reasons...))
 	if err != nil {
 		return fmt.Errorf("reasons の変換: %w", err)
 	}
-	err = repo.db.WithContext(ctx).Table(workloadsTable).Where("id = ? AND finished_at IS NULL", id.String()).Updates(map[string]any{
+	return repo.updateWithEvent(ctx, id, event, func(tx *gorm.DB) *gorm.DB { return tx.Where("finished_at IS NULL") }, map[string]any{
 		"status": state.Status, "reasons": gorm.Expr("?::jsonb", string(reasons)), "ready_count": state.ReadyCount,
 		"observed_generation": state.ObservedGeneration, "exit_code": state.ExitCode, "finished_at": state.FinishedAt,
-	}).Error
-	if err != nil {
-		return fmt.Errorf("job の状態の書き込み: %w", err)
-	}
-	return nil
+	})
 }

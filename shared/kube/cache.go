@@ -2,9 +2,11 @@ package kube
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"sync"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
@@ -33,8 +35,24 @@ const (
 
 // objectCache は、watch で受け取った、実行基盤の印の付いたものの写し。
 type objectCache struct {
-	mutex     sync.RWMutex
-	informers map[Resource]cache.SharedIndexInformer
+	mutex      sync.RWMutex
+	informers  map[Resource]cache.SharedIndexInformer
+	podHandler PodHandler
+}
+
+// PodHandler は、Pod の変化を1つずつ受け取る相手。渡された Pod は写しと共有しているので、変えてはならない。
+type PodHandler interface {
+	// PodChanged は、Pod が増えたか変わったときに呼ばれる。増えたとき(写しを作り始めたときの、今ある Pod も)は before が nil。
+	PodChanged(before, after *corev1.Pod)
+	// PodGone は、Pod が消えたときに、最後に見た姿を渡す。
+	PodGone(pod *corev1.Pod)
+}
+
+// HandlePods は、StartCache で Pods の写しを作る間、変化を handler にも渡すようにする。StartCache の前に呼ぶ。
+func (client *Client) HandlePods(handler PodHandler) {
+	client.cache.mutex.Lock()
+	defer client.cache.mutex.Unlock()
+	client.cache.podHandler = handler
 }
 
 // StartCache は、resources の写しを作り始める。ctx が終わると止まる。リーダーになるたびに呼び、前の写しは捨てる。
@@ -54,10 +72,45 @@ func (client *Client) StartCache(ctx context.Context, resources ...Resource) {
 			started[resource] = informer
 		}
 	}
+	client.cache.mutex.RLock()
+	handler := client.cache.podHandler
+	client.cache.mutex.RUnlock()
+	if informer := started[Pods]; informer != nil && handler != nil {
+		if _, err := informer.AddEventHandler(podEvents(handler)); err != nil {
+			slog.WarnContext(ctx, "Pod の変化を受け取れません", "error", err)
+		}
+	}
 	factory.Start(ctx.Done())
 	client.cache.mutex.Lock()
 	defer client.cache.mutex.Unlock()
 	client.cache.informers = started
+}
+
+// podEvents は、informer の通知を PodHandler の形にする。
+func podEvents(handler PodHandler) cache.ResourceEventHandler {
+	return cache.ResourceEventHandlerFuncs{
+		AddFunc: func(item any) {
+			if pod, ok := item.(*corev1.Pod); ok {
+				handler.PodChanged(nil, pod)
+			}
+		},
+		UpdateFunc: func(before, after any) {
+			old, oldOK := before.(*corev1.Pod)
+			pod, ok := after.(*corev1.Pod)
+			if oldOK && ok {
+				handler.PodChanged(old, pod)
+			}
+		},
+		DeleteFunc: func(item any) {
+			// watch が切れている間に消えたものは、最後に見た姿がこの型に包まれて届く
+			if missed, ok := item.(cache.DeletedFinalStateUnknown); ok {
+				item = missed.Obj
+			}
+			if pod, ok := item.(*corev1.Pod); ok {
+				handler.PodGone(pod)
+			}
+		},
+	}
 }
 
 // withoutManagedFields は、使わない管理用の情報(どの項目を誰が書いたか)を捨てる。大きいので、写しのメモリを減らすため。

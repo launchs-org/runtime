@@ -14,7 +14,8 @@ import (
 // JobStore は、job の読み書き(repository が満たす)。
 type JobStore interface {
 	ListJobs(ctx context.Context) ([]model.Job, error)
-	UpdateJobState(ctx context.Context, id sharedmodel.WorkloadID, state model.JobState) error
+	// UpdateJobState は、状態と結果を書き、event があれば、同じトランザクションで履歴に足す。
+	UpdateJobState(ctx context.Context, id sharedmodel.WorkloadID, state model.JobState, event *model.WorkloadEvent) error
 	// Delete は、消え終わった Workload の行を消す。
 	Delete(ctx context.Context, id sharedmodel.WorkloadID) error
 }
@@ -79,7 +80,8 @@ func (step *JobStep) observe(ctx context.Context, job model.Job) error {
 		slog.InfoContext(ctx, "消え終わった job の行を削除します", "workload_id", job.ID.String(), "tenant_id", job.TenantID.String())
 		return step.store.Delete(ctx, job.ID)
 	}
-	state, known := observation.Judge(job, step.now())
+	now := step.now()
+	state, known := observation.Judge(job, now)
 	if !known || job.Matches(state) {
 		return nil
 	}
@@ -87,5 +89,5 @@ func (step *JobStep) observe(ctx context.Context, job model.Job) error {
 		return err
 	}
 	slog.InfoContext(ctx, "job の状態を更新します", "workload_id", job.ID.String(), "status", state.Status, "reasons", len(state.Reasons))
-	return step.store.UpdateJobState(ctx, job.ID, state)
+	return step.store.UpdateJobState(ctx, job.ID, state, job.EventOf(state, now))
 }

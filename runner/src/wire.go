@@ -172,6 +172,7 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 			Tenants:   controller.NewTenantController(tenantService),
 			Workloads: controller.NewWorkloadController(workloadService, cfg.ClusterDomain),
 			Instances: controller.NewInstanceController(instanceService),
+			History:   controller.NewHistoryController(service.NewHistoryService(repository.NewHistoryRepository(db), workloadRepository)),
 			Logs: controller.NewLogController(
 				service.NewLogService(repository.NewLogRepository(db), workloadRepository, tenantRepository), logFollows, input.now),
 		},

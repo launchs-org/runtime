@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-23 05:23 JST
+最終更新: 2026-12-23 15:30 JST
 
 [← コードの索引](README.md)
 
@@ -59,6 +59,25 @@ watcher が使う Kubernetes の操作を持つ
 |---|---|---|
 | `Client` | 構造体 | watcher の Kubernetes クライアント |
 | `NewClient` | 関数 | Client を作る(この時点ではまだクラスタと通信しない) |
+
+### [instance_exit.go](../../../watcher/src/cluster/instance_exit.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ExitCollector` | 構造体 | watch で受け取った Pod の変化から、コンテナの終了を集める(shared/kube の PodHandler) |
+| `NewExitCollector` | 関数 | ExitCollector を作る |
+| `ExitCollector.PodChanged` | メソッド | Pod が増えたか変わったときに呼ばれる |
+| `ExitCollector.PodGone` | メソッド | Pod が消えたときに、最後に見た姿を受け取る |
+| `ExitCollector.add` | メソッド | 終了を1つ溜める |
+| `ExitCollector.Pending` | メソッド | まだ DB に書いていない終了を、limit 件まで返す |
+| `ExitCollector.Done` | メソッド | DB に書けた終了を除く |
+| `containerExits` | 関数 | Pod に残っている、前回と今のコンテナの終了を返す |
+| `exitReason` | 関数 | コンテナが終わった理由を決める |
+| `exitWithoutCode` | 関数 | 終了コードが分からない終了を作る |
+| `newExit` | 関数 | Pod のラベルから、どの Workload のどの版かを入れた終了を作る |
+| `evicted` | 関数 | ノードから追い出されたか、ノードの停止で終わった Pod かを返す |
+| `stoppedBy` | 関数 | finishedAt の終了が、Pod の削除を求められた後のものかを返す |
+| `knownTime` | 関数 | 分かっている時刻だけをポインターにする |
 
 ### [job.go](../../../watcher/src/cluster/job.go)
 
@@ -130,6 +149,24 @@ watcher が使うモデルを持つ(Kubernetes の様子から、Tenant の状�
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `StaleKey` | 構造体 | 使えるままになっている、今の版ではない版の Workload の鍵 |
+
+### [event.go](../../../watcher/src/model/event.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `WorkloadEvent` | 構造体 | 状態の履歴の1件(workload_events の1行) |
+| `Workload.EventOf` | メソッド | 判断した状態を書くときに、履歴に残す1件を返す |
+| `Job.EventOf` | メソッド | job の状態を書くときに、履歴に残す1件を返す |
+| `sameVisible` | 関数 | 状態と、使える数が、前と同じかを返す |
+
+### [instance_exit.go](../../../watcher/src/model/instance_exit.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ExitReason` | 型 | Instance のコンテナが終わった理由 |
+| `InstanceExit` | 構造体 | Instance のコンテナが1回終わった記録(instance_exits の1行) |
+| `InstanceExitKey` | 構造体 | 同じ終了かを見分ける値 |
+| `InstanceExit.Key` | メソッド | 同じ終了かを見分ける値を返す |
 
 ### [job.go](../../../watcher/src/model/job.go)
 
@@ -263,6 +300,17 @@ watcher が使う DB の操作を持つ
 | `APIKeyRepository.ListStale` | メソッド | 使えるままになっている、今の版ではない版の鍵を返す |
 | `APIKeyRepository.Revoke` | メソッド | 鍵を使えなくする |
 
+### [history.go](../../../watcher/src/repository/history.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `workloadEventRow` | 構造体 | workload_events に足す1行 |
+| `WorkloadRepository.updateWithEvent` | メソッド | Workload の状態の列を書き、event があれば、同じトランザクションで履歴に足す |
+| `HistoryRepository` | 構造体 | 終わった Instance の記録を書き、古い履歴を消す |
+| `NewHistoryRepository` | 関数 | HistoryRepository を作る |
+| `HistoryRepository.RecordExit` | メソッド | 終わった Instance を1行足す |
+| `HistoryRepository.Prune` | メソッド | before より古い履歴と、Workload ごとに新しい方から keep 件に入らない履歴を消す |
+
 ### [job.go](../../../watcher/src/repository/job.go)
 
 | 名前 | 種類 | 何をするか |
@@ -332,6 +380,27 @@ watcher の手順(Kubernetes の様子を DB に書き戻す仕事)を持つ
 | `APIKeyStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `APIKeyStep.Run` | メソッド | 古い版の鍵を1つずつ確かめる |
 | `APIKeyStep.revoke` | メソッド | その版の Instance が残っていなければ、鍵を使えなくする |
+
+### [history_cleanup.go](../../../watcher/src/service/history_cleanup.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `HistoryPruner` | interface | 古い履歴を消す(repository が満たす) |
+| `HistoryCleanupStep` | 構造体 | 古い履歴を消す仕事(shared/service の Step) |
+| `NewHistoryCleanupStep` | 関数 | HistoryCleanupStep を作る |
+| `HistoryCleanupStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `HistoryCleanupStep.Run` | メソッド | 間隔が過ぎていれば、古い履歴を消す |
+
+### [instance_exit.go](../../../watcher/src/service/instance_exit.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ExitStore` | interface | 終わった Instance の記録を書く(repository が満たす) |
+| `ExitSource` | interface | 集めた終了を渡す(cluster が満たす) |
+| `InstanceExitStep` | 構造体 | 終わった Instance を DB に書く仕事(shared/service の Step) |
+| `NewInstanceExitStep` | 関数 | InstanceExitStep を作る |
+| `InstanceExitStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `InstanceExitStep.Run` | メソッド | 集まっている終了を書く |
 
 ### [job.go](../../../watcher/src/service/job.go)
 

@@ -16,8 +16,8 @@ import (
 type WorkloadStore interface {
 	// List は、DB にあるすべての long_running の Workload を返す。
 	List(ctx context.Context) ([]model.Workload, error)
-	// UpdateState は、判断した状態を、1回の更新で書く。
-	UpdateState(ctx context.Context, id sharedmodel.WorkloadID, state model.WorkloadState) error
+	// UpdateState は、判断した状態を1回の更新で書き、event があれば、同じトランザクションで履歴に足す。
+	UpdateState(ctx context.Context, id sharedmodel.WorkloadID, state model.WorkloadState, event *model.WorkloadEvent) error
 	// Delete は、消え終わった Workload の行を消す。
 	Delete(ctx context.Context, id sharedmodel.WorkloadID) error
 }
@@ -106,5 +106,5 @@ func (step *WorkloadStep) observe(ctx context.Context, workload model.Workload) 
 		return err
 	}
 	slog.InfoContext(ctx, "Workload の状態を更新します", "workload_id", workload.ID.String(), "status", state.Status, "ready_count", state.ReadyCount, "reasons", len(state.Reasons))
-	return step.store.UpdateState(ctx, workload.ID, state)
+	return step.store.UpdateState(ctx, workload.ID, state, workload.EventOf(state, now))
 }

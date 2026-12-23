@@ -624,6 +624,92 @@ paths:
         "503":
           $ref: "#/components/responses/Error"
 
+  /api/v1/workloads/{workload_id}/events:
+    parameters:
+      - $ref: "#/components/parameters/WorkloadId"
+    get:
+      tags: [workloads]
+      summary: 状態の履歴(いつ落ちて、いつ直ったか)
+      description: |
+        状態、使える数、理由、あるべき状態(台数、版、再起動)のどれかが変わるたびの記録。新しい順。
+        `count`、`spec_version`、`restart_generation` を1つ前の記録と比べると、台数の変更、デプロイ、再起動も分かる。
+
+        watcher が数秒おきに見て書くので、その間に落ちて直ったものは出ないことがある(`instance-exits` には出る)。
+        間を置かずに続けて変えたものは、1件にまとまることがある。
+        保存期間(実行基盤の全体で1つ。既定 30 日)を過ぎたものと、Workload ごとに新しい方から 1000 件に入らないものは無い。
+        Workload を消すと、履歴も消える。
+
+        Workload の鍵: `workload.read`
+      operationId: listWorkloadEvents
+      parameters:
+        - $ref: "#/components/parameters/HistoryLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WorkloadEvent"
+                  next_cursor:
+                    $ref: "#/components/schemas/NextCursor"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/workloads/{workload_id}/instance-exits:
+    parameters:
+      - $ref: "#/components/parameters/WorkloadId"
+    get:
+      tags: [instances]
+      summary: 終わった Instance の一覧(なぜ、いつ終わったか)
+      description: |
+        Instance のコンテナが終わるたびの記録。終わったのが新しい順。同じ Instance の中で再起動すれば、その回数だけ並ぶ。
+        `instance` をログの API の `instance` に渡すと、その Instance のログを読める(ログの保存期間の間)。
+
+        watcher が動いていない間に消えた Instance は、残らないことがある。一度も起動しなかった Instance は残らない。
+        保存期間と件数の上限は、状態の履歴と同じ。
+
+        Workload の鍵: `workload.read`
+      operationId: listInstanceExits
+      parameters:
+        - $ref: "#/components/parameters/HistoryLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/InstanceExit"
+                  next_cursor:
+                    $ref: "#/components/schemas/NextCursor"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
   # ---------------------------------------------------------------- ログ
   /api/v1/workloads/{workload_id}/logs:
     parameters:
@@ -1104,6 +1190,14 @@ components:
         minimum: 1
         maximum: 10000
         default: 1000
+    HistoryLimit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 100
 
   schemas:
     # ---------------------------------------------------------- 共通
@@ -1704,6 +1798,74 @@ components:
             `CreateContainerError`、`RunContainerError`。`ContainerCreating` などの正常な待ちは入れない)と、
             一番新しい終了の理由と終了コード(例: `CrashLoopBackOff、直近の終了: OOMKilled(終了コード 137)`)。
             Kubernetes が返す自由文は、環境の情報が混ざることがあるので入れない
+
+    WorkloadEvent:
+      type: object
+      required: [time, previous_status, previous_ready_count, status, ready_count, count, spec_version, restart_generation, reasons]
+      properties:
+        time:
+          type: string
+          format: date-time
+          description: 実行基盤が、変わったことに気づいた時刻
+        previous_status:
+          type: string
+          nullable: true
+          description: 変わる前の状態。最初の記録では null
+        previous_ready_count:
+          type: integer
+          nullable: true
+        status:
+          type: string
+          enum: [progressing, running, degraded, stopped, succeeded, failed]
+        ready_count:
+          type: integer
+        count:
+          type: integer
+          nullable: true
+          description: このときのあるべき台数。`job` は null
+        spec_version:
+          type: integer
+          description: このとき動かすべき版
+        restart_generation:
+          type: integer
+          nullable: true
+          description: このときまでに再起動を指示した回数。`job` は null
+        reasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reason"
+
+    InstanceExit:
+      type: object
+      required: [instance, spec_version, started_at, finished_at, exit_code, reason]
+      properties:
+        instance:
+          type: string
+          description: Pod 名
+          example: api-7d9f6c5b8-abcde
+        spec_version:
+          type: integer
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+        exit_code:
+          type: integer
+          nullable: true
+          description: 分からなければ null(ノードごと止まったなど)
+        reason:
+          type: string
+          enum: [stopped, completed, failed, oom_killed, evicted, unknown]
+          description: |
+            - `stopped`: 外から止められた(台数の変更、入れ替え、削除、Pod を消されたなど。どれかは区別しない)
+            - `completed`: 終了コード 0 で自分から終わった
+            - `failed`: 0 以外の終了コードで終わった(liveness の失敗で止められたものも含む)
+            - `oom_killed`: メモリの上限を超えた
+            - `evicted`: ノードから追い出された(一時的なディスクの超過、ノードの停止など)
+            - `unknown`: 終わり方を確かめられないまま無くなった
 
     # ---------------------------------------------------------- ログ
     LogEntry:

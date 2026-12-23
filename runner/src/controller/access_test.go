@@ -71,7 +71,7 @@ func callWithKey(test *testing.T, access *fakeAccess, workloads *fakeWorkloadSer
 	test.Helper()
 	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: access, Authorizer: access, Limiter: access}, Controllers{
 		Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(workloads, model.ClusterDomain{}),
-		Routes: NewRouteController(nil), Instances: NewInstanceController(&fakeInstanceService{}),
+		Routes: NewRouteController(nil), Instances: NewInstanceController(&fakeInstanceService{}), History: NewHistoryController(&fakeHistoryService{}),
 		Logs: NewLogController(&fakeLogService{}, &fakeFollowService{}, time.Now),
 	})
 	method, path, _ := strings.Cut(target, " ")
@@ -105,6 +105,8 @@ func TestAccess_WorkloadKeyRoutes(test *testing.T) {
 		{http.MethodGet, workload + "/specs", model.ActionRead},
 		{http.MethodGet, workload + "/specs/1", model.ActionRead},
 		{http.MethodGet, workload + "/instances", model.ActionRead},
+		{http.MethodGet, workload + "/events", model.ActionRead},
+		{http.MethodGet, workload + "/instance-exits", model.ActionRead},
 		{http.MethodPatch, workload, model.ActionScale},
 		{http.MethodPost, workload + "/restart", model.ActionRestart},
 		{http.MethodGet, workload + "/logs", model.ActionLogs},

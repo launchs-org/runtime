@@ -1,6 +1,6 @@
 # 概念と用語
 
-最終更新: 2026-12-23 14:22 JST
+最終更新: 2026-12-23 15:26 JST
 
 launchs で目指す形と、そこで使う言葉をまとめる。2026-12-19 時点の設計で、今のコードはまだこの形になっていない(末尾の「今のコードとの差」を参照)。
 
@@ -195,6 +195,13 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | `spec_version` | 動かしている版。ローリング更新中は新旧が混ざる |
 | `state` | `starting` / `running` / `failed` / `terminated` |
 | `restarts` / `started_at` / `last_error` | 再起動の回数、起動した時刻、終了コードや OOMKilled など |
+
+### 履歴
+
+- 状態の履歴: Workload の状態、使える数、理由、あるべき状態(台数、版、再起動)が変わるたびに1件残す。いつ落ちて、いつ直ったかを後から調べられるようにするため。`GET /workloads/{id}/events`。
+- 終わった Instance: コンテナが終わるたびに、Pod 名、版、始まりと終わりの時刻、終了コード、理由を1件残す。Pod 名で、消えた Instance のログも読める。`GET /workloads/{id}/instance-exits`。
+- どちらも既定で 30 日(環境変数 `EVENT_RETENTION_DAYS`)、Workload ごとに 1000 件まで残す。Workload を消すと一緒に消える。
+- 状態は数秒おきに見るので、その間に落ちて直ったものは、状態の履歴に出ないことがある(終わった Instance には出る)。
 
 ### Volume
 

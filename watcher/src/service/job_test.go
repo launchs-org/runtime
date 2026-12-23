@@ -23,7 +23,7 @@ type fakeJobStore struct {
 func (fake *fakeJobStore) ListJobs(context.Context) ([]model.Job, error) { return fake.jobs, nil }
 
 // UpdateJobState は記録する。
-func (fake *fakeJobStore) UpdateJobState(_ context.Context, id sharedmodel.WorkloadID, _ model.JobState) error {
+func (fake *fakeJobStore) UpdateJobState(_ context.Context, id sharedmodel.WorkloadID, _ model.JobState, _ *model.WorkloadEvent) error {
 	fake.updated = append(fake.updated, id)
 	return nil
 }
