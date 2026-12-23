@@ -77,10 +77,17 @@ class GuardBashTest(unittest.TestCase):
             "timeout 10s kubectl get pods",
             "helm list",
             "kubectl --kubeconfig ~/.kube/config get pods",
+            "kubectl --context production get pods",
+            "kubectl --context admin@home-cluster --context production get pods",
+            "kubectl exec pod -- sh --context admin@home-cluster",
+            "helm --kube-context=production list",
         ])
         self.assert_allowed([
             "kubectl --kubeconfig .k3s/kubeconfig.host get pods",
             "kubectl --kubeconfig=.k3s/kubeconfig.host get pods",
+            "kubectl --context admin@home-cluster get pods",
+            "kubectl --context=admin@home-cluster get pods",
+            "helm --kube-context admin@home-cluster list",
             "KUBECONFIG=.k3s/kubeconfig.host kubectl get pods",
             "docker compose exec -T k3s kubectl get pods",
             "task k3s:kubectl -- get pods",

@@ -14,7 +14,7 @@ import (
 const (
 	supportedMajor    = 1
 	supportedMinorMin = 32
-	supportedMinorMax = 35
+	supportedMinorMax = 36
 )
 
 // Kubernetes のバージョンの確認で返すエラー。呼び出し元は errors.Is で見分ける。

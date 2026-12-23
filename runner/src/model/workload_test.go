@@ -146,11 +146,15 @@ func TestWorkload_Reasons(test *testing.T) {
 func TestWorkload_InternalAddress(test *testing.T) {
 	tenantID := sharedmodel.TenantID("0190a1b2-0000-7000-8000-000000000001")
 	withPort := RestoreWorkload(WorkloadRecord{Name: "api", TenantID: tenantID, HasPorts: true})
-	address := withPort.InternalAddress()
-	if address == nil || *address != "api.t-0190a1b2-0000-7000-8000-000000000001.svc.cluster.local" {
+	domain, err := NewClusterDomain("test-cluster.local")
+	if err != nil {
+		test.Fatal(err)
+	}
+	address := withPort.InternalAddress(domain)
+	if address == nil || *address != "api.t-0190a1b2-0000-7000-8000-000000000001.svc.test-cluster.local" {
 		test.Errorf("アドレスが違います: %v", address)
 	}
-	if RestoreWorkload(WorkloadRecord{Name: "api", TenantID: tenantID}).InternalAddress() != nil {
+	if RestoreWorkload(WorkloadRecord{Name: "api", TenantID: tenantID}).InternalAddress(ClusterDomain{}) != nil {
 		test.Error("ポートが無ければ nil のはずです")
 	}
 }
@@ -162,7 +166,7 @@ func checkNewWorkloadWatcherColumns(test *testing.T, workload Workload) {
 	if record.Status != nil || record.ObservedSpecVersion != nil || record.ReadyCount != nil || record.ExitCode != nil || record.FinishedAt != nil {
 		test.Errorf("watcher の列は NULL のはずです: %+v", record)
 	}
-	if workload.InternalAddress() == nil || workload.Status() != WorkloadProgressing {
+	if workload.InternalAddress(ClusterDomain{}) == nil || workload.Status() != WorkloadProgressing {
 		test.Error("ポートがあり、最初は progressing のはずです")
 	}
 	if workload.ReadyCount() != 0 || len(workload.Reasons()) != 0 {

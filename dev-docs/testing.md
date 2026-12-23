@@ -1,6 +1,6 @@
 # テストの方針とテストケース
 
-最終更新: 2026-12-22 18:48 JST
+最終更新: 2026-12-23 14:22 JST
 
 各層で何をどう確かめるか。E2E テスト(検証用の k3s で確かめること)は `dev-docs/plan.md` の各段階にある。2026-12-19 時点の設計。
 
@@ -234,7 +234,7 @@ hooks が壊れると、実クラスタへの kubectl や main への push を�
 
 | 場面 | 断る | 通す |
 |---|---|---|
-| kubectl(helm も同じ) | `kubectl get pods`、`KUBECONFIG=~/.kube/config kubectl ...`、`sudo kubectl ...`、`/usr/local/bin/kubectl ...`、`cd x && kubectl ...`、`echo $(kubectl ...)`、`bash -c "kubectl ..."`、`env kubectl ...`、`helm list` | `kubectl --kubeconfig .k3s/kubeconfig.host ...`、`KUBECONFIG=.k3s/kubeconfig.host kubectl ...`、`docker compose exec -T k3s kubectl ...`、`task k3s:kubectl -- ...`、`grep -rn kubectl dev-docs`、ヒアドキュメントや引用符の中の文に kubectl が出てくるだけのもの |
+| kubectl(helm も同じ) | `kubectl get pods`、`KUBECONFIG=~/.kube/config kubectl ...`、`sudo kubectl ...`、`/usr/local/bin/kubectl ...`、`cd x && kubectl ...`、`echo $(kubectl ...)`、`bash -c "kubectl ..."`、`env kubectl ...`、`helm list`、`kubectl --context <ほかの名前> ...` | `kubectl --kubeconfig .k3s/kubeconfig.host ...`、`KUBECONFIG=.k3s/kubeconfig.host kubectl ...`、`kubectl --context admin@home-cluster ...`(検証用の Talos)、`docker compose exec -T k3s kubectl ...`、`task k3s:kubectl -- ...`、`grep -rn kubectl dev-docs`、ヒアドキュメントや引用符の中の文に kubectl が出てくるだけのもの |
 | 確認を飛ばす | `git commit --no-verify`、`git commit -n -m x`、`git commit -nm x`、`git push --no-verify`、`git merge --no-verify`、`git config core.hooksPath /dev/null`、`git config --unset core.hooksPath`、`git -c core.hooksPath=/dev/null commit ...` | `git config core.hooksPath .githooks`、`git commit -m "-n の扱いを直す"`(引用符の中の `-n`)、`git commit -am x` |
 | force push | `git push --force`、`git push -f`、`git push -uf origin x`、`git push --force-with-lease`、`git push origin +x` | `git push -u origin dev/quality` |
 | main への push | `git push origin main`、`git push origin HEAD:main`、`git push origin x:refs/heads/main`、`git push origin :main`(消す)、`git push --all`、`git push --mirror`、main の上での `git push`、`git push origin`、`git push origin HEAD` | ブランチの上での `git push`、`git push origin dev/maintenance`(名前に main を含むだけ) |

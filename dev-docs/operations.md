@@ -1,6 +1,6 @@
 # 運用
 
-最終更新: 2026-12-22 18:48 JST
+最終更新: 2026-12-23 14:22 JST
 
 実行基盤を動かす人のための手順。2026-12-21 時点の設計で、まだ実装していないものを含む。
 
@@ -47,6 +47,11 @@ PaaS が秘密の値を `secret: false`(か省略)で送ると、その版は、
 2. 間違えた版を、巻き戻しの先にしない。古い版を消す API は無い。新しい方から `SPEC_HISTORY_LIMIT` 個に入らなくなれば自動で消えるが、急ぐなら、DB から手で消す(`specs` の行。今の版は消さない)。
 3. 漏れたとみなして、その値(パスワードや鍵)を作り直す。
 4. DB から手で消した版の ConfigMap は、自動では消えない(名前が分からなくなるため)。`kubectl delete configmap` で、その版のものを消す。
+
+## ほかの仕組みが Pod に差し込むもの
+
+Datadog やサービスメッシュのように、admission webhook で Pod に中身を差し込むものがあるクラスタでは、launchs と Tenant の namespace を対象から外す。差し込まれた `hostPath` などが Pod Security の `baseline` に断られて、Pod が1つも作られない。利用者のコンテナに、頼まれていないものを入れないためでもある。例は `deploy/talos/infra/no-injection.yaml`。
+Longhorn の namespace も外すとよい。共有の Volume のために Longhorn が作る Pod にも差し込まれ、最初のマウントに 5 分以上かかった(2026-12-23 に実測)。
 
 ## DB の接続の数
 

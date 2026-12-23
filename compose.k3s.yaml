@@ -10,7 +10,7 @@ name: ${K3S_PROJECT:-launchs-k3s}
 services:
   # 1ノードの Kubernetes クラスタ
   k3s:
-    image: rancher/k3s:v1.34.1-k3s1
+    image: rancher/k3s:v1.36.3-k3s1
     command: server --disable metrics-server
     # コンテナの中でコンテナを動かすために必要
     privileged: true

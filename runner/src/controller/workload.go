@@ -27,11 +27,12 @@ type WorkloadService interface {
 // WorkloadController は Workload と Spec の API を担当する。
 type WorkloadController struct {
 	workloads WorkloadService
+	domain    model.ClusterDomain // internal_address を組み立てるのに使う
 }
 
 // NewWorkloadController は WorkloadController を作る。
-func NewWorkloadController(workloads WorkloadService) *WorkloadController {
-	return &WorkloadController{workloads: workloads}
+func NewWorkloadController(workloads WorkloadService, domain model.ClusterDomain) *WorkloadController {
+	return &WorkloadController{workloads: workloads, domain: domain}
 }
 
 // create は POST /api/v1/tenants/{tenant_id}/workloads。受け付けたら 202 を返す(反映は reconciler が後で行う)。
@@ -51,7 +52,7 @@ func (ctrl *WorkloadController) create(writer http.ResponseWriter, request *http
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }
 
 // get は GET /api/v1/workloads/{workload_id}。
@@ -65,7 +66,7 @@ func (ctrl *WorkloadController) get(writer http.ResponseWriter, request *http.Re
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusOK, newWorkloadResponse(workload))
+	writeJSON(writer, http.StatusOK, newWorkloadResponse(workload, ctrl.domain))
 }
 
 // list は GET /api/v1/tenants/{tenant_id}/workloads。limit と cursor で区切る。
@@ -91,7 +92,7 @@ func (ctrl *WorkloadController) list(writer http.ResponseWriter, request *http.R
 	}
 	items := make([]workloadResponse, 0, len(page.Items))
 	for _, workload := range page.Items {
-		items = append(items, newWorkloadResponse(workload))
+		items = append(items, newWorkloadResponse(workload, ctrl.domain))
 	}
 	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor(page.NextCursor)})
 }
@@ -112,7 +113,7 @@ func (ctrl *WorkloadController) scale(writer http.ResponseWriter, request *http.
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }
 
 // remove は DELETE /api/v1/workloads/{workload_id}。削除中の Workload にも 202 を返す。
@@ -126,7 +127,7 @@ func (ctrl *WorkloadController) remove(writer http.ResponseWriter, request *http
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }
 
 // restart は POST /api/v1/workloads/{workload_id}/restart。中身を変えずに入れ替える。本文は読まない。
@@ -140,7 +141,7 @@ func (ctrl *WorkloadController) restart(writer http.ResponseWriter, request *htt
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }
 
 // nextCursor は、次の cursor を応答の形にする。最後のページなら null。

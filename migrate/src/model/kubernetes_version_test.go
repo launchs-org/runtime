@@ -43,10 +43,10 @@ func TestKubernetesVersion_CheckSupported(test *testing.T) {
 		wantErr    error
 	}{
 		{"下限の 1.32 は通る", "v1.32.0", nil},
-		{"上限の 1.35 は通る", "v1.35.9", nil},
-		{"検証用の k3s(1.34)は通る", "v1.34.1+k3s1", nil},
+		{"上限の 1.36 は通る", "v1.36.9", nil},
+		{"検証用の k3s の形(v1.36.3+k3s1)は通る", "v1.36.3+k3s1", nil},
 		{"下限の1つ下の 1.31 は断る", "v1.31.9", ErrUnsupportedKubernetesVersion},
-		{"上限の1つ上の 1.36 は断る", "v1.36.0", ErrUnsupportedKubernetesVersion},
+		{"上限の1つ上の 1.37 は断る", "v1.37.0", ErrUnsupportedKubernetesVersion},
 		{"メジャーが 2 のもの(v2.33.0)は断る", "v2.33.0", ErrUnsupportedKubernetesVersion},
 		{"メジャーが 0 のもの(v0.33.0)は断る", "v0.33.0", ErrUnsupportedKubernetesVersion},
 	}
@@ -76,7 +76,7 @@ func TestKubernetesVersion_ErrorMessage(test *testing.T) {
 			test.Fatal(err)
 		}
 		err = version.CheckSupported()
-		if err == nil || !strings.Contains(err.Error(), "1.32") || !strings.Contains(err.Error(), "1.35") {
+		if err == nil || !strings.Contains(err.Error(), "1.32") || !strings.Contains(err.Error(), "1.36") {
 			test.Errorf("範囲が文に入るはずが %v でした", err)
 		}
 	})

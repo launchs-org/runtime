@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-23 03:51 JST
+最終更新: 2026-12-23 14:22 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -52,7 +52,7 @@ logger/
   Dockerfile / docs/
   src/                main.go / wire.go / healthcheck.go / config / model(受け取った1件の検証、切り詰め、日ごとのパーティション) / controller(POST /ingest、/healthz) / service(書き込み、片付けの Step) / repository(まとめて挿入、パーティション、片付け)
 otel/collector.yaml    検証用の OTel Collector の設定(受け取ったものを標準出力に出す)
-deploy/                クラスタの中で動かす manifest(kustomize)。base/ が共通、k3s/ が検証用の上書きと、順に適用するスクリプト(apply.sh)
+deploy/                クラスタの中で動かす manifest(kustomize)。base/ が共通、k3s/ と talos/ が検証用の上書き、apply.sh が順に適用するスクリプト
 fluent-bit/           各ノードでログを集める Fluent Bit の設定(fluent-bit.yaml)と manifest。deploy/base/services から読み込む
 e2e/                  E2E テスト(task e2e)
 tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)
@@ -80,7 +80,7 @@ dev-docs/             開発者向けドキュメント
 ## 起動の順番
 
 1. PostgreSQL
-2. migrate: Kubernetes のバージョンが動かせる範囲(1.32 から 1.35)の中かを確かめ、マイグレーションを適用し、kube-system の UID を `cluster` テーブルに記録する(記録があれば同じかを確かめる)。範囲の外なら、DB にもクラスタの記録にも触れずに失敗する。失敗したら他のサービスは起動しない。
+2. migrate: Kubernetes のバージョンが動かせる範囲(1.32 から 1.36)の中かを確かめ、マイグレーションを適用し、kube-system の UID を `cluster` テーブルに記録する(記録があれば同じかを確かめる)。範囲の外なら、DB にもクラスタの記録にも触れずに失敗する。失敗したら他のサービスは起動しない。
 3. runner、reconciler、watcher: 起動時に、DB に記録したクラスタと接続先が同じかを確かめ、違えば止まる。
 
 ## Kubernetes への接続認証

@@ -1,6 +1,6 @@
 # 9. 環境と設定
 
-最終更新: 2026-12-22 21:30 JST
+最終更新: 2026-12-23 14:22 JST
 
 [← ブランチから PR まで](08-workflow.md) | [目次](README.md) | [次: 本番に出す →](10-production.md)
 
@@ -94,6 +94,7 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | `MAX_VOLUME_GIB` | 1000 | Volume の `size_gib` の上限 |
 | `MAX_JOB_RETRIES` | 10 | job の `retries` の上限 |
 | `MAX_JOB_TIMEOUT_SECONDS` | 86400 | job の `timeout_seconds` の上限 |
+| `CLUSTER_DOMAIN` | cluster.local | runner。クラスタの中の DNS のドメイン。`internal_address` に使う |
 | `MAX_LOG_FOLLOWS` | 200 | runner の1台が同時にできるログの追尾の数 |
 | `WORKLOAD_KEY_RATE_LIMIT` | 5 | Workload の鍵1つが 1 秒に呼べる回数(runner の1台ごと) |
 | `WORKLOAD_KEY_RATE_BURST` | 10 | Workload の鍵1つが一度に呼べる回数 |

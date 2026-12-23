@@ -1,6 +1,6 @@
 # 概念と用語
 
-最終更新: 2026-12-23 02:54 JST
+最終更新: 2026-12-23 14:22 JST
 
 launchs で目指す形と、そこで使う言葉をまとめる。2026-12-19 時点の設計で、今のコードはまだこの形になっていない(末尾の「今のコードとの差」を参照)。
 
@@ -309,7 +309,7 @@ PaaS が指定できる値の上限。環境変数で変えられ、超えた値
 | `udp` | 使える | 使えない |
 
 - Service は実行基盤が Workload ごとに自動で作る。PaaS からは渡さない。ポートが無い Workload には作らない。
-- クラスタ内のアドレスは `<Workload 名>.<namespace>.svc.cluster.local`。Kubernetes の DNS が解決するので、実行基盤は何もしない。同じ Tenant の中からは `<Workload 名>` だけでも届く(例: `mysql:3306`)。
+- クラスタ内のアドレスは `<Workload 名>.<namespace>.svc.cluster.local`(後ろの `cluster.local` は、クラスタに合わせて環境変数 `CLUSTER_DOMAIN` で変える)。Kubernetes の DNS が解決するので、実行基盤は何もしない。同じ Tenant の中からは `<Workload 名>` だけでも届く(例: `mysql:3306`)。
 - TCP と UDP をクラスタの外に公開することはしない。
 
 ## 秘密の値
@@ -386,7 +386,7 @@ runner、reconciler、watcher、logger、migrate は、OpenTelemetry(OTel)でメ
 
 ## Kubernetes のバージョン
 
-- 実行基盤のバージョンごとに、動かせる Kubernetes のバージョンの範囲をコードに持つ(最初は 1.32 から 1.35)。
+- 実行基盤のバージョンごとに、動かせる Kubernetes のバージョンの範囲をコードに持つ(今は 1.32 から 1.36)。
 - migrate は起動時に Kubernetes のバージョンを確かめ、範囲の外なら失敗して、他のサービスを起動させない。Kubernetes が消した古い API を使って、途中で動かなくなるのを防ぐため。
 - Kubernetes を上げるときは、先に実行基盤を新しい Kubernetes に対応するバージョンにしてから、Kubernetes を上げる。手順は `dev-docs/operations.md` にある。
 

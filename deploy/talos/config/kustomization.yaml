@@ -1,0 +1,22 @@
+# 検証用の Talos(Cilium、Longhorn)の設定。間隔などは、本番と同じ既定値のまま動かす
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: launchs-system
+configMapGenerator:
+  - name: launchs-common
+  - name: launchs-runner
+    literals:
+      # このクラスタは、既定の cluster.local ではない
+      - CLUSTER_DOMAIN=test-cluster.local
+  - name: launchs-reconciler
+    literals:
+      # Tenant から出る通信で塞ぐ範囲: Pod、Service、ノード
+      - EGRESS_BLOCKED_CIDRS=10.240.0.0/16,10.112.0.0/12,192.168.100.0/24
+      - INGRESS_NAMESPACE=launchs-ingress
+      - INGRESS_CLASS_NAME=launchs
+      - STORAGE_CLASS_NAME=longhorn
+      - SHARED_STORAGE_CLASS_NAME=longhorn
+      - LAUNCHS_API_URL=http://runner.launchs-system.svc:8080
+      - LAUNCHS_API_NAMESPACE=launchs-system
+  - name: launchs-watcher
+  - name: launchs-logger

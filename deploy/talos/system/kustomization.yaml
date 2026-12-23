@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base/system
+patches:
+  # Talos は、指定の無い namespace に baseline を強制する。Fluent Bit が hostPath でノードのログを読めないので、ここだけ緩める
+  - target:
+      kind: Namespace
+      name: launchs-system
+    patch: |-
+      - {op: add, path: /metadata/labels/pod-security.kubernetes.io~1enforce, value: privileged}

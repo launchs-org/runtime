@@ -147,7 +147,7 @@ func TestMigrateService_Run(test *testing.T) {
 // TestMigrateService_VersionCheck は、Kubernetes のバージョンの確認が他の手順より先に行われることを確かめる。
 func TestMigrateService_VersionCheck(test *testing.T) {
 	test.Run("範囲の外のバージョンなら失敗し、マイグレーションとクラスタの記録を呼ばない", func(test *testing.T) {
-		for _, gitVersion := range []string{"v1.31.9", "v1.36.0", "v2.33.0"} {
+		for _, gitVersion := range []string{"v1.31.9", "v1.37.0", "v2.33.0"} {
 			var steps []string
 			var recorded model.Cluster
 			svc := NewMigrateService(

@@ -1,6 +1,6 @@
 # 10. 本番に出す
 
-最終更新: 2026-12-22 18:48 JST
+最終更新: 2026-12-23 14:22 JST
 
 [← 環境と設定](09-environments.md) | [目次](README.md) | [次: 困ったとき →](11-troubleshooting.md)
 
@@ -30,7 +30,7 @@
 
 [operations.md](../operations.md) の「クラスタに求めること」を、出す前にすべて確かめる。主なもの:
 
-- Kubernetes 1.32 から 1.35(範囲の外なら migrate が止める)
+- Kubernetes 1.32 から 1.36(範囲の外なら migrate が止める)
 - 通信の制限(NetworkPolicy)が、Pod の起動の前に効く CNI
 - gVisor などの RuntimeClass
 - Ingress コントローラー(TLS はその手前で終わらせる)
@@ -45,7 +45,8 @@
 | `PAAS_API_KEY` | 開発用の値を使わない。`openssl rand -hex 32` などで作る |
 | `SECRET_ENCRYPTION_KEY` | runner と reconciler で同じ値。**別の安全な場所にも控える** |
 | `DATABASE_URL` | `sslmode=disable` を使わない |
-| `LAUNCHS_API_URL` / `LAUNCHS_API_NAMESPACE` | `http://runner.launchs-system.svc.cluster.local:8080` と `launchs-system`。`LAUNCHS_API_CIDRS` は、runner をクラスタの外に置くときだけ使う |
+| `LAUNCHS_API_URL` / `LAUNCHS_API_NAMESPACE` | `http://runner.launchs-system.svc:8080` と `launchs-system`。`LAUNCHS_API_CIDRS` は、runner をクラスタの外に置くときだけ使う |
+| `CLUSTER_DOMAIN` | runner。クラスタの DNS のドメインが `cluster.local` でないときだけ。Pod の `/etc/resolv.conf` の `search` で分かる |
 | `EGRESS_BLOCKED_CIDRS` | そのクラスタの Pod、Service、ノードの範囲を全部入れる。抜けると、利用者のコンテナから内部に届く |
 | `LOGGER_INGEST_KEY` | logger と Fluent Bit で同じ値。違うと、**ログが捨てられ続ける**。入れ替えの順番は [operations.md](../operations.md) |
 | `RUNTIME_CLASS_NAME` | 必ず設定する。空だと警告だけで、隔離されずに動く |

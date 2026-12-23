@@ -32,5 +32,5 @@ func (ctrl *WorkloadController) rollback(writer http.ResponseWriter, request *ht
 		writeWorkloadError(request.Context(), writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }

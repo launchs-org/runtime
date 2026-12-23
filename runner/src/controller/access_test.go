@@ -70,7 +70,7 @@ func (fake *fakeAccess) EndFollow(string) { fake.follows-- }
 func callWithKey(test *testing.T, access *fakeAccess, workloads *fakeWorkloadService, token, target string) *httptest.ResponseRecorder {
 	test.Helper()
 	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: access, Authorizer: access, Limiter: access}, Controllers{
-		Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(workloads),
+		Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(workloads, model.ClusterDomain{}),
 		Routes: NewRouteController(nil), Instances: NewInstanceController(&fakeInstanceService{}),
 		Logs: NewLogController(&fakeLogService{}, &fakeFollowService{}, time.Now),
 	})
