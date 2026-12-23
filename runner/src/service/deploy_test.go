@@ -326,7 +326,7 @@ func TestWorkloadService_Rollback(test *testing.T) {
 	test.Run("前の版に戻り、新しい版は作らず、その版のポートの有無になる", func(test *testing.T) {
 		fixture, id := prepare(test)
 		rolled, err := fixture.svc.Rollback(test.Context(), id, model.SpecVersion(1))
-		if err != nil || rolled.SpecVersion() != 1 || len(fixture.store.specs) != 2 || rolled.InternalAddress() == nil {
+		if err != nil || rolled.SpecVersion() != 1 || len(fixture.store.specs) != 2 || rolled.InternalAddress(model.ClusterDomain{}) == nil {
 			test.Errorf("版 1 で版は増えず、アドレスがあるはずが %v、%v でした", rolled.Record(), err)
 		}
 	})

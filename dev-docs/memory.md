@@ -1,6 +1,6 @@
 # メモ
 
-最終更新: 2026-12-23 03:51 JST
+最終更新: 2026-12-23 14:22 JST
 
 決まったことと、残っている課題を書く。状況が変わったら更新する。
 
@@ -153,6 +153,11 @@
 - 2026-12-23: 段階 9b(作り方の移行)を reconciler/manifest-migration で実装した。reconciler のリーダーのロックを取って動き、古い reconciler が残っていれば失敗する(互いに置き換え続けるのを防ぐため)。
 - 2026-12-23: 段階 9c(watch)を dev/kube-cache で実装した。手元の写しは「何もしなくてよい」の判断だけに使い、書くときは必ず API を読み直す。写しができなくても仕事は止めない。
 - 2026-12-23: 段階 10(クラスタの中で動かす)の仕様書を、見直した上で承認し、dev/in-cluster で実装した。manifest は `deploy/`(kustomize)。PostgreSQL はクラスタの外に置く。Workload から API への通信は、クラスタの中では namespace で許す(`LAUNCHS_API_NAMESPACE`)。`launchs-system` から出る通信は絞らない。
+- 2026-12-23: 検証用の Talos(kubeconfig の `admin@home-cluster`)でも launchs を動かしてよいことにした。hook は、`--context` で名指ししたときだけ通す(指定が無ければ今までどおり断る)。
+- 2026-12-23: 動かせる Kubernetes の範囲を 1.32 から 1.36 に広げ、検証用の k3s を 1.36.3 に上げた(検証用の Talos と同じ版)。
+- 2026-12-23: 検証用の Talos にあった前の版の launchs(v2)は、利用者の指示で消した。新しい launchs は `task talos:up` で入れる(`deploy/talos`)。元からある Traefik は Ingress を読まない設定なので、Route 用の Traefik を別に立てる。
+- 2026-12-23: クラスタの DNS のドメインを決め打ちしない(環境変数 `CLUSTER_DOMAIN`、既定は `cluster.local`)。検証用の Talos は `test-cluster.local` で、`internal_address` が引けない名前になったため。manifest の中のアドレスは、ドメインを書かずに `.svc` で止める。
+- 2026-12-23: Pod に中身を差し込むもの(Datadog など)があるクラスタでは、Tenant の Pod から外す。`baseline` に断られて1つも動かないため。検証用の Talos では MutatingAdmissionPolicy で目印を付ける(`deploy/talos/infra/no-injection.yaml`)。
 
 ## まだ無いもの
 

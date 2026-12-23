@@ -133,7 +133,7 @@ func TestWorkloadRepository_DeployAndScale(test *testing.T) {
 		test.Fatal(err)
 	}
 	result := <-scaled
-	if result.InternalAddress() != nil || result.SpecVersion() != 2 || *result.Count() != 5 {
+	if result.InternalAddress(model.ClusterDomain{}) != nil || result.SpecVersion() != 2 || *result.Count() != 5 {
 		test.Errorf("台数の変更の応答は、版 2(ポートなし)、台数 5 のはずが %+v でした", result.Record())
 	}
 	got, _ := fixture.repo.Get(test.Context(), workload.ID())

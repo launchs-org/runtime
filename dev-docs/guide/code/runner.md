@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-23 03:51 JST
+最終更新: 2026-12-23 14:22 JST
 
 [← コードの索引](README.md)
 
@@ -339,6 +339,13 @@ HTTP の入出力を担当する
 ## runner/src/model
 
 runner だけが使うモデルを持つ
+
+### [cluster_domain.go](../../../runner/src/model/cluster_domain.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ClusterDomain` | 構造体 | クラスタの中の DNS のドメイン(多くは cluster.local) |
+| `NewClusterDomain` | 関数 | 文字列から ClusterDomain を作る |
 
 ### [cursor.go](../../../runner/src/model/cursor.go)
 
@@ -823,7 +830,7 @@ runner だけが使うモデルを持つ
 | `Workload.CreatedAt` | メソッド | 作った時刻を返す |
 | `Workload.awaitingObservation` | メソッド | watcher が status を書いた後で、あるべき状態が変わり、まだ見直していないかを返す |
 | `Workload.Status` | メソッド | API で返す状態を決める(dev-docs/database.md の「状態と削除の列の分け方」) |
-| `Workload.InternalAddress` | メソッド | クラスタ内のアドレス(&lt;name&gt;.&lt;namespace&gt;.svc.cluster.local)を返す |
+| `Workload.InternalAddress` | メソッド | クラスタ内のアドレス(&lt;name&gt;.&lt;namespace&gt;.svc.&lt;クラスタのドメイン&gt;)を返す |
 | `Workload.Cursor` | メソッド | この Workload を最後に返した一覧の続きの位置を返す |
 | `Workload.CheckAcceptsChange` | メソッド | 変えてよい状態かを確かめる |
 | `Workload.Scale` | メソッド | 台数を変える |

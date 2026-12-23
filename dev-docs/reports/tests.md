@@ -2,7 +2,7 @@
 
 `task test:list` が、テストの関数のコメントから作る。手で直さない。
 
-Go のテストの関数は 722 本。うち E2E(検証用の k3s)が 63 本、本物の PostgreSQL を使うものが 127 本。1本の中で、表の形で多くのケースを確かめるものが多い。
+Go のテストの関数は 724 本。うち E2E(検証用の k3s)が 63 本、本物の PostgreSQL を使うものが 127 本。1本の中で、表の形で多くのケースを確かめるものが多い。
 品質の仕組み(hooks、lint の設定、サービスを足す道具)のテストは Python で、ここには入らない(`dev-docs/testing.md`)。
 
 ## e2e(63 本)
@@ -406,7 +406,7 @@ Go のテストの関数は 722 本。うち E2E(検証用の k3s)が 63 本、�
 | `TestInstanceCluster_ListFailure` | Kubernetes の失敗が ErrClusterUnavailable になり、元のエラーの中身は応答に使われないことを確かめる。 |  |
 | `TestInstanceCluster_ListReadOnly` | 読むだけで、書き込みの操作をしないことを確かめる。 |  |
 
-## runner/src/config(7 本)
+## runner/src/config(8 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
@@ -414,6 +414,7 @@ Go のテストの関数は 722 本。うち E2E(検証用の k3s)が 63 本、�
 | `TestConfig_DefaultQuota` | Tenant の上限の既定値と、環境変数での変更、不正な値の拒否を確かめる。 |  |
 | `TestConfig_Limits` | 指定できる値の上限の既定値と、環境変数での変更を確かめる。 |  |
 | `TestConfig_LimitsInvalid` | 上限の環境変数の不正な値(数でない、0 以下、int32 を超える)を、名前を出して断ることを確かめる。 |  |
+| `TestConfig_ClusterDomain` | CLUSTER_DOMAIN の既定と、不正な値を名前を出して断ることを確かめる。 |  |
 | `TestConfig_RegistryAllowedCIDRs` | REGISTRY_ALLOWED_CIDRS の既定(空)、読み込み、不正な値で起動を止めることを確かめる。 |  |
 | `TestConfig_MemoryLimitBelowMinimum` | MAX_MEMORY_MIB が 16 未満なら起動を止めることを確かめる。 16 未満の上限では、どんな値も通らず、省いた項目の既定値(上限の値)でもコンテナが起動できないため。 |  |
 | `TestConfig_DeployTimeoutLimitBelowMinimum` | MAX_DEPLOY_TIMEOUT_SECONDS が 30 未満なら起動を止めることを確かめる。 30 未満の上限では、省いた項目の既定値(上限の値)でも、必ず時間切れになるため。 |  |
@@ -467,10 +468,11 @@ Go のテストの関数は 722 本。うち E2E(検証用の k3s)が 63 本、�
 | `TestInstanceController_List` | Instance の一覧と、Kubernetes に届かないときの 503 を確かめる。 |  |
 | `TestWorkloadController_RequiresAuth` | Workload の API も、鍵が無ければ 401 になることを確かめる。 |  |
 
-## runner/src/model(92 本)
+## runner/src/model(93 本)
 
 | テスト | 確かめること | DB |
 |---|---|---|
+| `TestClusterDomain_New` | DNS の名前の形だけを受け付けることを確かめる。 |  |
 | `TestDeployState_NextVersion` | 新しい版の番号が、一番大きい版 + 1 になる(今の版ではない)ことを確かめる。 |  |
 | `TestWorkload_Deploy` | デプロイが版と generation とポートの有無を変え、削除中なら断ることを確かめる。 |  |
 | `TestWorkload_Rollback` | 巻き戻しが版だけを切り替え、同じ版なら何も変えず、無い版と削除中を断ることを確かめる。 |  |

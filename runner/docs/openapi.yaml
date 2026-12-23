@@ -1307,7 +1307,7 @@ components:
           type: string
           nullable: true
           description: クラスタ内のアドレス。ポートが無ければ null。同じ Tenant の中からは name だけでも届く
-          example: api.t-01997a3e.svc.cluster.local
+          example: api.t-01997a3e.svc.cluster.local # 後ろは、クラスタのドメイン(CLUSTER_DOMAIN)
         exit_code:
           type: integer
           nullable: true

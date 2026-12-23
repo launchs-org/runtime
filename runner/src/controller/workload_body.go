@@ -180,7 +180,7 @@ type workloadResponse struct {
 }
 
 // newWorkloadResponse は Workload を応答の形にする。
-func newWorkloadResponse(workload model.Workload) workloadResponse {
+func newWorkloadResponse(workload model.Workload, domain model.ClusterDomain) workloadResponse {
 	reasons := make([]reasonResponse, 0, len(workload.Reasons()))
 	for _, reason := range workload.Reasons() {
 		reasons = append(reasons, reasonResponse{Code: reason.Code, Message: reason.Message})
@@ -194,7 +194,7 @@ func newWorkloadResponse(workload model.Workload) workloadResponse {
 		ID: workload.ID().String(), TenantID: workload.TenantID().String(), Name: workload.Name(), Type: string(workload.Type()),
 		Count: workload.Count(), SpecVersion: workload.SpecVersion(), ObservedSpecVersion: workload.ObservedSpecVersion(),
 		RestartGeneration: workload.RestartGeneration(), Status: string(workload.Status()), Reasons: reasons,
-		ReadyCount: workload.ReadyCount(), InternalAddress: workload.InternalAddress(),
+		ReadyCount: workload.ReadyCount(), InternalAddress: workload.InternalAddress(domain),
 		ExitCode: workload.ExitCode(), FinishedAt: finishedAt, CreatedAt: workload.CreatedAt().UTC().Format(time.RFC3339Nano),
 	}
 }

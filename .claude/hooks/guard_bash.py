@@ -2,7 +2,7 @@
 """Claude Code の PreToolUse(Bash)で動かす。取り返しのつかない操作と、決まりを飛ばす操作を断る。
 
 断るもの(理由は dev-docs/review.md の「ハーネス」、テストケースは dev-docs/testing.md の「品質の仕組み」):
-- 検証用の k3s 以外への kubectl と helm(kubeconfig の current-context は実クラスタのことがある)
+- 検証用の k3s と、名指しした検証用の Talos 以外への kubectl と helm(kubeconfig の current-context は実クラスタのことがある)
 - main への commit、merge、push(main には PR を通して、人がマージする)
 - force push、--no-verify、git の hooks の場所の変更(確認を飛ばさない)
 - .k3s、.env、.tools、kubeconfig の git add と、git add -f(秘密の値と道具をコミットしない)
@@ -29,11 +29,15 @@ WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "builtin", "nice"
 WRAPPER_VALUE_OPTIONS = {"-u", "-g", "-n", "-I", "-P", "-L", "-d", "-s", "-E", "-k", "-C"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 KUBE_COMMANDS = {"kubectl", "helm"}
+# 利用者が launchs の検証に使ってよいと決めた、k3s 以外のクラスタ(2026-12-23)。毎回、名指しさせる
+TEST_CONTEXTS = {"admin@home-cluster"}
+CONTEXT_OPTIONS = {"--context", "--kube-context"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # ヒアドキュメントの始まり(<<EOF、<<'EOF'、<<-EOF)。<<< はヒアストリングなので外す
 HEREDOC = re.compile(r"(?<!<)<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
 KUBECTL_REASON = ("kubectl と helm は検証用の k3s にだけ使います(task k3s:kubectl -- ... か --kubeconfig .k3s/kubeconfig.host)。"
+                  "検証用の Talos には --context admin@home-cluster(helm は --kube-context)を付けます。"
                   "kubeconfig の current-context は実クラスタのことがあるため")
 NO_VERIFY_REASON = "--no-verify で git の hooks(task check:commit)を飛ばさないでください。失敗したら直してからコミットします"
 HOOKS_PATH_REASON = "git の hooks の場所(core.hooksPath)は .githooks から変えません"
@@ -173,7 +177,11 @@ def check_segment(words: list[str], depth: int) -> str | None:
 
 
 def uses_test_cluster(args: list[str], env: dict[str, str]) -> bool:
-    """検証用の k3s の kubeconfig(.k3s/kubeconfig*)を指定しているか。"""
+    """検証用の k3s の kubeconfig(.k3s/kubeconfig*)か、検証用の Talos の context を指定しているか。"""
+    contexts = named_contexts(args)
+    if contexts:
+        # 2 つ書くと後ろが効くので、全部が検証用であることを確かめる
+        return all(context in TEST_CONTEXTS for context in contexts)
     if ".k3s/kubeconfig" in env.get("KUBECONFIG", ""):
         return True
     for index, arg in enumerate(args):
@@ -182,6 +190,18 @@ def uses_test_cluster(args: list[str], env: dict[str, str]) -> bool:
         if arg == "--kubeconfig" and index + 1 < len(args):
             return ".k3s/kubeconfig" in args[index + 1]
     return False
+
+
+def named_contexts(args: list[str]) -> list[str]:
+    """--context(helm は --kube-context)で指定した名前をすべて返す。"""
+    contexts = []
+    for index, arg in enumerate(args):
+        if arg == "--":
+            break  # kubectl exec ... -- の後ろは、コンテナの中の命令
+        option, separator, value = arg.partition("=")
+        if option in CONTEXT_OPTIONS:
+            contexts.append(value if separator else "".join(args[index + 1:index + 2]))
+    return contexts
 
 
 def check_git(args: list[str]) -> str | None:

@@ -223,13 +223,13 @@ func (workload Workload) Status() WorkloadStatus {
 	return WorkloadProgressing
 }
 
-// InternalAddress は、クラスタ内のアドレス(<name>.<namespace>.svc.cluster.local)を返す。ポートが無ければ nil。
+// InternalAddress は、クラスタ内のアドレス(<name>.<namespace>.svc.<クラスタのドメイン>)を返す。ポートが無ければ nil。
 // ポートが無い Workload には Service を作らないので、届くアドレスが無い。保存せず、毎回組み立てる。
-func (workload Workload) InternalAddress() *string {
+func (workload Workload) InternalAddress(domain ClusterDomain) *string {
 	if !workload.record.HasPorts {
 		return nil
 	}
-	address := workload.record.Name + "." + workload.record.TenantID.Namespace() + ".svc.cluster.local"
+	address := workload.record.Name + "." + workload.record.TenantID.Namespace() + ".svc." + domain.value
 	return &address
 }
 

@@ -3,6 +3,8 @@ package config
 import (
 	"strings"
 	"testing"
+
+	runnermodel "github.com/launchs-org/runner/model"
 )
 
 // TestConfig_LoadRequiresSecrets は、接続文字列と鍵が無ければ起動を止めることを確かめる。
@@ -123,6 +125,23 @@ func TestConfig_LimitsInvalid(test *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestConfig_ClusterDomain は、CLUSTER_DOMAIN の既定と、不正な値を名前を出して断ることを確かめる。
+func TestConfig_ClusterDomain(test *testing.T) {
+	setRequiredEnv(test)
+	test.Setenv("CLUSTER_DOMAIN", "")
+	want, err := runnermodel.NewClusterDomain("cluster.local")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if cfg, err := Load(); err != nil || cfg.ClusterDomain != want {
+		test.Errorf("既定は cluster.local のはずが %v、%v でした", cfg.ClusterDomain, err)
+	}
+	test.Setenv("CLUSTER_DOMAIN", "http://cluster.local")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "CLUSTER_DOMAIN") {
+		test.Errorf("名前を出して失敗するはずが %v でした", err)
 	}
 }
 

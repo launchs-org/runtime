@@ -133,8 +133,8 @@ func TestWorkloadRepository_Create(test *testing.T) {
 	if got.Record().ID != want.ID || got.Name() != "api" || *got.Count() != 2 || got.SpecVersion() != 1 || !got.Record().CreatedAt.Equal(want.CreatedAt) {
 		test.Errorf("保存した値が読めるはずが %+v でした", got.Record())
 	}
-	if got.Status() != model.WorkloadProgressing || got.InternalAddress() == nil || got.ReadyCount() != 0 || len(got.Reasons()) != 0 {
-		test.Errorf("まだ見ていない状態のはずが %v、%v でした", got.Status(), got.InternalAddress())
+	if got.Status() != model.WorkloadProgressing || got.InternalAddress(model.ClusterDomain{}) == nil || got.ReadyCount() != 0 || len(got.Reasons()) != 0 {
+		test.Errorf("まだ見ていない状態のはずが %v、%v でした", got.Status(), got.InternalAddress(model.ClusterDomain{}))
 	}
 
 	spec, err := fixture.repo.GetSpec(test.Context(), workload.ID(), 1)

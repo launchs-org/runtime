@@ -370,6 +370,11 @@ tasks:
     cmds:
       - "{{.K3S_COMPOSE}} exec -T k3s kubectl {{.CLI_ARGS}}"
 
+  talos:up:
+    desc: 検証用の Talos(kubeconfig の admin@home-cluster)に、実行基盤をビルドして入れる。更新にも使う
+    cmds:
+      - sh deploy/talos/apply.sh
+
   k3s:logs:
     desc: 検証用の実行基盤のログを表示し続ける
     cmds:

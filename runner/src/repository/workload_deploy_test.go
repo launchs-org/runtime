@@ -59,11 +59,11 @@ func TestWorkloadRepository_Deploy(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if deployed.SpecVersion() != 2 || deployed.Record().Generation != 2 || deployed.InternalAddress() != nil {
+	if deployed.SpecVersion() != 2 || deployed.Record().Generation != 2 || deployed.InternalAddress(model.ClusterDomain{}) != nil {
 		test.Errorf("版 2、generation 2、ポートなしのはずが %+v でした", deployed.Record())
 	}
 	got, err := fixture.repo.Get(test.Context(), workload.ID())
-	if err != nil || got.SpecVersion() != 2 || got.InternalAddress() != nil || got.Record().Generation != 2 {
+	if err != nil || got.SpecVersion() != 2 || got.InternalAddress(model.ClusterDomain{}) != nil || got.Record().Generation != 2 {
 		test.Errorf("読み直しても版 2 でポートなしのはずが %+v、%v でした", got.Record(), err)
 	}
 	if countRows(test, fixture.db, "specs", "workload_id = ?", workload.ID().String()) != 2 {
@@ -176,7 +176,7 @@ func TestWorkloadRepository_RollbackTarget(test *testing.T) {
 		seen = spec
 		return target.Rollback(1, spec, time.Now())
 	})
-	if err != nil || rolled.SpecVersion() != 1 || rolled.InternalAddress() == nil || seen == nil || seen.Version != 1 || rolled.Record().Generation != 3 {
+	if err != nil || rolled.SpecVersion() != 1 || rolled.InternalAddress(model.ClusterDomain{}) == nil || seen == nil || seen.Version != 1 || rolled.Record().Generation != 3 {
 		test.Errorf("版 1(ポートあり)、generation 3 のはずが %+v、%v でした", rolled.Record(), err)
 	}
 	_, err = fixture.repo.Rollback(test.Context(), workload.ID(), 9, func(target *model.Workload, spec *model.SpecRecord) error {

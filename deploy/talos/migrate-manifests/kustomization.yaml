@@ -1,0 +1,7 @@
+# イメージ(launchs.invalid/...)は、apply.sh が、レジストリに置いたものの digest に替える
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: launchs-system
+resources:
+  - ../config
+  - ../../base/migrate-manifests

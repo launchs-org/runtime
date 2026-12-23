@@ -60,7 +60,7 @@ func TestWorkloadRepository_RollbackDuringDeploy(test *testing.T) {
 		}
 	}
 	got, err := fixture.repo.Get(test.Context(), workload.ID())
-	if err != nil || got.SpecVersion() != 1 || got.Record().Generation != 4 || got.InternalAddress() == nil {
+	if err != nil || got.SpecVersion() != 1 || got.Record().Generation != 4 || got.InternalAddress(model.ClusterDomain{}) == nil {
 		test.Errorf("デプロイ(版 3)の後に版 1 へ戻り、generation 4 のはずが %+v、%v でした", got.Record(), err)
 	}
 	if result := <-rolled; result.Record().Generation != 4 {
@@ -98,7 +98,7 @@ func TestWorkloadRepository_ScaleDuringRollback(test *testing.T) {
 			test.Fatal(err)
 		}
 	}
-	if result := <-scaled; result.SpecVersion() != 1 || result.InternalAddress() == nil || *result.Count() != 5 {
+	if result := <-scaled; result.SpecVersion() != 1 || result.InternalAddress(model.ClusterDomain{}) == nil || *result.Count() != 5 {
 		test.Errorf("台数の変更の応答は、巻き戻した後の版 1(ポートあり)、台数 5 のはずが %+v でした", result.Record())
 	}
 	got, _ := fixture.repo.Get(test.Context(), workload.ID())

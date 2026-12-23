@@ -45,14 +45,14 @@ func TestWorkload_Deploy(test *testing.T) {
 			test.Fatal(err)
 		}
 		record := workload.Record()
-		if record.SpecVersion != 4 || record.Generation != 2 || !record.UpdatedAt.Equal(later) || workload.InternalAddress() == nil {
+		if record.SpecVersion != 4 || record.Generation != 2 || !record.UpdatedAt.Equal(later) || workload.InternalAddress(ClusterDomain{}) == nil {
 			test.Errorf("版 4、generation 2、ポートありのはずが %+v でした", record)
 		}
 	})
 	test.Run("ポートの無い版にすると、internal_address が無くなる", func(test *testing.T) {
 		workload := NewWorkload("wl-1", "tenant-1", newTestRequest(test, "api", 1, []PortInput{{Name: "http", Port: 80, Protocol: "http"}}), testNow())
-		if err := workload.Deploy(publishedWith(test, 2, false), later); err != nil || workload.InternalAddress() != nil {
-			test.Errorf("アドレスが無くなるはずが %v、%v でした", err, workload.InternalAddress())
+		if err := workload.Deploy(publishedWith(test, 2, false), later); err != nil || workload.InternalAddress(ClusterDomain{}) != nil {
+			test.Errorf("アドレスが無くなるはずが %v、%v でした", err, workload.InternalAddress(ClusterDomain{}))
 		}
 	})
 	test.Run("削除中の Workload は断り、何も変えない", func(test *testing.T) {
@@ -86,7 +86,7 @@ func TestWorkload_Rollback(test *testing.T) {
 			test.Fatal(err)
 		}
 		record := workload.Record()
-		if record.SpecVersion != 1 || record.Generation != 3 || workload.InternalAddress() == nil {
+		if record.SpecVersion != 1 || record.Generation != 3 || workload.InternalAddress(ClusterDomain{}) == nil {
 			test.Errorf("版 1、generation 3、ポートありのはずが %+v でした", record)
 		}
 	})

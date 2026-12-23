@@ -21,7 +21,7 @@ configMapGenerator:
       - EGRESS_BLOCKED_CIDRS=10.42.0.0/16,10.43.0.0/16,172.28.0.0/16
       # 検証用の k3s は Traefik を kube-system に置く
       - INGRESS_NAMESPACE=kube-system
-      - LAUNCHS_API_URL=http://runner.launchs-system.svc.cluster.local:8080
+      - LAUNCHS_API_URL=http://runner.launchs-system.svc:8080
       - LAUNCHS_API_NAMESPACE=launchs-system
   - name: launchs-watcher
     literals:

@@ -31,6 +31,9 @@ type Config struct {
 	// 既定は空で、内部のアドレスには接続しない。
 	RegistryAllowedCIDRs []netip.Prefix
 
+	// ClusterDomain は、クラスタの中の DNS のドメイン(CLUSTER_DOMAIN)。internal_address に使う。
+	ClusterDomain runnermodel.ClusterDomain
+
 	// MaxLogFollows は、この runner で同時にできるログの追尾の数(MAX_LOG_FOLLOWS)。
 	MaxLogFollows int
 
@@ -77,6 +80,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.RegistryAllowedCIDRs = allowed
+	if cfg.ClusterDomain, err = runnermodel.NewClusterDomain(getEnv("CLUSTER_DOMAIN", "cluster.local")); err != nil {
+		return Config{}, fmt.Errorf("CLUSTER_DOMAIN: %w", err)
+	}
 	follows, err := positiveInt("MAX_LOG_FOLLOWS", 200)
 	if err != nil {
 		return Config{}, err

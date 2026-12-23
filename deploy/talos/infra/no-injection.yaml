@@ -1,0 +1,46 @@
+# クラスタの Datadog は、すべての Pod に計測の仕組みと hostPath を差し込む。そのままだと、Pod Security の baseline に断られて、
+# launchs の Pod も Tenant の Pod も1つも動かない。利用者のコンテナに、頼まれていないものを差し込まないためにも、外す目印を付ける。
+# Datadog の設定は、ほかのものと共用なので変えない。目印は Pod にだけ付くので、Deployment などの比較には影響しない
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: launchs-no-injection
+spec:
+  # 付けられないときは Pod を断る(差し込まれたまま動かさない)
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{metadata: Object.metadata{labels: {"admission.datadoghq.com/enabled": "false"}}}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: launchs-no-injection-tenants
+spec:
+  policyName: launchs-no-injection
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        app.kubernetes.io/managed-by: runner
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: launchs-no-injection-platform
+spec:
+  policyName: launchs-no-injection
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: ["launchs-infra", "launchs-ingress", "launchs-system"]

@@ -22,5 +22,5 @@ func (ctrl *WorkloadController) deploy(writer http.ResponseWriter, request *http
 		writeSpecError(request.Context(), writer, err, specFields{tooLarge: "env", image: "image"})
 		return
 	}
-	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload))
+	writeJSON(writer, http.StatusAccepted, newWorkloadResponse(workload, ctrl.domain))
 }

@@ -55,7 +55,7 @@ func TestLogController_Follow(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
-				Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}),
+				Volumes: NewVolumeController(nil), Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
 				Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(&fakeLogService{}, testCase.fake, time.Now),
 			})
 			server := httptest.NewUnstartedServer(router)
@@ -96,7 +96,7 @@ func TestLogController_Follow(test *testing.T) {
 func TestLogController_FollowHead(test *testing.T) {
 	// follow の手順が nil なので、呼んでしまえば panic する
 	router := NewRouter(NewHealthController(fakePinger{}, fakePinger{}), Access{Authenticator: fakeAuthenticator{validToken: testToken}}, Controllers{
-		Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}),
+		Tenants: NewTenantController(&fakeTenantService{}), Workloads: NewWorkloadController(&fakeWorkloadService{}, model.ClusterDomain{}),
 		Instances: NewInstanceController(&fakeInstanceService{}), Logs: NewLogController(&fakeLogService{}, nil, time.Now),
 	})
 	request := httptest.NewRequestWithContext(test.Context(), http.MethodHead, "/api/v1/workloads/01997a3e-0000-7000-8000-000000000001/logs?follow=true", nil)

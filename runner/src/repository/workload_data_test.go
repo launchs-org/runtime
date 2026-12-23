@@ -311,19 +311,19 @@ func TestWorkloadRepository_InternalAddress(test *testing.T) {
 		test.Fatal(err)
 	}
 	web, err := fixture.repo.Get(test.Context(), withPorts.ID())
-	if err != nil || web.InternalAddress() == nil || *web.InternalAddress() != "web."+tenant.ID().Namespace()+".svc.cluster.local" {
-		test.Errorf("ポートがあればアドレスが付くはずが %v、%v でした", web.InternalAddress(), err)
+	if err != nil || web.InternalAddress(model.ClusterDomain{}) == nil || *web.InternalAddress(model.ClusterDomain{}) != "web."+tenant.ID().Namespace()+".svc." {
+		test.Errorf("ポートがあればアドレスが付くはずが %v、%v でした", web.InternalAddress(model.ClusterDomain{}), err)
 	}
 	worker, err := fixture.repo.Get(test.Context(), id)
-	if err != nil || worker.InternalAddress() != nil {
-		test.Errorf("ポートが無ければ nil のはずが %v、%v でした", worker.InternalAddress(), err)
+	if err != nil || worker.InternalAddress(model.ClusterDomain{}) != nil {
+		test.Errorf("ポートが無ければ nil のはずが %v、%v でした", worker.InternalAddress(model.ClusterDomain{}), err)
 	}
 	page, err := fixture.repo.List(test.Context(), tenant.ID(), nil, 10, nil)
 	if err != nil || len(page) != 2 {
 		test.Fatalf("2件のはずが %d、%v でした", len(page), err)
 	}
 	for _, item := range page {
-		if (item.Name() == "web") != (item.InternalAddress() != nil) {
+		if (item.Name() == "web") != (item.InternalAddress(model.ClusterDomain{}) != nil) {
 			test.Errorf("一覧でも、%s のアドレスの有無が詳細と同じはずです", item.Name())
 		}
 	}
