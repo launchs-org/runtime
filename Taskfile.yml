@@ -366,6 +366,11 @@ tasks:
       - "{{.K3S_COMPOSE}} build runner"
       - "{{.K3S_COMPOSE}} build"
 
+  k3s:save:
+    desc: "ビルドしたイメージを1つのファイルにする(CI が、別の機械の E2E に渡す。例: task k3s:save -- images.tar.gz)"
+    cmds:
+      - docker save {{range splitList " " .PLATFORM_IMAGES}}{{$.K3S_PROJECT}}-{{.}} {{end}} | gzip -1 > {{.CLI_ARGS}}
+
   k3s:apply:
     desc: ビルドしたイメージと manifest(deploy/)で、検証用の k3s の中の実行基盤を入れ替える
     cmds:

@@ -113,7 +113,7 @@ jobs:
         run: task k3s:build
       - name: イメージをファイルにする
         if: steps.scope.outputs.tests != 'none'
-        run: docker save launchs-k3s-migrate launchs-k3s-runner launchs-k3s-reconciler launchs-k3s-watcher launchs-k3s-logger | gzip -1 > images.tar.gz
+        run: task k3s:save -- images.tar.gz
       - name: イメージを scan と e2e に渡す
         if: steps.scope.outputs.tests != 'none'
         uses: actions/upload-artifact@v4
