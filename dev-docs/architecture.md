@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-24 00:27 JST
+最終更新: 2026-12-24 20:42 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -57,6 +57,7 @@ deploy/                クラスタの中で動かす manifest(kustomize)。base
 fluent-bit/           各ノードでログを集める Fluent Bit の設定(fluent-bit.yaml)と manifest。deploy/base/services から読み込む
 e2e/                  E2E テスト(task e2e)
 tools/checks/         lint で確かめられない決まり(1文字の名前、ディレクトリの形、コメント、行数、テストの名前、サービスの足し忘れ、Dockerfile の形、列を書くサービス、文書の参照、カバレッジの下限)
+tools/e2e_shard.py    CI で同時に流す E2E の分け方
 tools/service_new.py  task service:new の本体(新しいサービスの骨組みと登録)
 dev-docs/             開発者向けドキュメント
   guide/              初めて加わる人向けの開発ガイド。code/ は task docs:code が作る関数の一覧
