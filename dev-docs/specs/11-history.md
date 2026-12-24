@@ -25,10 +25,10 @@
 |---|---|---|
 | migrate | `migrate/migration/00012_history.sql` | `workload_events`、`instance_exits` |
 | shared | `shared/kube/cache.go` | Pod の変化を渡す `HandlePods` |
-| watcher | `watcher/src/model/event.go`、`watcher/src/model/instance_exit.go` | 履歴を残すかの判断、終わった理由 |
-| watcher | `watcher/src/cluster/instance_exit.go` | 変化から終了を集める |
-| watcher | `watcher/src/repository/history.go` | 書き込みと、古いものの削除 |
-| watcher | `watcher/src/service/instance_exit.go`、`watcher/src/service/history_cleanup.go` | Step |
+| watcher | `watcher/src/workload/model/event.go`、`watcher/src/history/model/instance_exit.go` | 履歴を残すかの判断、終わった理由 |
+| watcher | `watcher/src/history/cluster/instance_exit.go` | 変化から終了を集める |
+| watcher | `watcher/src/workload/repository/event.go`、`watcher/src/history/repository/history.go` | 書き込みと、古いものの削除 |
+| watcher | `watcher/src/history/service/instance_exit.go`、`watcher/src/history/service/history_cleanup.go` | Step |
 | runner | 各層の `history.go` | 2 つの一覧の API |
 
 ## 受け入れ条件

@@ -1,6 +1,6 @@
 # 6. 変更の作り方
 
-最終更新: 2026-12-24 21:11 JST
+最終更新: 2026-12-24 21:30 JST
 
 [← コーディング規約](05-coding.md) | [目次](README.md) | [次: テストと検証 →](07-testing.md)
 
@@ -77,9 +77,9 @@ manifest が変わると、**すでに動いている Workload がローリン�
 ## 状態や理由を足す
 
 1. `shared/model/workload.go`: 名前(と、理由なら並び順)
-2. `watcher/src/cluster/workload_pod.go`: Kubernetes の言葉から変える
-3. `watcher/src/model/reasons.go`: 決まった日本語の文。Kubernetes の文をそのまま出さない
-4. `watcher/src/model/judge.go`: 判断が変わるなら
+2. `watcher/src/workload/cluster/workload_pod.go`: Kubernetes の言葉から変える
+3. `watcher/src/workload/model/reasons.go`: 決まった日本語の文。Kubernetes の文をそのまま出さない
+4. `watcher/src/workload/model/judge.go`: 判断が変わるなら
 5. `runner/docs/openapi.yaml`
 
 ## 環境変数を足す
@@ -90,7 +90,7 @@ manifest が変わると、**すでに動いている Workload がローリン�
 
 ## 定期の仕事を足す
 
-reconciler か watcher の `service/` に、`Name()` と `Run(ctx)` を持つ `Step` を作り、`wire.go` の `steps` に足す。1 つの失敗で他を止めず、失敗は集めて返す(`watcher/src/service/workload.go` が見本)。
+reconciler の `service/` か、watcher の機能の `service/`(`watcher/src/route/service` など)に、`Name()` と `Run(ctx)` を持つ `Step` を作り、`wire.go` の `steps` に足す。1 つの失敗で他を止めず、失敗は集めて返す(`watcher/src/workload/service/workload.go` が見本)。
 
 ## サービスを足す
 

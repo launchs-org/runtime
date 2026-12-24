@@ -39,10 +39,10 @@ PaaS が Tenant(= namespace)を作り、上限を変え、中身ごと消せる�
 | reconciler cluster | `reconciler/src/cluster` の tenant.go、tenant_manifest.go | namespace、NetworkPolicy、ResourceQuota の manifest の組み立て(層の規則で、`model` は `k8s.io` を使えないので、cluster に置く)とハッシュ、get、create、update、delete |
 | reconciler repository | `reconciler/src/repository` の tenant.go | `tenants` の読み出し(列は書かない) |
 | reconciler config | `reconciler/src/config` | `EGRESS_BLOCKED_CIDRS`(必須)、`INGRESS_NAMESPACE`(必須) |
-| watcher model | `watcher/src/model` の tenant_status.go | 状態の判断(`Judge`): namespace、ResourceQuota、NetworkPolicy の有無と phase から `creating` か `ready` と理由 |
-| watcher service | `watcher/src/service` の tenant.go | Step `tenant`: 状態を DB に書き戻す。削除中で namespace が無ければ行を消す |
-| watcher cluster | `watcher/src/cluster` の tenant.go | namespace、ResourceQuota、NetworkPolicy の読み出し |
-| watcher repository | `watcher/src/repository` の tenant.go | `status` と `reason` の書き込み(watcher が書く列だけ)、行の削除 |
+| watcher model | `watcher/src/tenant/model` の tenant_status.go | 状態の判断(`Judge`): namespace、ResourceQuota、NetworkPolicy の有無と phase から `creating` か `ready` と理由 |
+| watcher service | `watcher/src/tenant/service` の tenant.go | Step `tenant`: 状態を DB に書き戻す。削除中で namespace が無ければ行を消す |
+| watcher cluster | `watcher/src/tenant/cluster` の tenant.go | namespace、ResourceQuota、NetworkPolicy の読み出し |
+| watcher repository | `watcher/src/tenant/repository` の tenant.go | `status` と `reason` の書き込み(watcher が書く列だけ)、行の削除 |
 | 検証用の環境 | `compose.k3s.yaml` | Docker のネットワークを `172.28.0.0/16` に固定。`EGRESS_BLOCKED_CIDRS`、`INGRESS_NAMESPACE`、`RECONCILE_INTERVAL` |
 | E2E | `e2e` の tenant_test.go と補助 | Tenant を作って消す関数(`createTenant`、`deleteTenant`、`waitTenantReady`)、下の E2E |
 | ドキュメント | `openapi.yaml`、`api.http`、`architecture.md`、`memory.md`、`testing.md`、`plan.md` | API と実装の突き合わせ、サービスの表 |

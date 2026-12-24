@@ -1,6 +1,6 @@
 # 4. アーキテクチャ
 
-最終更新: 2026-12-24 00:27 JST
+最終更新: 2026-12-24 21:30 JST
 
 [← ファイルの場所](03-repository.md) | [目次](README.md) | [次: コーディング規約 →](05-coding.md)
 
@@ -69,10 +69,10 @@ flowchart TD
 
 | 順 | 場所 | すること |
 |---|---|---|
-| 1 | `watcher/src/service/workload.go` の `observe` | Workload を 1 つずつ見る |
-| 2 | `watcher/src/cluster/workload.go` | Deployment と Pod を読み、Kubernetes の言葉を実行基盤の言葉に直す |
-| 3 | `watcher/src/model/judge.go` の `Judge` | 状態を決める。DB も Kubernetes も触らない純粋な関数で、時刻も引数 |
-| 4 | `watcher/src/repository/workload.go` | 変わったときだけ、状態の列を書く |
+| 1 | `watcher/src/workload/service/workload.go` の `observe` | Workload を 1 つずつ見る |
+| 2 | `watcher/src/workload/cluster/workload.go` | Deployment と Pod を読み、Kubernetes の言葉を実行基盤の言葉に直す |
+| 3 | `watcher/src/workload/model/judge.go` の `Judge` | 状態を決める。DB も Kubernetes も触らない純粋な関数で、時刻も引数 |
+| 4 | `watcher/src/workload/repository/workload.go` | 変わったときだけ、状態の列を書く |
 
 `reconciler` と `watcher` の繰り返しは `shared/service/loop.go` の `Loop` で、仕事は `Step` として足す。
 

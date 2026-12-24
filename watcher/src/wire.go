@@ -15,10 +15,26 @@ import (
 	"github.com/launchs-org/shared/kube"
 	"github.com/launchs-org/shared/service"
 	"github.com/launchs-org/shared/telemetry"
+	apikeycluster "github.com/launchs-org/watcher/api_key/cluster"
+	apikeyrepository "github.com/launchs-org/watcher/api_key/repository"
+	apikeyservice "github.com/launchs-org/watcher/api_key/service"
 	"github.com/launchs-org/watcher/cluster"
 	"github.com/launchs-org/watcher/config"
-	"github.com/launchs-org/watcher/repository"
-	watcherservice "github.com/launchs-org/watcher/service"
+	historycluster "github.com/launchs-org/watcher/history/cluster"
+	historyrepository "github.com/launchs-org/watcher/history/repository"
+	historyservice "github.com/launchs-org/watcher/history/service"
+	routecluster "github.com/launchs-org/watcher/route/cluster"
+	routerepository "github.com/launchs-org/watcher/route/repository"
+	routeservice "github.com/launchs-org/watcher/route/service"
+	tenantcluster "github.com/launchs-org/watcher/tenant/cluster"
+	tenantrepository "github.com/launchs-org/watcher/tenant/repository"
+	tenantservice "github.com/launchs-org/watcher/tenant/service"
+	volumecluster "github.com/launchs-org/watcher/volume/cluster"
+	volumerepository "github.com/launchs-org/watcher/volume/repository"
+	volumeservice "github.com/launchs-org/watcher/volume/service"
+	workloadcluster "github.com/launchs-org/watcher/workload/cluster"
+	workloadrepository "github.com/launchs-org/watcher/workload/repository"
+	workloadservice "github.com/launchs-org/watcher/workload/service"
 )
 
 // verifyTimeout は、起動時の、クラスタの ID の取得と DB との照合に待つ上限。
@@ -96,22 +112,22 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 		return nil, err
 	}
 	changes, exitChanges := service.NewQueue(), service.NewQueue()
-	exits := watcherservice.NewExitQueue(exitChanges)
+	exits := historyservice.NewExitQueue(exitChanges)
 	clusterClient.NotifyChanges(changes)
-	clusterClient.HandlePods(cluster.NewExitCollector(now, exits))
-	historyRepository := repository.NewHistoryRepository(db)
+	clusterClient.HandlePods(historycluster.NewExitCollector(now, exits))
+	historyRepository := historyrepository.NewHistoryRepository(db)
 	steps := []service.Step{
-		watcherservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient),
+		tenantservice.NewTenantStep(tenantrepository.NewTenantRepository(db), tenantcluster.NewClient(clusterClient.Client)),
 		// Route の行が残っている間は、向け先の Workload の行を消せないので、先に動かす
-		watcherservice.NewRouteStep(repository.NewRouteRepository(db), clusterClient),
-		watcherservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, now),
-		watcherservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, now),
-		watcherservice.NewAPIKeyStep(repository.NewAPIKeyRepository(db), clusterClient, now),
-		watcherservice.NewVolumeStep(repository.NewVolumeRepository(db), clusterClient),
-		watcherservice.NewHistoryCleanupStep(historyRepository, cfg.HistoryRetention, now),
+		routeservice.NewRouteStep(routerepository.NewRouteRepository(db), routecluster.NewClient(clusterClient.Client)),
+		workloadservice.NewWorkloadStep(workloadrepository.NewWorkloadRepository(db), workloadcluster.NewClient(clusterClient.Client), now),
+		workloadservice.NewJobStep(workloadrepository.NewWorkloadRepository(db), workloadcluster.NewClient(clusterClient.Client), now),
+		apikeyservice.NewAPIKeyStep(apikeyrepository.NewAPIKeyRepository(db), apikeycluster.NewClient(clusterClient.Client), now),
+		volumeservice.NewVolumeStep(volumerepository.NewVolumeRepository(db), volumecluster.NewClient(clusterClient.Client)),
+		historyservice.NewHistoryCleanupStep(historyRepository, cfg.HistoryRetention, now),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Watch(changes).Instrument(monitoring.TracerProvider())
-	exitSteps := []service.Step{watcherservice.NewInstanceExitStep(historyRepository, exits)}
+	exitSteps := []service.Step{historyservice.NewInstanceExitStep(historyRepository, exits)}
 	exitLoop := service.NewLoop(serviceName, clusterClient, clusterRepository, exitSteps, cfg.Interval).Watch(exitChanges).Instrument(monitoring.TracerProvider())
 	return &application{telemetry: monitoring, leader: leader, loop: loop, exitLoop: exitLoop, cluster: clusterClient}, nil
 }

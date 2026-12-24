@@ -41,14 +41,17 @@ runner/
   Dockerfile
   docs/openapi.yaml   API 仕様(新しい設計の全体。まだ一部しか実装していない)
   docs/api.http       REST Client 用リクエスト(実装済みの API だけ)
-  src/                main.go / wire.go / healthcheck.go / config / model / controller / service / registry(イメージの digest への固定) / repository / cluster(Instance の読み出し)
-                      base(どの機能も使う部品: rule、web、table) / volume(機能ごとに分けたもの。controller、service、model、repository)
+  src/                main.go / wire.go / healthcheck.go / config / controller(登録、認証、healthz) / registry(イメージの digest への固定) / cluster(接続)
+                      tenant / workload / volume / route / history / log / api_key(機能ごと。中を controller、service、model、repository、cluster に分ける)
+                      base(どの機能も使う部品: rule、web、table、auth) / crosstest(2 つ以上の機能にまたがるテスト)
 reconciler/
   Dockerfile / docs/
   src/                main.go / wire.go / healthcheck.go / config / model(Tenant と通信の制限の決まり、反映する Workload と Spec の復元) / service(Step) / repository(読むだけ) / cluster(manifest の組み立てと、作る、置き換える、消す)
 watcher/
   Dockerfile / docs/
-  src/                main.go / wire.go / healthcheck.go / config / model(Tenant と Workload の状態の判断) / service(Step) / repository(状態の書き込み) / cluster(読むだけ)
+  src/                main.go / wire.go / healthcheck.go / config / cluster(接続)
+                      tenant / workload / volume / route / history / api_key(機能ごと。中を service(Step)、model(状態の判断)、repository(状態の書き込み)、cluster(読むだけ)に分ける)
+                      base(どの機能も使う部品: rule、table、pod、fixture) / crosstest(2 つ以上の機能にまたがるテスト)
 logger/
   Dockerfile / docs/
   src/                main.go / wire.go / healthcheck.go / config / model(受け取った1件の検証、切り詰め、日ごとのパーティション) / controller(POST /ingest、/healthz) / service(書き込み、片付けの Step) / repository(まとめて挿入、パーティション、片付け)
