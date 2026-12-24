@@ -1,6 +1,6 @@
 # 9. 環境と設定
 
-最終更新: 2026-12-23 15:26 JST
+最終更新: 2026-12-24 21:11 JST
 
 [← ブランチから PR まで](08-workflow.md) | [目次](README.md) | [次: 本番に出す →](10-production.md)
 
@@ -58,7 +58,7 @@ INGRESS_NAMESPACE=
 
 ## ホストで直接動かす
 
-デバッガを使いたいときなど。設定は `.env` から読まれ、つながる先は普段の環境と違うことがある(こちらはシェルの `KUBECONFIG` に従い、`KUBECONFIG_PATH` は見ない)。起動のログの「Kubernetes 接続先」を見る。
+デバッガを使いたいときなど。設定は根の `.env` と、そのサービスの `.env` から読まれ、つながる先は普段の環境と違うことがある(こちらはシェルの `KUBECONFIG` に従い、`KUBECONFIG_PATH` は見ない)。起動のログの「Kubernetes 接続先」を見る。
 
 ```sh
 task runner:run      # reconciler:run、watcher:run、migrate:run もある
@@ -67,6 +67,8 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 ## 環境変数
 
 「必須」は、無いとサービスが起動しない。compose が値を渡すものもある。
+
+普段の環境(`task up`)では、必須のものと鍵はリポジトリの根の `.env` に、既定値のあるものを変えたいときは、そのサービスの `.env`(`runner/.env` など)に書く。どちらも Git には入らない。`KUBE_CONTEXT` は全サービスで同じにするので、既定値はあるが根の `.env` に書く。効かない場所に書いた設定があると、`task up` が名前を出して止まる(`tools/check_env.py`)。
 
 ### 共通
 

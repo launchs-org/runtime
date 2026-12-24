@@ -64,9 +64,11 @@ def register(root, name):
     text = read(path)
     block = (
         f"\n  # TODO: {name} の役割を書く\n  {name}:\n    <<: *platform\n    build:\n      context: .\n"
-        f"      dockerfile: {name}/Dockerfile\n    environment:\n      <<: *platform-environment\n"
+        f"      dockerfile: {name}/Dockerfile\n    env_file:\n      - path: {name}/.env\n        required: false\n"
+        "    environment: *platform-environment\n"
     )
-    anchor = "      WATCH_INTERVAL: ${WATCH_INTERVAL:-3s}\n"
+    # watcher の定義の最後
+    anchor = "      - path: watcher/.env\n        required: false\n    environment: *platform-environment\n"
     write(path, insert_after(text, anchor, block))
 
     path = os.path.join(root, "deploy", "base", "system", "service-accounts.yaml")
@@ -83,11 +85,12 @@ def register(root, name):
     text = text.replace("[migrate, runner, reconciler, watcher, logger]", f"[migrate, runner, reconciler, watcher, logger, {name}]")
     text = insert_after(text, "  PLATFORM_IMAGES: migrate runner reconciler watcher logger", f" {name}")
     text = insert_after(text, "app.kubernetes.io/name in (runner,reconciler,watcher,logger", f",{name}")
-    run_task = (
-        f"\n  {name}:run:\n    desc: {name} をホスト上で直接実行(開発用)\n    deps: [migrate:run]\n    dir: {name}/src\n"
-        '    env:\n      DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"\n    cmds:\n      - go run .\n'
-    )
-    anchor = '  watcher:run:\n    desc: watcher をホスト上で直接実行(開発用)\n    deps: [migrate:run]\n    dir: watcher/src\n    env:\n      DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"\n    cmds:\n      - go run .\n'
+    # watcher の定義を写して、名前だけを変える(文を2か所に書くと、Taskfile を直したときに合わなくなるため)
+    found = re.search(r"  watcher:run:\n(?:    .*\n)+", text)
+    if not found:
+        raise SystemExit("登録の場所が見つかりません: watcher:run")
+    anchor = found.group(0)
+    run_task = "\n" + anchor.replace("watcher", name)
     write(path, insert_after(text, anchor, run_task))
 
     path = os.path.join(root, "dev-docs", "architecture.md")

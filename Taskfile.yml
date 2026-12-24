@@ -64,6 +64,8 @@ tasks:
   up:
     desc: すべてのサービスをビルドして起動
     cmds:
+      # 効かない場所に書いた設定(隔離や接続先など)に気づかないまま起動しない
+      - python3 tools/check_env.py
       # コードの変更が反映されるように毎回ビルドする
       - docker compose build
       # 作り方の移行(migrate-manifests)の間、古いものを動かしたままにしない。利用者の Workload は動き続ける
@@ -288,6 +290,8 @@ tasks:
     desc: runner をホスト上で直接実行(開発用)
     deps: [migrate:run]
     dir: runner/src
+    # compose と同じ、そのサービスだけの設定(無くてもよい)
+    dotenv: ["{{.ROOT_DIR}}/runner/.env"]
     env:
       DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
       PAAS_API_KEY: "{{.LOCAL_PAAS_API_KEY}}"
@@ -298,6 +302,8 @@ tasks:
     desc: reconciler をホスト上で直接実行(開発用)
     deps: [migrate:run]
     dir: reconciler/src
+    # compose と同じ、そのサービスだけの設定(無くてもよい)
+    dotenv: ["{{.ROOT_DIR}}/reconciler/.env"]
     env:
       DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
     cmds:
@@ -307,6 +313,8 @@ tasks:
     desc: watcher をホスト上で直接実行(開発用)
     deps: [migrate:run]
     dir: watcher/src
+    # compose と同じ、そのサービスだけの設定(無くてもよい)
+    dotenv: ["{{.ROOT_DIR}}/watcher/.env"]
     env:
       DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
     cmds:
@@ -316,6 +324,8 @@ tasks:
     desc: logger をホスト上で直接実行(開発用)
     deps: [migrate:run]
     dir: logger/src
+    # compose と同じ、そのサービスだけの設定(無くてもよい)
+    dotenv: ["{{.ROOT_DIR}}/logger/.env"]
     env:
       DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
     cmds:
@@ -355,6 +365,11 @@ tasks:
       # 同時に始めると、キャッシュが溜まる前に同じものをコンパイルして遅くなる(冷えた状態で 347 秒 → 約 170 秒)
       - "{{.K3S_COMPOSE}} build runner"
       - "{{.K3S_COMPOSE}} build"
+
+  k3s:save:
+    desc: "ビルドしたイメージを1つのファイルにする(CI が、別の機械の E2E に渡す。例: task k3s:save -- images.tar.gz)"
+    cmds:
+      - docker save {{range splitList " " .PLATFORM_IMAGES}}{{$.K3S_PROJECT}}-{{.}} {{end}} | gzip -1 > {{.CLI_ARGS}}
 
   k3s:apply:
     desc: ビルドしたイメージと manifest(deploy/)で、検証用の k3s の中の実行基盤を入れ替える

@@ -38,7 +38,7 @@
 | 順番 | 中身 | 減らすもの |
 |---|---|---|
 | 1 | 登録の表: 機能の controller が、パス、処理、Workload の鍵で使うときの権限の一覧を返し、`router.go` は並べるだけにする。権限を書かなければ PaaS の鍵だけ。エラーの code への対応も機能の側に置く | `router.go`、`access.go`、`error.go` |
-| 2 | 設定: 既定値のある環境変数は `config.go` だけに書き、compose と Taskfile には書かない(必須のものと、検証用に値を変えるものだけを書く) | `compose.yaml`、`compose.k3s.yaml`、`Taskfile.yml` |
+| 2 | (済み。手元で変えるときは `<サービス>/.env`)設定: 既定値のある環境変数は `config.go` だけに書き、compose と Taskfile には書かない(必須のものと、検証用に値を変えるものだけを書く) | `compose.yaml`、`compose.k3s.yaml`、`Taskfile.yml` |
 | 3 | Volume を `runner/src/volume/` に移す(試し) | 読む量、確かめる範囲 |
 | 4 | 残りを移す(route、log、history、job、api_key、tenant、workload)。reconciler と watcher も同じ分け方にする | 同上 |
 | 5 | service と model に残る Kubernetes の言葉を、実行基盤の言葉に直す | 別の基盤で動かすときに変える所 |
