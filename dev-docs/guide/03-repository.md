@@ -1,6 +1,6 @@
 # 3. ファイルの場所
 
-最終更新: 2026-12-24 00:27 JST
+最終更新: 2026-12-24 21:30 JST
 
 [← 環境を作る](02-setup.md) | [目次](README.md) | [次: アーキテクチャ →](04-architecture.md)
 
@@ -97,8 +97,8 @@ runner/
 | Pod の作り方 | `reconciler/src/cluster/workload_manifest.go` |
 | 反映の順番 | `reconciler/src/cluster/workload.go`、`reconciler/src/cluster/workload_create.go`、`reconciler/src/cluster/workload_replace.go` |
 | Tenant の通信の制限 | `reconciler/src/cluster/tenant_manifest.go`、`reconciler/src/model/tenant.go` |
-| `running` や `degraded` の判断 | `watcher/src/model/judge.go` |
-| 失敗の理由 | `watcher/src/model/reasons.go`(判断)、`watcher/src/cluster/workload_pod.go`(Pod からの読み取り) |
+| `running` や `degraded` の判断 | `watcher/src/workload/model/judge.go` |
+| 失敗の理由 | `watcher/src/workload/model/reasons.go`(判断)、`watcher/src/workload/cluster/workload_pod.go`(Pod からの読み取り) |
 | ログの集め方 | `fluent-bit/fluent-bit.yaml` |
 | ログの受け取りと片付け | `logger/src/controller/ingest.go`、`logger/src/service/maintenance.go` |
 | テーブル | `migrate/migration/` に SQL を足す |

@@ -9,7 +9,7 @@ import (
 )
 
 // Client は watcher の Kubernetes クライアント。
-// namespace や Deployment などを読む操作は、段階 1 以降でここに足す。
+// ここは接続だけで、読む操作は、機能ごとの cluster に置く。
 type Client struct {
 	*kube.Client
 }
