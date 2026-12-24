@@ -1,4 +1,8 @@
 # ローカル開発用の構成(backend はここにサービスを追加する)
+#
+# environment に書くのは、必須のものと、compose のために値を変えるものだけ。既定値のある設定は、各サービスの src/config/config.go だけに書く
+# (2か所に書くと、片方の直し忘れで値が食い違うため)。手元で変えたいときは <サービス>/.env に書く(無くてもよく、Git には入らない)。
+# 1つのファイルを全部のサービスに渡さないのは、使わない秘密の値まで届くため。
 name: launchs
 
 # 実行基盤のサービスで共通の設定(YAML のアンカーで使い回す)
@@ -62,6 +66,9 @@ services:
     build:
       context: .
       dockerfile: runner/Dockerfile
+    env_file:
+      - path: runner/.env
+        required: false
     environment:
       <<: *platform-environment
       # コンテナの外から届くように全インターフェースで待ち受ける
@@ -71,27 +78,6 @@ services:
       # 秘密の値(Spec の secret: true)を暗号化する鍵。base64 で 32 バイト(例: openssl rand -base64 32)。
       # 秘密の値なので既定値を持たせない。.env に書かないと runner は起動しない(reconciler も同じ値を使う)
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
-      # PaaS が指定できる値の上限(dev-docs/concepts.md)。空なら既定値
-      REGISTRY_ALLOWED_CIDRS: ${REGISTRY_ALLOWED_CIDRS:-}
-      MAX_COUNT: ${MAX_COUNT:-}
-      MAX_CPU_MILLIS: ${MAX_CPU_MILLIS:-}
-      MAX_MEMORY_MIB: ${MAX_MEMORY_MIB:-}
-      MAX_EPHEMERAL_STORAGE_MIB: ${MAX_EPHEMERAL_STORAGE_MIB:-}
-      MAX_DEPLOY_TIMEOUT_SECONDS: ${MAX_DEPLOY_TIMEOUT_SECONDS:-}
-      CLUSTER_DOMAIN: ${CLUSTER_DOMAIN:-}
-      MAX_LOG_FOLLOWS: ${MAX_LOG_FOLLOWS:-}
-      # Workload の鍵1つが、1 秒に呼べる回数と、一度に呼べる回数。空なら既定値(5 と 10)
-      WORKLOAD_KEY_RATE_LIMIT: ${WORKLOAD_KEY_RATE_LIMIT:-}
-      WORKLOAD_KEY_RATE_BURST: ${WORKLOAD_KEY_RATE_BURST:-}
-      MAX_JOB_RETRIES: ${MAX_JOB_RETRIES:-}
-      MAX_VOLUME_GIB: ${MAX_VOLUME_GIB:-}
-      MAX_JOB_TIMEOUT_SECONDS: ${MAX_JOB_TIMEOUT_SECONDS:-}
-      # Tenant の quota を省いたときの既定値。空なら既定値
-      DEFAULT_QUOTA_CPU_MILLIS: ${DEFAULT_QUOTA_CPU_MILLIS:-}
-      DEFAULT_QUOTA_MEMORY_MIB: ${DEFAULT_QUOTA_MEMORY_MIB:-}
-      DEFAULT_QUOTA_EPHEMERAL_STORAGE_MIB: ${DEFAULT_QUOTA_EPHEMERAL_STORAGE_MIB:-}
-      DEFAULT_QUOTA_VOLUME_GIB: ${DEFAULT_QUOTA_VOLUME_GIB:-}
-      DEFAULT_QUOTA_WORKLOADS: ${DEFAULT_QUOTA_WORKLOADS:-}
     ports:
       # ホストからのみアクセスできるようにする
       - "127.0.0.1:${RUNNER_PORT:-8080}:8080"
@@ -102,9 +88,11 @@ services:
     build:
       context: .
       dockerfile: reconciler/Dockerfile
+    env_file:
+      - path: reconciler/.env
+        required: false
     environment: &reconciler-environment
       <<: *platform-environment
-      RECONCILE_INTERVAL: ${RECONCILE_INTERVAL:-3s}
       # Tenant から出る通信で塞ぐ範囲と、Ingress コントローラーの namespace。クラスタごとに違うので、
       # 既定値を持たせない。.env に書かないと、reconciler は起動しない(穴が開いたまま動かないようにするため)。
       # 検証用の k3s(task k3s:up)は compose.k3s.yaml が値を渡す
@@ -117,19 +105,6 @@ services:
       LAUNCHS_API_NAMESPACE: ${LAUNCHS_API_NAMESPACE:-}
       # 秘密の値を復号する鍵。runner と同じ値にする。秘密の値なので既定値を持たせない(.env に書かないと起動しない)
       SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
-      # 利用者のコンテナを隔離するための RuntimeClass(gVisor など)の名前。空なら隔離せずに動かす(起動時に警告を出す)
-      RUNTIME_CLASS_NAME: ${RUNTIME_CLASS_NAME:-}
-      STORAGE_CLASS_NAME: ${STORAGE_CLASS_NAME:-}
-      SHARED_STORAGE_CLASS_NAME: ${SHARED_STORAGE_CLASS_NAME:-}
-      # Route の Ingress の種類(IngressClass の名前)。空ならクラスタの既定
-      INGRESS_CLASS_NAME: ${INGRESS_CLASS_NAME:-}
-      # DB に行の無いものと、古い版の ConfigMap と Secret を片付ける間隔と、残す版の数
-      CLEANUP_INTERVAL: ${CLEANUP_INTERVAL:-}
-      SPEC_HISTORY_LIMIT: ${SPEC_HISTORY_LIMIT:-}
-      # Tenant の Pod の数の上限(ResourceQuota の pods)。空なら既定値(50)
-      MAX_PODS_PER_TENANT: ${MAX_PODS_PER_TENANT:-}
-      # 作り方の移行で、一度に置き換える Workload の数。空なら既定値(5)
-      MANIFEST_MIGRATION_PARALLEL: ${MANIFEST_MIGRATION_PARALLEL:-}
 
   # 作り方(manifest の組み立て方)が変わった Workload を、少しずつ置き換えて終了する。migrate の後、他のサービスより先に1回だけ動かす。
   # 古い reconciler が動いていると失敗するので、先に止める(task up と task k3s:up は止めてから動かす)
@@ -143,6 +118,10 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    # reconciler と同じ設定で作る(違うと、作ったものを reconciler がまた置き換える)
+    env_file:
+      - path: reconciler/.env
+        required: false
     environment: *reconciler-environment
     volumes:
       - ${KUBECONFIG_PATH:-${HOME}/.kube/config}:/kube/config:ro
@@ -153,11 +132,10 @@ services:
     build:
       context: .
       dockerfile: watcher/Dockerfile
-    environment:
-      <<: *platform-environment
-      # 状態の履歴と、終わった Instance の記録を残す日数。空なら既定値(30)
-      EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-}
-      WATCH_INTERVAL: ${WATCH_INTERVAL:-3s}
+    env_file:
+      - path: watcher/.env
+        required: false
+    environment: *platform-environment
 
   # 各ノードの Fluent Bit からコンテナのログを受け取って DB に書く(dev-docs/concepts.md の「ログ」)。
   # Kubernetes は使わないので、kubeconfig は渡さない(x-platform を使わない)
@@ -171,14 +149,14 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
+    env_file:
+      - path: logger/.env
+        required: false
     environment:
       DATABASE_URL: postgres://runner:runner@postgres:5432/runner?sslmode=disable
       ADDR: 0.0.0.0:8080
       # Fluent Bit が Authorization で送る鍵(32 文字以上)。秘密の値なので既定値を持たせない(.env に書かないと起動しない)
       LOGGER_INGEST_KEY: ${LOGGER_INGEST_KEY:-}
-      # 1行の長さの上限(バイト)と、ログの保存期間(日)。空なら既定値
-      LOG_MAX_LINE_BYTES: ${LOG_MAX_LINE_BYTES:-}
-      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-}
     ports:
       # ホストの外には公開しない(受け取りは鍵で守るが、Fluent Bit とホストからだけ届けばよい)
       - "127.0.0.1:${LOGGER_PORT:-8081}:8080"

@@ -288,6 +288,8 @@ tasks:
     desc: runner をホスト上で直接実行(開発用)
     deps: [migrate:run]
     dir: runner/src
+    # compose と同じ、そのサービスだけの設定(無くてもよい)
+    dotenv: ["{{.ROOT_DIR}}/runner/.env"]
     env:
       DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
       PAAS_API_KEY: "{{.LOCAL_PAAS_API_KEY}}"
@@ -298,6 +300,8 @@ tasks:
     desc: reconciler をホスト上で直接実行(開発用)
     deps: [migrate:run]
     dir: reconciler/src
+    # compose と同じ、そのサービスだけの設定(無くてもよい)
+    dotenv: ["{{.ROOT_DIR}}/reconciler/.env"]
     env:
       DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
     cmds:
@@ -307,6 +311,8 @@ tasks:
     desc: watcher をホスト上で直接実行(開発用)
     deps: [migrate:run]
     dir: watcher/src
+    # compose と同じ、そのサービスだけの設定(無くてもよい)
+    dotenv: ["{{.ROOT_DIR}}/watcher/.env"]
     env:
       DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
     cmds:
@@ -316,6 +322,8 @@ tasks:
     desc: logger をホスト上で直接実行(開発用)
     deps: [migrate:run]
     dir: logger/src
+    # compose と同じ、そのサービスだけの設定(無くてもよい)
+    dotenv: ["{{.ROOT_DIR}}/logger/.env"]
     env:
       DATABASE_URL: "{{.LOCAL_DATABASE_URL}}"
     cmds:

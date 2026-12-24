@@ -1,6 +1,6 @@
 # 6. 変更の作り方
 
-最終更新: 2026-12-24 00:27 JST
+最終更新: 2026-12-24 21:11 JST
 
 [← コーディング規約](05-coding.md) | [目次](README.md) | [次: テストと検証 →](07-testing.md)
 
@@ -84,9 +84,9 @@ manifest が変わると、**すでに動いている Workload がローリン�
 
 ## 環境変数を足す
 
-1. そのサービスの `src/config/config.go`。秘密の値には既定値を持たせず、無ければ起動を止める
-2. `compose.yaml`(検証環境で値が違うなら `deploy/k3s/config` も。秘密の値なら `deploy/base/services` と `Taskfile.yml` の `k3s:apply` も)
-3. [環境と設定](09-environments.md#環境変数)の表と、ルートの `README.md` の表
+1. そのサービスの `src/config/config.go`。既定値はここだけに書く。秘密の値には既定値を持たせず、無ければ起動を止める
+2. 既定値の無い(必須の)ものだけ `compose.yaml`(検証環境で値が違うなら `deploy/k3s/config` も。秘密の値なら `deploy/base/services` と `Taskfile.yml` の `k3s:apply` も)
+3. [環境と設定](09-environments.md#環境変数)の表(必須のものは、ルートの `README.md` の表も)
 
 ## 定期の仕事を足す
 
