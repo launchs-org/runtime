@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-24 21:55 JST
+最終更新: 2026-12-24 21:59 JST
 
 [← コードの索引](README.md)
 
@@ -769,6 +769,7 @@ Workload(job、鍵、古い版の片付けを含む) を Kubernetes に反映す
 | `NewJobStep` | 関数 | JobStep を作る |
 | `JobStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
 | `JobStep.Run` | メソッド | すべての job を反映する |
+| `JobStep.forgetRemoved` | メソッド | DB に行がもう無い job を、確かめ済みの記録から除く |
 | `JobStep.reconcile` | メソッド | 1つの job を反映する |
 
 ### [manifest_migration.go](../../../reconciler/src/workload/service/manifest_migration.go)

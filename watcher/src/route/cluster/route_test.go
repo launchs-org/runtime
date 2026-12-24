@@ -23,11 +23,11 @@ func TestClient_ObserveRoute(test *testing.T) {
 		name        string
 		labels      map[string]string
 		annotations map[string]string
-		want        model.IngressObservation
+		want        model.RouteObservation
 	}{
-		{name: "世代を読む", labels: owned, annotations: map[string]string{sharedmodel.AnnotationRouteGeneration: "3"}, want: model.IngressObservation{Found: true, Generation: 3}},
-		{name: "注釈が無ければ 0", labels: owned, want: model.IngressObservation{Found: true}},
-		{name: "別の Ingress", want: model.IngressObservation{Foreign: true}},
+		{name: "世代を読む", labels: owned, annotations: map[string]string{sharedmodel.AnnotationRouteGeneration: "3"}, want: model.RouteObservation{Found: true, Generation: 3}},
+		{name: "注釈が無ければ 0", labels: owned, want: model.RouteObservation{Found: true}},
+		{name: "別の Ingress", want: model.RouteObservation{Foreign: true}},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {

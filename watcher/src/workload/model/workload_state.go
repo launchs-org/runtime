@@ -12,9 +12,9 @@ type WorkloadState struct {
 	UnreadySince        *time.Time // 今のあるべき状態になっていない時間の始まり。なっていれば nil
 	Reasons             []Reason   // 理由。足りていない間だけ。大事な順
 
-	// NeedsFailedPods は、追い出された Pod(Failed)も読んで、もう一度判断するべきかを表す。DB には書かない。
-	// 普段の一覧から終わった Pod を除いているので、足りていない間だけ、別に読む。
-	NeedsFailedPods bool
+	// NeedsFailedInstances は、追い出された Instance(Failed)も読んで、もう一度判断するべきかを表す。DB には書かない。
+	// 普段の一覧から終わった Instance を除いているので、足りていない間だけ、別に読む。
+	NeedsFailedInstances bool
 }
 
 // Matches は、DB にある状態が、判断した状態と同じかを返す。同じなら書かない(同じ値を書き続けて、DB に無駄な負荷をかけないため)。

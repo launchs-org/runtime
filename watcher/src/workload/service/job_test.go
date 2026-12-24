@@ -44,17 +44,17 @@ func (fake *fakeJobStore) ObserveJob(_ context.Context, job model.Job) (model.Jo
 	return fake.observations[job.ID], nil
 }
 
-// TestJobStep_Run は、記録、行の削除(Job も Pod も無いときだけ)、読めないときに残すことを確かめる。
+// TestJobStep_Run は、記録、行の削除(Job も Instance も無いときだけ)、読めないときに残すことを確かめる。
 func TestJobStep_Run(test *testing.T) {
 	fake := &fakeJobStore{
 		err: errors.New("読めません"),
 		jobs: []model.Job{
 			{ID: "done"}, {ID: "waiting"}, {ID: "finished", Finished: true},
-			{ID: "gone", DeleteRequested: true}, {ID: "job-left", DeleteRequested: true}, {ID: "pod-left", DeleteRequested: true},
+			{ID: "gone", DeleteRequested: true}, {ID: "job-left", DeleteRequested: true}, {ID: "instance-left", DeleteRequested: true},
 			{ID: "broken", DeleteRequested: true},
 		},
 		observations: map[sharedmodel.WorkloadID]model.JobObservation{
-			"done": {Found: true, Complete: true}, "job-left": {Found: true}, "pod-left": {Pods: []model.PodObservation{{}}},
+			"done": {Found: true, Complete: true}, "job-left": {Found: true}, "instance-left": {Instances: []model.InstanceObservation{{}}},
 		},
 	}
 	step := NewJobStep(fake, fake, func() time.Time { return time.Unix(0, 0) })

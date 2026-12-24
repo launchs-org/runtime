@@ -53,8 +53,8 @@ func (volume Volume) Action() rule.Action {
 	}
 }
 
-// ClaimObservation は、Kubernetes にある Volume の PVC の様子。
-type ClaimObservation struct {
+// VolumeObservation は、Kubernetes にある Volume の PVC の様子。
+type VolumeObservation struct {
 	Found        bool // この Volume の PVC がある
 	Foreign      bool // 同じ名前の、この Volume のものではない PVC がある
 	Terminating  bool // 消している途中
@@ -77,7 +77,7 @@ type VolumeState struct {
 // Pending の PVC も使える(ready)とみなす。最初にマウントする Pod ができるまで、ディスクを作らないストレージがあるため。
 // このときは、ディスクがまだ無いので、容量は size_gib のとおりになるとみなす(できた後で小さければ resizing)。
 // Bound なら実際の容量が size_gib より小さい間は resizing。
-func (observation ClaimObservation) Judge(volume Volume) (VolumeState, bool) {
+func (observation VolumeObservation) Judge(volume Volume) (VolumeState, bool) {
 	switch {
 	case observation.Foreign:
 		return unusable(claimForeign, volume.SizeGiB), true

@@ -40,7 +40,7 @@ E2E は、検証用の k3s の Traefik を通して呼ぶ(`task e2e` で全部�
 | WebSocket の切り替え(101)と、その後の両方向の通信 | `TestRoute_WebSocket`(E2E) |
 | Ingress の形、直し方、持ち主の違う Ingress に触らない | `TestRouteClient_Manifest`、`TestRouteClient_ApplyRoute`、`TestRouteClient_Guards` |
 | 向け先の版の切り替えの途中のポート、優先順位 | `TestRoute_ServicePort`、`TestRoute_Priority` |
-| 状態の判断と、消え終わった行の削除。Route の行がある間は、向け先の行を消さない | `TestIngressObservation_Judge`、watcher の `TestRouteRepository_Operations` |
+| 状態の判断と、消え終わった行の削除。Route の行がある間は、向け先の行を消さない | `TestRouteObservation_Judge`、watcher の `TestRouteRepository_Operations` |
 
 ## レビューの指摘と対応
 

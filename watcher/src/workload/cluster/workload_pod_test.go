@@ -187,7 +187,7 @@ func TestClient_ObserveWorkloadPods(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if got.TemplateRestartGeneration != 5 || len(got.Pods) != 1 || got.Pods[0].Problems[0].Code != sharedmodel.ReasonImagePullFailed {
+	if got.TemplateRestartGeneration != 5 || len(got.Instances) != 1 || got.Instances[0].Problems[0].Code != sharedmodel.ReasonImagePullFailed {
 		test.Errorf("再起動 5 と、Pod の理由が読めるはずが %+v でした", got)
 	}
 }
@@ -204,7 +204,7 @@ func TestClient_ObserveFailedPods(test *testing.T) {
 		sent = action.(clienttesting.ListAction)
 		return false, nil, nil
 	})
-	pods, err := client.ObserveFailedPods(test.Context(), testWorkload())
+	pods, err := client.ObserveFailedInstances(test.Context(), testWorkload())
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestClient_ObserveFailedPods(test *testing.T) {
 	test.Run("読めなければ失敗を返す", func(test *testing.T) {
 		client, clientset := newTestClient()
 		clientset.PrependReactor("list", "pods", func(clienttesting.Action) (bool, runtime.Object, error) { return true, nil, ErrNotOwned })
-		if _, err := client.ObserveFailedPods(test.Context(), testWorkload()); err == nil {
+		if _, err := client.ObserveFailedInstances(test.Context(), testWorkload()); err == nil {
 			test.Error("失敗を返すはずです")
 		}
 	})

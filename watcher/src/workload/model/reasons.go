@@ -16,7 +16,7 @@ const (
 	unavailableGrace = time.Minute
 	// lookBack は、問題の時刻を見る範囲を、足りなくなった時刻より前に広げる幅。watcher が気づくまでの遅れの余裕。
 	lookBack = time.Minute
-	// configErrorHold は、コンテナの設定を作れない問題を、失敗とみなすまでの、Pod がノードに置かれてからの時間。
+	// configErrorHold は、コンテナの設定を作れない問題を、失敗とみなすまでの、Instance がノードに置かれてからの時間。
 	// 置かれた直後は、kubelet が ConfigMap をまだ読めずに、一時的に出ることがある。
 	configErrorHold = 10 * time.Second
 	// readinessFloor は、readiness が通らないことを理由にするまでの、動き始めてからの時間の下限。起動の途中を失敗に見せないため。
@@ -77,21 +77,21 @@ func orderReasons(codes []string) []Reason {
 	return reasons
 }
 
-// isCurrent は、この Pod が、今のあるべき状態(版と再起動の回数)の Instance かを返す。
-func (pod PodObservation) isCurrent(workload Workload) bool {
-	return pod.SpecVersion == workload.SpecVersion && pod.RestartGeneration == workload.RestartGeneration
+// isCurrent は、この Instance が、今のあるべき状態(版と再起動の回数)の Instance かを返す。
+func (instance InstanceObservation) isCurrent(workload Workload) bool {
+	return instance.SpecVersion == workload.SpecVersion && instance.RestartGeneration == workload.RestartGeneration
 }
 
 // usable は、準備ができて 10 秒続いていて、消えている途中でないかを返す。準備の時刻は、条件 Ready の lastTransitionTime で見る。
-func (pod PodObservation) usable(now time.Time) bool {
-	return !pod.Deleting && pod.Ready && now.Sub(pod.ReadySince) >= readyHold
+func (instance InstanceObservation) usable(now time.Time) bool {
+	return !instance.Deleting && instance.Ready && now.Sub(instance.ReadySince) >= readyHold
 }
 
 // usableCount は、使える Instance の数を返す。
 func (observation WorkloadObservation) usableCount(now time.Time) int {
 	count := 0
-	for _, pod := range observation.Pods {
-		if pod.usable(now) {
+	for _, instance := range observation.Instances {
+		if instance.usable(now) {
 			count++
 		}
 	}
@@ -102,28 +102,28 @@ func (observation WorkloadObservation) usableCount(now time.Time) int {
 //
 //   - 準備が 10 秒続いている Instance は見ない(足りている Instance の昔の問題を、理由にしない)
 //   - 終わった時刻のある問題は、cutoff より後のものだけ(台数を変えただけのときに、昔の記録で失敗にしないため)
-//   - コンテナの設定を作れない問題は、Pod がノードに置かれて 10 秒たってから(置かれた直後の一時的な失敗を除く)
+//   - コンテナの設定を作れない問題は、Instance がノードに置かれて 10 秒たってから(置かれた直後の一時的な失敗を除く)
 //   - readiness が通らない問題は、動き始めてから、30 秒と 猶予 + 間隔 × 失敗の回数の長い方を過ぎてから
 //   - newOnly なら、今の版と再起動の回数の Instance だけを見る(反映の途中の、古い版の Instance の理由を入れないため)
 func (observation WorkloadObservation) problemCodes(workload Workload, now, cutoff time.Time, newOnly bool) []string {
 	var codes []string
-	if observation.DeploymentProblem != "" {
-		codes = append(codes, observation.DeploymentProblem)
+	if observation.Problem != "" {
+		codes = append(codes, observation.Problem)
 	}
-	for _, pod := range observation.Pods {
-		if pod.Deleting || (newOnly && !pod.isCurrent(workload)) || pod.usable(now) {
+	for _, instance := range observation.Instances {
+		if instance.Deleting || (newOnly && !instance.isCurrent(workload)) || instance.usable(now) {
 			continue
 		}
-		for _, problem := range pod.Problems {
+		for _, problem := range instance.Problems {
 			if !problem.At.IsZero() && !problem.At.After(cutoff) {
 				continue
 			}
-			if problem.Code == model.ReasonCreateContainerConfigError && now.Sub(pod.PlacedAt) < configErrorHold {
+			if problem.Code == model.ReasonCreateContainerConfigError && now.Sub(instance.PlacedAt) < configErrorHold {
 				continue
 			}
 			codes = append(codes, problem.Code)
 		}
-		if workload.readinessFailing(pod, now) {
+		if workload.readinessFailing(instance, now) {
 			codes = append(codes, model.ReasonReadinessFailed)
 		}
 	}
@@ -131,12 +131,12 @@ func (observation WorkloadObservation) problemCodes(workload Workload, now, cuto
 }
 
 // readinessFailing は、動き始めたのに、readiness が通らない状態が、起動の途中とは言えない長さ続いているかを返す。
-func (workload Workload) readinessFailing(pod PodObservation, now time.Time) bool {
-	if workload.Readiness == nil || pod.Ready || pod.StartedAt.IsZero() {
+func (workload Workload) readinessFailing(instance InstanceObservation, now time.Time) bool {
+	if workload.Readiness == nil || instance.Ready || instance.StartedAt.IsZero() {
 		return false
 	}
 	grace := time.Duration(workload.Readiness.InitialDelaySeconds+workload.Readiness.PeriodSeconds*workload.Readiness.FailureThreshold) * time.Second
-	return now.Sub(pod.StartedAt) > max(readinessFloor, grace)
+	return now.Sub(instance.StartedAt) > max(readinessFloor, grace)
 }
 
 // carriedCodes は、DB にある前の理由のうち、判断で付けた理由(deploy_timeout、instances_unavailable)を除いた code を返す。

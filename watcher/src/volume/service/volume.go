@@ -22,7 +22,7 @@ type VolumeStore interface {
 
 // VolumeObserver は、Kubernetes にある Volume の PVC を読む(cluster が満たす)。
 type VolumeObserver interface {
-	ObserveVolume(ctx context.Context, volume model.Volume) (model.ClaimObservation, error)
+	ObserveVolume(ctx context.Context, volume model.Volume) (model.VolumeObservation, error)
 }
 
 // VolumeStep は、Volume の状態を DB に書き戻す仕事(shared/service の Step)。

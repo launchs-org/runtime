@@ -64,7 +64,7 @@ type JobObservation struct {
 	Complete         bool // 成功して終わった
 	Failed           bool // 失敗して終わった
 	DeadlineExceeded bool // 失敗の理由が時間切れ
-	Pods             []PodObservation
+	Instances        []InstanceObservation
 }
 
 // JobState は、判断した job の状態。
@@ -112,12 +112,12 @@ func (observation JobObservation) judgeRunning(job Job, state JobState, codes []
 	if slices.Contains(codes, model.ReasonInvalidImageName) || slices.Contains(codes, model.ReasonCreateContainerConfigError) {
 		return state.finish(JobFailed, codes, nil, now)
 	}
-	if !observation.Suspended && job.StartedAt != nil && len(observation.Pods) == 0 && now.Sub(*job.StartedAt) >= noInstanceGrace {
+	if !observation.Suspended && job.StartedAt != nil && len(observation.Instances) == 0 && now.Sub(*job.StartedAt) >= noInstanceGrace {
 		codes = append(codes, model.ReasonCreateFailed)
 	}
 	state.Reasons = orderReasons(codes)
-	for _, pod := range observation.Pods {
-		if pod.Ready && !pod.Deleting && pod.ExitCode == nil {
+	for _, instance := range observation.Instances {
+		if instance.Ready && !instance.Deleting && instance.ExitCode == nil {
 			state.ReadyCount++
 		}
 	}
@@ -143,11 +143,11 @@ func (state JobState) finish(status string, codes []string, exitCode *int, now t
 // 終了コードが 0 でないこと(crash_loop)は、job の失敗そのものなので、理由にしない(文が「起動してすぐ終了」で合わない)。
 func (observation JobObservation) problemCodes(now time.Time) []string {
 	var codes []string
-	for _, pod := range observation.Pods {
-		for _, problem := range pod.Problems {
+	for _, instance := range observation.Instances {
+		for _, problem := range instance.Problems {
 			switch {
 			case problem.Code == model.ReasonCrashLoop:
-			case problem.Code == model.ReasonCreateContainerConfigError && now.Sub(pod.PlacedAt) < configErrorHold:
+			case problem.Code == model.ReasonCreateContainerConfigError && now.Sub(instance.PlacedAt) < configErrorHold:
 			default:
 				codes = append(codes, problem.Code)
 			}
@@ -160,9 +160,9 @@ func (observation JobObservation) problemCodes(now time.Time) []string {
 func (observation JobObservation) lastExitCode() *int {
 	var code *int
 	var latest time.Time
-	for _, pod := range observation.Pods {
-		if pod.ExitCode != nil && (code == nil || pod.ExitedAt.After(latest)) {
-			code, latest = pod.ExitCode, pod.ExitedAt
+	for _, instance := range observation.Instances {
+		if instance.ExitCode != nil && (code == nil || instance.ExitedAt.After(latest)) {
+			code, latest = instance.ExitCode, instance.ExitedAt
 		}
 	}
 	return code

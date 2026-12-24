@@ -22,7 +22,7 @@ type RouteStore interface {
 
 // RouteObserver は、Kubernetes にある Route の Ingress を読む(cluster が満たす)。
 type RouteObserver interface {
-	ObserveRoute(ctx context.Context, route model.Route) (model.IngressObservation, error)
+	ObserveRoute(ctx context.Context, route model.Route) (model.RouteObservation, error)
 }
 
 // RouteStep は、Route の状態を DB に書き戻す仕事(shared/service の Step)。

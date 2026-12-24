@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/launchs-org/reconciler/base/rule"
@@ -65,7 +66,18 @@ func (step *JobStep) Run(ctx context.Context) error {
 			failures = append(failures, fmt.Errorf("job %s の反映: %w", record.ID, err))
 		}
 	}
+	step.forgetRemoved(records)
 	return errors.Join(failures...)
+}
+
+// forgetRemoved は、DB に行がもう無い job を、確かめ済みの記録から除く。
+// 除かないと、動いている間に片付けたすべての job の ID が、メモリに残り続けるため。
+func (step *JobStep) forgetRemoved(records []model.JobRecord) {
+	listed := make(map[sharedmodel.WorkloadID]bool, len(records))
+	for _, record := range records {
+		listed[record.ID] = true
+	}
+	maps.DeleteFunc(step.cleaned, func(id sharedmodel.WorkloadID, _ bool) bool { return !listed[id] })
 }
 
 // reconcile は1つの job を反映する。

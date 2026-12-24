@@ -6,22 +6,22 @@ import (
 	"github.com/launchs-org/watcher/base/rule"
 )
 
-// TestIngressObservation_Judge は、今の世代の Ingress があるときだけ ready にすることを確かめる。
-func TestIngressObservation_Judge(test *testing.T) {
+// TestRouteObservation_Judge は、今の世代の Ingress があるときだけ ready にすることを確かめる。
+func TestRouteObservation_Judge(test *testing.T) {
 	ready := RouteReady
 	cases := []struct {
 		name        string
 		status      *string
-		observation IngressObservation
+		observation RouteObservation
 		want        string // 空なら書かない
 		reason      string
 	}{
 		{name: "まだ一度も無ければ書かない"},
-		{name: "今の世代なら ready", observation: IngressObservation{Found: true, Generation: 3}, want: RouteReady},
-		{name: "付け替える前の世代なら creating", status: &ready, observation: IngressObservation{Found: true, Generation: 2}, want: RouteCreating},
-		{name: "消している途中は creating", observation: IngressObservation{Found: true, Terminating: true, Generation: 3}, want: RouteCreating},
+		{name: "今の世代なら ready", observation: RouteObservation{Found: true, Generation: 3}, want: RouteReady},
+		{name: "付け替える前の世代なら creating", status: &ready, observation: RouteObservation{Found: true, Generation: 2}, want: RouteCreating},
+		{name: "消している途中は creating", observation: RouteObservation{Found: true, Terminating: true, Generation: 3}, want: RouteCreating},
 		{name: "前はあったのに無くなれば creating", status: &ready, want: RouteCreating},
-		{name: "別の Ingress", observation: IngressObservation{Foreign: true}, want: RouteCreating, reason: routeForeign},
+		{name: "別の Ingress", observation: RouteObservation{Foreign: true}, want: RouteCreating, reason: routeForeign},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {

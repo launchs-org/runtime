@@ -36,8 +36,8 @@ func TestClient_ObserveJob(test *testing.T) {
 	if err != nil || !observation.Found || observation.Suspended || !observation.Failed || !observation.DeadlineExceeded || observation.Complete {
 		test.Fatalf("時間切れで失敗のはずが %+v、%v でした", observation, err)
 	}
-	if len(observation.Pods) != 1 || *observation.Pods[0].ExitCode != 7 {
-		test.Fatalf("終了コード 7 の Pod のはずが %+v でした", observation.Pods)
+	if len(observation.Instances) != 1 || *observation.Instances[0].ExitCode != 7 {
+		test.Fatalf("終了コード 7 の Pod のはずが %+v でした", observation.Instances)
 	}
 
 	kubeJob.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}

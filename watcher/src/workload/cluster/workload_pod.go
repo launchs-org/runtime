@@ -12,8 +12,8 @@ import (
 )
 
 // podObservation は、Pod から、版、再起動の回数、準備の時刻、問題を取り出す。Kubernetes の言葉は、ここで実行基盤の理由の code にする。
-func podObservation(pod *corev1.Pod) model.PodObservation {
-	observed := model.PodObservation{
+func podObservation(pod *corev1.Pod) model.InstanceObservation {
+	observed := model.InstanceObservation{
 		RestartGeneration: restartGeneration(pod.Annotations), Deleting: pod.DeletionTimestamp != nil, PlacedAt: pod.CreationTimestamp.Time,
 	}
 	observed.SpecVersion, _ = strconv.Atoi(pod.Labels[sharedmodel.LabelSpecVersion])
@@ -24,11 +24,11 @@ func podObservation(pod *corev1.Pod) model.PodObservation {
 		case condition.Type == corev1.PodScheduled && condition.Status == corev1.ConditionTrue:
 			observed.PlacedAt = condition.LastTransitionTime.Time
 		case condition.Type == corev1.PodScheduled && condition.Status == corev1.ConditionFalse && condition.Reason == corev1.PodReasonUnschedulable:
-			observed.Problems = append(observed.Problems, model.PodProblem{Code: sharedmodel.ReasonUnschedulable})
+			observed.Problems = append(observed.Problems, model.InstanceProblem{Code: sharedmodel.ReasonUnschedulable})
 		}
 	}
 	if pod.Status.Reason == "Evicted" {
-		observed.Problems = append(observed.Problems, model.PodProblem{Code: sharedmodel.ReasonEvicted, At: podbase.LastTransition(pod)})
+		observed.Problems = append(observed.Problems, model.InstanceProblem{Code: sharedmodel.ReasonEvicted, At: podbase.LastTransition(pod)})
 	}
 	for index := range pod.Status.ContainerStatuses {
 		status := &pod.Status.ContainerStatuses[index]
@@ -46,11 +46,11 @@ func podObservation(pod *corev1.Pod) model.PodObservation {
 
 // containerProblems は、コンテナの今の待ち(waiting)と、今と前回の終了(terminated)から、問題を取り出す。
 // 前回の終了も見るのは、再起動を待っている間は、今の状態が待ちになり、終了の理由(OOMKilled など)が前回の方にしか残らないため。
-func containerProblems(status *corev1.ContainerStatus, killedIsOOM bool) []model.PodProblem {
-	var problems []model.PodProblem
+func containerProblems(status *corev1.ContainerStatus, killedIsOOM bool) []model.InstanceProblem {
+	var problems []model.InstanceProblem
 	if waiting := status.State.Waiting; waiting != nil {
 		if code := waitingCode(waiting.Reason); code != "" {
-			problems = append(problems, model.PodProblem{Code: code})
+			problems = append(problems, model.InstanceProblem{Code: code})
 		}
 	}
 	for _, terminated := range []*corev1.ContainerStateTerminated{status.State.Terminated, status.LastTerminationState.Terminated} {
@@ -61,7 +61,7 @@ func containerProblems(status *corev1.ContainerStatus, killedIsOOM bool) []model
 		if terminated.Reason == "OOMKilled" || (killedIsOOM && terminated.ExitCode == 137 && terminated.Reason == "Error") {
 			code = sharedmodel.ReasonOOMKilled
 		}
-		problems = append(problems, model.PodProblem{Code: code, At: terminated.FinishedAt.Time})
+		problems = append(problems, model.InstanceProblem{Code: code, At: terminated.FinishedAt.Time})
 	}
 	return problems
 }

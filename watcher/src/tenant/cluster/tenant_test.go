@@ -37,9 +37,9 @@ func TestClient_Observe(test *testing.T) {
 		want    model.TenantObservation
 	}{
 		{"何も無い", nil, model.TenantObservation{}},
-		{"namespace だけある", []runtime.Object{namespace}, model.TenantObservation{NamespaceExists: true}},
-		{"3つともある", []runtime.Object{namespace, quota, policy}, model.TenantObservation{NamespaceExists: true, QuotaExists: true, PolicyExists: true}},
-		{"namespace を消している途中", []runtime.Object{terminating, quota}, model.TenantObservation{NamespaceExists: true, NamespaceTerminating: true, QuotaExists: true}},
+		{"namespace だけある", []runtime.Object{namespace}, model.TenantObservation{Exists: true}},
+		{"3つともある", []runtime.Object{namespace, quota, policy}, model.TenantObservation{Exists: true, QuotaExists: true, PolicyExists: true}},
+		{"namespace を消している途中", []runtime.Object{terminating, quota}, model.TenantObservation{Exists: true, Terminating: true, QuotaExists: true}},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {

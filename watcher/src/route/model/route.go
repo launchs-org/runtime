@@ -46,8 +46,8 @@ func (route Route) Action() rule.Action {
 	}
 }
 
-// IngressObservation は、Kubernetes にある Route の Ingress の様子。
-type IngressObservation struct {
+// RouteObservation は、Kubernetes にある Route の Ingress の様子。
+type RouteObservation struct {
 	Found       bool // この Route の Ingress がある
 	Foreign     bool // 同じ名前の、この Route のものではない Ingress がある
 	Terminating bool // 消している途中
@@ -63,7 +63,7 @@ type RouteState struct {
 
 // Judge は、Route の状態を判断する。Ingress が今の generation で作られていれば ready。
 // Ingress がまだ一度も無ければ、書くことが無いので false。
-func (observation IngressObservation) Judge(route Route) (RouteState, bool) {
+func (observation RouteObservation) Judge(route Route) (RouteState, bool) {
 	state := RouteState{Status: RouteCreating, ObservedGeneration: route.Generation}
 	switch {
 	case observation.Foreign:

@@ -75,7 +75,7 @@ func (step *JobStep) observeAll(ctx context.Context, only ...sharedmodel.Workloa
 }
 
 // observe は1つの job の様子を見て、必要なら DB に書く。
-// 削除を受け付けた行は、Job も Pod も無くなってから消す。読めなければ、行は残す。
+// 削除を受け付けた行は、Job も Instance も無くなってから消す。読めなければ、行は残す。
 func (step *JobStep) observe(ctx context.Context, job model.Job) error {
 	action := job.Action()
 	if action == rule.ActionSkip {
@@ -86,7 +86,7 @@ func (step *JobStep) observe(ctx context.Context, job model.Job) error {
 		return err
 	}
 	if action == rule.ActionFinishDelete {
-		if observation.Found || len(observation.Pods) > 0 {
+		if observation.Found || len(observation.Instances) > 0 {
 			return nil
 		}
 		if err := sharedmodel.RequireLive(ctx); err != nil {

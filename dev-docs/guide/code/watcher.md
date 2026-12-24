@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-24 21:33 JST
+最終更新: 2026-12-24 21:59 JST
 
 [← コードの索引](README.md)
 
@@ -310,9 +310,9 @@ Route の値と、状態の判断を持つ
 | `Route` | 構造体 | DB の Route のうち、watcher が判断するのに要るもの |
 | `Route.Namespace` | メソッド | Route がある namespace 名を返す |
 | `Route.Action` | メソッド | この Route にこの回に行うことを決める |
-| `IngressObservation` | 構造体 | Kubernetes にある Route の Ingress の様子 |
+| `RouteObservation` | 構造体 | Kubernetes にある Route の Ingress の様子 |
 | `RouteState` | 構造体 | 判断した Route の状態 |
-| `IngressObservation.Judge` | メソッド | Route の状態を判断する |
+| `RouteObservation.Judge` | メソッド | Route の状態を判断する |
 | `Route.Matches` | メソッド | DB にある状態が、判断した状態と同じかを返す |
 
 ## watcher/src/route/repository
@@ -444,9 +444,9 @@ Volume の値と、状態の判断を持つ
 | `Volume` | 構造体 | DB の Volume のうち、watcher が判断するのに要るもの |
 | `Volume.Namespace` | メソッド | Volume がある namespace 名を返す |
 | `Volume.Action` | メソッド | この Volume にこの回に行うことを決める |
-| `ClaimObservation` | 構造体 | Kubernetes にある Volume の PVC の様子 |
+| `VolumeObservation` | 構造体 | Kubernetes にある Volume の PVC の様子 |
 | `VolumeState` | 構造体 | 判断した Volume の状態 |
-| `ClaimObservation.Judge` | メソッド | Volume の状態を判断する |
+| `VolumeObservation.Judge` | メソッド | Volume の状態を判断する |
 | `unusable` | 関数 | 理由のある、使えない状態を返す |
 | `Volume.Matches` | メソッド | DB にある状態が、判断した状態と同じかを返す |
 
@@ -506,7 +506,7 @@ Workload(job を含む) の機能が使う Kubernetes の操作を持つ
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Client.ObserveWorkload` | メソッド | Workload の Deployment と Pod を読んで、様子を返す(読むだけ) |
-| `Client.ObserveFailedPods` | メソッド | 失敗で終わった Pod(追い出されたものなど)を、理由が分かる形で返す(読むだけ) |
+| `Client.ObserveFailedInstances` | メソッド | 失敗で終わった Pod(追い出されたものなど)を、理由が分かる形で返す(読むだけ) |
 | `deploymentObservation` | 関数 | Deployment から、様子の数を取り出す |
 | `restartGeneration` | 関数 | 注釈の再起動の回数を返す |
 | `deploymentProblem` | 関数 | Deployment の条件から、理由の code を決める |
@@ -558,7 +558,7 @@ Workload(job を含む) の値と、状態の判断を持つ
 | `WorkloadObservation.done` | メソッド | 全台への反映が終わったかを返す(count が 0 なら、止まり終わったか) |
 | `WorkloadObservation.stopped` | メソッド | 止まり終わっているかを返す |
 | `WorkloadObservation.running` | メソッド | 全台が今の版と再起動の回数で使える状態かを返す |
-| `WorkloadObservation.templateMatches` | メソッド | Pod のひな形が、今の版と再起動の回数かを返す |
+| `WorkloadObservation.templateMatches` | メソッド | Instance のひな形が、今の版と再起動の回数かを返す |
 | `WorkloadObservation.judgeRollout` | メソッド | 反映の途中の判断 |
 | `Workload.withCarried` | メソッド | DB にある前の理由を、見つかった理由に足す |
 | `WorkloadObservation.justBecameReady` | メソッド | count 台がすべて Ready で、そろってから間もない(続くのを待つ 10 秒と、Deployment の数に出るまでの遅れの間)かを返す |
@@ -570,8 +570,8 @@ Workload(job を含む) の値と、状態の判断を持つ
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
-| `PodProblem` | 構造体 | Pod に見つかった問題 |
-| `PodObservation` | 構造体 | Kubernetes にある1つの Pod(Instance)の様子 |
+| `InstanceProblem` | 構造体 | Instance に見つかった問題 |
+| `InstanceObservation` | 構造体 | Kubernetes にある1つの Instance(Pod)の様子 |
 | `WorkloadObservation` | 構造体 | Kubernetes にある Workload のものの様子(Deployment と Instance から読んだもの) |
 
 ### [reasons.go](../../../watcher/src/workload/model/reasons.go)
@@ -581,8 +581,8 @@ Workload(job を含む) の値と、状態の判断を持つ
 | `reasonMessage` | 関数 | reasonMessages は、理由の code ごとの、決まった日本語の文 |
 | `fatal` | 関数 | 待っても直らない理由かを返す |
 | `orderReasons` | 関数 | code を、重複をまとめて、大事な順に並べた理由にする |
-| `PodObservation.isCurrent` | メソッド | この Pod が、今のあるべき状態(版と再起動の回数)の Instance かを返す |
-| `PodObservation.usable` | メソッド | 準備ができて 10 秒続いていて、消えている途中でないかを返す |
+| `InstanceObservation.isCurrent` | メソッド | この Instance が、今のあるべき状態(版と再起動の回数)の Instance かを返す |
+| `InstanceObservation.usable` | メソッド | 準備ができて 10 秒続いていて、消えている途中でないかを返す |
 | `WorkloadObservation.usableCount` | メソッド | 使える Instance の数を返す |
 | `WorkloadObservation.problemCodes` | メソッド | Instance に見つかった問題と、Deployment の問題の code を集める |
 | `Workload.readinessFailing` | メソッド | 動き始めたのに、readiness が通らない状態が、起動の途中とは言えない長さ続いているかを返す |

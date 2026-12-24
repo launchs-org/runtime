@@ -53,7 +53,7 @@ func stringPointer(value string) *string { return &value }
 
 // allThere は、3つともそろっている様子を返す。
 func allThere() model.TenantObservation {
-	return model.TenantObservation{NamespaceExists: true, QuotaExists: true, PolicyExists: true}
+	return model.TenantObservation{Exists: true, QuotaExists: true, PolicyExists: true}
 }
 
 // TestTenantStep_Run は、状態の書き戻しと、行の削除の手順を確かめる。
@@ -65,7 +65,7 @@ func TestTenantStep_Run(test *testing.T) {
 		wantWrites  string
 	}{
 		{"そろっていて、まだ見ていなければ ready を書く", model.Tenant{ID: "a"}, allThere(), "status a ready"},
-		{"そろっていなければ creating を書く", model.Tenant{ID: "a"}, model.TenantObservation{NamespaceExists: true}, "status a creating"},
+		{"そろっていなければ creating を書く", model.Tenant{ID: "a"}, model.TenantObservation{Exists: true}, "status a creating"},
 		{"DB の状態と同じなら書かない", model.Tenant{ID: "a", Status: stringPointer("ready")}, allThere(), ""},
 		{"削除を受け付けていて、namespace が消え終わっていれば、行を消す", model.Tenant{ID: "a", DeleteRequested: true}, model.TenantObservation{}, "delete a"},
 		{"削除を受け付けていて、namespace が残っていれば、何も書かない", model.Tenant{ID: "a", DeleteRequested: true}, allThere(), ""},
