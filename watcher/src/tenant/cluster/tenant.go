@@ -23,8 +23,8 @@ func (client *Client) Observe(ctx context.Context, tenant model.Tenant) (model.T
 	if err != nil {
 		return observation, fmt.Errorf("namespace の取得: %w", err)
 	}
-	observation.NamespaceExists = true
-	observation.NamespaceTerminating = namespace.Status.Phase == corev1.NamespaceTerminating
+	observation.Exists = true
+	observation.Terminating = namespace.Status.Phase == corev1.NamespaceTerminating
 
 	_, err = client.Clientset().CoreV1().ResourceQuotas(tenant.Namespace()).Get(ctx, sharedmodel.TenantObjectName, metav1.GetOptions{})
 	if observation.QuotaExists, err = foundOrNot(err); err != nil {

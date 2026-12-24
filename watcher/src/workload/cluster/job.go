@@ -35,7 +35,7 @@ func (client *Client) ObserveJob(ctx context.Context, job model.Job) (model.JobO
 	}
 	for index := range pods {
 		if job.ID.OwnedBy(pods[index].Labels) {
-			observation.Pods = append(observation.Pods, podObservation(&pods[index]))
+			observation.Instances = append(observation.Instances, podObservation(&pods[index]))
 		}
 	}
 	return observation, nil

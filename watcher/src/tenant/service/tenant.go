@@ -82,7 +82,7 @@ func (step *TenantStep) observe(ctx context.Context, tenant model.Tenant) error 
 		return err
 	}
 	if tenant.DeleteRequested {
-		if observation.NamespaceExists {
+		if observation.Exists {
 			return nil
 		}
 		if err := sharedmodel.RequireLive(ctx); err != nil {

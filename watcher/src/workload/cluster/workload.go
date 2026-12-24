@@ -61,19 +61,19 @@ func (client *Client) ObserveWorkload(ctx context.Context, workload model.Worklo
 		if podReady(pod) {
 			observation.ReadyInstanceCount++
 		}
-		observation.Pods = append(observation.Pods, podObservation(pod))
+		observation.Instances = append(observation.Instances, podObservation(pod))
 	}
 	return observation, nil
 }
 
-// ObserveFailedPods は、失敗で終わった Pod(追い出されたものなど)を、理由が分かる形で返す(読むだけ)。
+// ObserveFailedInstances は、失敗で終わった Pod(追い出されたものなど)を、理由が分かる形で返す(読むだけ)。
 // 普段の一覧から除いているので、足りていない間だけ呼ぶ。50 件までしか読まない。
-func (client *Client) ObserveFailedPods(ctx context.Context, workload model.Workload) ([]model.PodObservation, error) {
+func (client *Client) ObserveFailedInstances(ctx context.Context, workload model.Workload) ([]model.InstanceObservation, error) {
 	pods, err := podbase.List(ctx, client.Client, workload.TenantID, workload.ID, metav1.ListOptions{FieldSelector: failedPodsSelector, Limit: maxFailedPods})
 	if err != nil {
 		return nil, err
 	}
-	var observed []model.PodObservation
+	var observed []model.InstanceObservation
 	for index := range pods {
 		pod := &pods[index]
 		if !workload.ID.OwnedBy(pod.Labels) || pod.Status.Phase != corev1.PodFailed {
@@ -87,13 +87,13 @@ func (client *Client) ObserveFailedPods(ctx context.Context, workload model.Work
 // deploymentObservation は、Deployment から、様子の数を取り出す。
 func deploymentObservation(deployment *appsv1.Deployment) model.WorkloadObservation {
 	observation := model.WorkloadObservation{
-		DeploymentFound: true, Generation: deployment.Generation, ObservedGeneration: deployment.Status.ObservedGeneration,
-		SpecReplicas: 1, // Kubernetes の既定値
-		Replicas:     int(deployment.Status.Replicas), UpdatedReplicas: int(deployment.Status.UpdatedReplicas),
-		AvailableReplicas: int(deployment.Status.AvailableReplicas), DeploymentProblem: deploymentProblem(deployment),
+		Found: true, Generation: deployment.Generation, ObservedGeneration: deployment.Status.ObservedGeneration,
+		DesiredInstances: 1, // Kubernetes の既定値
+		TotalInstances:   int(deployment.Status.Replicas), UpdatedInstances: int(deployment.Status.UpdatedReplicas),
+		AvailableInstances: int(deployment.Status.AvailableReplicas), Problem: deploymentProblem(deployment),
 	}
 	if deployment.Spec.Replicas != nil {
-		observation.SpecReplicas = int(*deployment.Spec.Replicas)
+		observation.DesiredInstances = int(*deployment.Spec.Replicas)
 	}
 	// 読めなければ 0(どの版でもない)になり、running と判断されない
 	observation.TemplateSpecVersion, _ = strconv.Atoi(deployment.Spec.Template.Labels[sharedmodel.LabelSpecVersion])

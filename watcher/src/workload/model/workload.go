@@ -17,7 +17,7 @@ const (
 	WorkloadRunning = model.WorkloadStatusRunning
 	// WorkloadDegraded は、失敗している(時間切れ、待っても直らない理由、反映の後に足りない状態が続いた)。
 	WorkloadDegraded = model.WorkloadStatusDegraded
-	// WorkloadStopped は、count が 0 で、Pod が残っていない。
+	// WorkloadStopped は、count が 0 で、Instance が残っていない。
 	WorkloadStopped = model.WorkloadStatusStopped
 )
 
@@ -41,7 +41,7 @@ type Workload struct {
 	Name                string
 	Count               int   // あるべき台数
 	SpecVersion         int   // 今動かすべき版
-	RestartGeneration   int   // 再起動を指示した回数。Pod の注釈と同じなら、入れ替わった Pod
+	RestartGeneration   int   // 再起動を指示した回数。Instance の注釈と同じなら、入れ替わった Instance
 	Generation          int64 // あるべき状態を変えた回数。判断に使った行のものを、observed_generation に書く
 	DeleteRequested     bool
 	TenantDeleting      bool

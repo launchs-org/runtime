@@ -44,10 +44,10 @@ func (tenant Tenant) Matches(state TenantState) bool {
 
 // TenantObservation は、Kubernetes にある Tenant のものの様子。
 type TenantObservation struct {
-	NamespaceExists      bool // namespace がある
-	NamespaceTerminating bool // namespace を消している途中
-	QuotaExists          bool // ResourceQuota がある
-	PolicyExists         bool // NetworkPolicy がある
+	Exists       bool // namespace がある
+	Terminating  bool // namespace を消している途中
+	QuotaExists  bool // ResourceQuota がある
+	PolicyExists bool // NetworkPolicy がある
 }
 
 // Judge は、様子から状態を判断する。
@@ -55,9 +55,9 @@ type TenantObservation struct {
 // 上限と通信の制限が無いまま Workload を作れると、他の Tenant に届いてしまうため。
 func (observation TenantObservation) Judge() TenantState {
 	switch {
-	case !observation.NamespaceExists:
+	case !observation.Exists:
 		return creating("Tenant の領域がまだありません")
-	case observation.NamespaceTerminating:
+	case observation.Terminating:
 		return creating("Tenant の領域を消している途中です")
 	case !observation.QuotaExists:
 		return creating("上限がまだ反映されていません")

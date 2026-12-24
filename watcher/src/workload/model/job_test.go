@@ -17,15 +17,15 @@ func TestJobObservation_Judge(test *testing.T) {
 		at := ago(seconds)
 		return Job{Generation: 1, StartedAt: &at}
 	}
-	exit := func(code, secondsAgo int, problems ...string) PodObservation {
-		pod := PodObservation{ExitCode: &code, ExitedAt: ago(secondsAgo)}
+	exit := func(code, secondsAgo int, problems ...string) InstanceObservation {
+		instance := InstanceObservation{ExitCode: &code, ExitedAt: ago(secondsAgo)}
 		for _, problem := range problems {
-			pod.Problems = append(pod.Problems, PodProblem{Code: problem, At: pod.ExitedAt})
+			instance.Problems = append(instance.Problems, InstanceProblem{Code: problem, At: instance.ExitedAt})
 		}
-		return pod
+		return instance
 	}
-	waiting := func(code string, placedSeconds int) PodObservation {
-		return PodObservation{PlacedAt: ago(placedSeconds), Problems: []PodProblem{{Code: code}}}
+	waiting := func(code string, placedSeconds int) InstanceObservation {
+		return InstanceObservation{PlacedAt: ago(placedSeconds), Problems: []InstanceProblem{{Code: code}}}
 	}
 	cases := []struct {
 		name        string
@@ -38,23 +38,23 @@ func TestJobObservation_Judge(test *testing.T) {
 	}{
 		{name: "始める前に Job が無ければ、書かない", job: Job{}, unknown: true},
 		{name: "始めた後に Job が無ければ失敗", job: started(5), status: JobFailed, exitCode: -1, reasons: []string{model.ReasonJobFailed}},
-		{name: "成功", job: started(5), observation: JobObservation{Found: true, Complete: true, Pods: []PodObservation{exit(1, 9, model.ReasonCrashLoop), exit(0, 1)}},
+		{name: "成功", job: started(5), observation: JobObservation{Found: true, Complete: true, Instances: []InstanceObservation{exit(1, 9, model.ReasonCrashLoop), exit(0, 1)}},
 			status: JobSucceeded, exitCode: 0},
-		{name: "尽きて失敗。最後の終了コード", job: started(5), observation: JobObservation{Found: true, Failed: true, Pods: []PodObservation{exit(3, 9), exit(7, 1, model.ReasonCrashLoop)}},
+		{name: "尽きて失敗。最後の終了コード", job: started(5), observation: JobObservation{Found: true, Failed: true, Instances: []InstanceObservation{exit(3, 9), exit(7, 1, model.ReasonCrashLoop)}},
 			status: JobFailed, exitCode: 7, reasons: []string{model.ReasonJobFailed}},
 		{name: "時間切れ", job: started(5), observation: JobObservation{Found: true, Failed: true, DeadlineExceeded: true},
 			status: JobFailed, exitCode: -1, reasons: []string{model.ReasonJobTimeout}},
 		{name: "時間切れは、実行中の理由を残し、前の回の終了コードを返さない",
 			job:         Job{Reasons: []Reason{{Code: model.ReasonImagePullFailed}}},
-			observation: JobObservation{Found: true, Failed: true, DeadlineExceeded: true, Pods: []PodObservation{exit(1, 9)}},
+			observation: JobObservation{Found: true, Failed: true, DeadlineExceeded: true, Instances: []InstanceObservation{exit(1, 9)}},
 			status:      JobFailed, exitCode: -1, reasons: []string{model.ReasonImagePullFailed, model.ReasonJobTimeout}},
-		{name: "メモリ不足は条件を待つ", job: started(5), observation: JobObservation{Found: true, Pods: []PodObservation{exit(137, 1, model.ReasonOOMKilled)}},
+		{name: "メモリ不足は条件を待つ", job: started(5), observation: JobObservation{Found: true, Instances: []InstanceObservation{exit(137, 1, model.ReasonOOMKilled)}},
 			status: JobRunning, exitCode: -1, reasons: []string{model.ReasonOOMKilled}},
-		{name: "イメージの名前の誤りは、すぐ失敗", job: started(5), observation: JobObservation{Found: true, Pods: []PodObservation{waiting(model.ReasonInvalidImageName, 1)}},
+		{name: "イメージの名前の誤りは、すぐ失敗", job: started(5), observation: JobObservation{Found: true, Instances: []InstanceObservation{waiting(model.ReasonInvalidImageName, 1)}},
 			status: JobFailed, exitCode: -1, reasons: []string{model.ReasonInvalidImageName}},
-		{name: "設定の失敗は 10 秒待つ", job: started(5), observation: JobObservation{Found: true, Pods: []PodObservation{waiting(model.ReasonCreateContainerConfigError, 9)}},
+		{name: "設定の失敗は 10 秒待つ", job: started(5), observation: JobObservation{Found: true, Instances: []InstanceObservation{waiting(model.ReasonCreateContainerConfigError, 9)}},
 			status: JobRunning, exitCode: -1},
-		{name: "設定の失敗が 10 秒続けば失敗", job: started(30), observation: JobObservation{Found: true, Pods: []PodObservation{waiting(model.ReasonCreateContainerConfigError, 10)}},
+		{name: "設定の失敗が 10 秒続けば失敗", job: started(30), observation: JobObservation{Found: true, Instances: []InstanceObservation{waiting(model.ReasonCreateContainerConfigError, 10)}},
 			status: JobFailed, exitCode: -1, reasons: []string{model.ReasonCreateContainerConfigError}},
 		{name: "Instance が無くても 59 秒は理由なし", job: started(59), observation: JobObservation{Found: true}, status: JobRunning, exitCode: -1},
 		{name: "60 秒で create_failed", job: started(60), observation: JobObservation{Found: true}, status: JobRunning, exitCode: -1, reasons: []string{model.ReasonCreateFailed}},
@@ -87,7 +87,7 @@ func TestJobObservation_Judge(test *testing.T) {
 func TestJob_Matches(test *testing.T) {
 	status, generation, ready := JobRunning, int64(1), 1
 	job := Job{Generation: 1, Status: &status, ObservedGeneration: &generation, ReadyCount: &ready}
-	state, _ := JobObservation{Found: true, Pods: []PodObservation{{Ready: true}}}.Judge(job, time.Unix(0, 0))
+	state, _ := JobObservation{Found: true, Instances: []InstanceObservation{{Ready: true}}}.Judge(job, time.Unix(0, 0))
 	if !job.Matches(state) {
 		test.Errorf("同じ判断のはずが違います: %+v", state)
 	}

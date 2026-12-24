@@ -85,3 +85,22 @@ func TestJobStep_Run(test *testing.T) {
 		test.Errorf("名前が違います: %s", step.Name())
 	}
 }
+
+// TestJobStep_ForgetRemoved は、DB に行のある間だけ、片付いた job を覚えておくことを確かめる(動き続けても、記録が増え続けないように)。
+func TestJobStep_ForgetRemoved(test *testing.T) {
+	finished := time.Unix(0, 0)
+	done := func(id sharedmodel.WorkloadID) model.JobRecord {
+		return model.JobRecord{WorkloadRecord: model.WorkloadRecord{ID: id, TenantID: "t", TenantReady: true}, FinishedAt: &finished}
+	}
+	fake := &fakeJobs{gone: true, records: []model.JobRecord{done("kept"), done("removed")}}
+	step := NewJobStep(fake, fake, SecretSource{}, rule.NewTenantResults(), func() time.Time { return time.Unix(100, 0) })
+	for _, records := range [][]model.JobRecord{fake.records, {done("kept")}} {
+		fake.records = records
+		if err := step.Run(test.Context()); err != nil {
+			test.Fatal(err)
+		}
+	}
+	if len(step.cleaned) != 1 || !step.cleaned["kept"] || len(fake.deleted) != 2 {
+		test.Errorf("行のある kept だけを覚え、消すのは1回ずつのはずが %v、%v でした", step.cleaned, fake.deleted)
+	}
+}

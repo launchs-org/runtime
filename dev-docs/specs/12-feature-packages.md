@@ -41,7 +41,7 @@
 | 2 | (済み。手元で変えるときは `<サービス>/.env`)設定: 既定値のある環境変数は `config.go` だけに書き、compose と Taskfile には書かない(必須のものと、検証用に値を変えるものだけを書く) | `compose.yaml`、`compose.k3s.yaml`、`Taskfile.yml` |
 | 3 | Volume を `runner/src/volume/` に移す(試し) | 読む量、確かめる範囲 |
 | 4 | 残りを移す(route、log、history、job、api_key、tenant、workload)。reconciler と watcher も同じ分け方にする | 同上 |
-| 5 | service と model に残る Kubernetes の言葉を、実行基盤の言葉に直す | 別の基盤で動かすときに変える所 |
+| 5 | (済み。残したものは下の「Kubernetes の言葉」)service と model に残る Kubernetes の言葉を、実行基盤の言葉に直す | 別の基盤で動かすときに変える所 |
 
 - 機能どうしは import しない(lint で止める)。ほかの機能のことを知りたいとき(Volume が使用中かなど)は、使う側が interface を置き、`wire.go` でつなぐ。
 - interface を満たす側(repository、cluster)のテストで、interface のコメントに書いた約束を確かめる。約束が守られていれば、使う側は確かめ直さなくてよい。
@@ -94,3 +94,14 @@ runner の後に、watcher と reconciler も同じ分け方にした(サービ�
 |---|---|---|
 | watcher | 済み | 機能は tenant、volume、route、workload(job を含む)、history、api_key。状態の履歴(`workload_events`)は、状態と同じトランザクションで書くので Workload の側に置き、history は終わった Instance の記録と、古い履歴の片付けだけを持つ。Pod の読み方のうち、2 つ以上の機能が同じにするもの(終わった Pod を除く条件、メモリ不足の見分け方)は `watcher/src/base/pod` に置く。DB のテストの土台は `watcher/src/base/fixture` |
 | reconciler | 済み | 機能は tenant、volume、route、workload(job、鍵、作り方の移行を含む)、cleanup。古い版と使えなくなった鍵の片付けは、ConfigMap と Secret の名前の付け方と切り離せないので Workload の側に置き、cleanup は interface(`VersionCleaner`)で呼ぶ。いつ片付けるかと、片付ける順番は変えていない。通信の制限の決まり(設定からも使う)、作る直前の確認、Tenant の失敗の伝え方は `reconciler/src/base/rule`、manifest の比べ方は `reconciler/src/base/manifest` に置く |
+
+## Kubernetes の言葉
+
+watcher が状態を判断する所の型と項目を、実行基盤の言葉に直した(`InstanceObservation`、`RouteObservation`、`VolumeObservation` など)。Kubernetes の言葉からの変換は `cluster` だけで行う。
+
+わざと残したもの:
+
+- migrate の Kubernetes のバージョンの確認と、`TenantID` の `Namespace`。Kubernetes そのものを扱うので、言い換えると意味が分からなくなる。
+- 通信の制限の決まりにある、Ingress コントローラーの namespace。環境変数 `INGRESS_NAMESPACE` の値そのもの。
+- API に出る文にある「PVC」「Ingress」「ConfigMap」「Kubernetes」。直すと応答が変わるので、動きを変えないこの段階では触らない。
+- コメントの中の、なぜそう判断するかの説明(Deployment の数え方など)。

@@ -36,11 +36,11 @@ func (fake *fakeRouteStore) Delete(_ context.Context, id sharedmodel.RouteID) er
 }
 
 // ObserveRoute は決めた様子を返す。broken は失敗する。
-func (fake *fakeRouteStore) ObserveRoute(_ context.Context, route model.Route) (model.IngressObservation, error) {
+func (fake *fakeRouteStore) ObserveRoute(_ context.Context, route model.Route) (model.RouteObservation, error) {
 	if route.ID == "broken" {
-		return model.IngressObservation{}, fake.err
+		return model.RouteObservation{}, fake.err
 	}
-	return model.IngressObservation{Found: fake.found[route.ID]}, nil
+	return model.RouteObservation{Found: fake.found[route.ID]}, nil
 }
 
 // TestRouteStep_Run は、記録と、Ingress が無くなってから行を消すこと、読めなければ残すことを確かめる。

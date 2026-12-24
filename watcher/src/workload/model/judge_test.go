@@ -8,19 +8,19 @@ import (
 	sharedmodel "github.com/launchs-org/shared/model"
 )
 
-// readyPod は、今の版で、準備ができて 10 秒を過ぎた Pod。
-func readyPod(now time.Time) PodObservation {
-	return PodObservation{SpecVersion: 2, Ready: true, ReadySince: now.Add(-time.Minute), PlacedAt: now.Add(-time.Hour), StartedAt: now.Add(-time.Hour)}
+// readyPod は、今の版で、準備ができて 10 秒を過ぎた Instance。
+func readyPod(now time.Time) InstanceObservation {
+	return InstanceObservation{SpecVersion: 2, Ready: true, ReadySince: now.Add(-time.Minute), PlacedAt: now.Add(-time.Hour), StartedAt: now.Add(-time.Hour)}
 }
 
-// newPod は、今の版で、準備ができていない Pod。問題を渡せる。
-func newPod(now time.Time, problems ...PodProblem) PodObservation {
-	return PodObservation{SpecVersion: 2, PlacedAt: now.Add(-time.Minute), StartedAt: now.Add(-50 * time.Second), Problems: problems}
+// newPod は、今の版で、準備ができていない Instance。問題を渡せる。
+func newPod(now time.Time, problems ...InstanceProblem) InstanceObservation {
+	return InstanceObservation{SpecVersion: 2, PlacedAt: now.Add(-time.Minute), StartedAt: now.Add(-50 * time.Second), Problems: problems}
 }
 
-// oldPod は、古い版(1)の Pod。準備ができていない。
-func oldPod(now time.Time, problems ...PodProblem) PodObservation {
-	return PodObservation{SpecVersion: 1, PlacedAt: now.Add(-time.Hour), Problems: problems}
+// oldPod は、古い版(1)の Instance。準備ができていない。
+func oldPod(now time.Time, problems ...InstanceProblem) InstanceObservation {
+	return InstanceObservation{SpecVersion: 1, PlacedAt: now.Add(-time.Hour), Problems: problems}
 }
 
 // rolloutWorkload は、版 2 への反映の途中(generation 5、settled は 4)で、Tenant が ready の、2 台の Workload。
@@ -32,12 +32,12 @@ func rolloutWorkload(since *time.Time) Workload {
 	}
 }
 
-// rollingObservation は、新しい Pod が 1 台まだ準備できていない、更新の途中の様子。
-func rollingObservation(now time.Time, problems ...PodProblem) WorkloadObservation {
+// rollingObservation は、新しい Instance が 1 台まだ準備できていない、更新の途中の様子。
+func rollingObservation(now time.Time, problems ...InstanceProblem) WorkloadObservation {
 	return WorkloadObservation{
-		DeploymentFound: true, Generation: 5, ObservedGeneration: 5, SpecReplicas: 2, TemplateSpecVersion: 2,
-		Replicas: 3, UpdatedReplicas: 1, AvailableReplicas: 2, InstanceCount: 3, ReadyInstanceCount: 2,
-		Pods: []PodObservation{oldPod(now), oldPod(now), newPod(now, problems...)},
+		Found: true, Generation: 5, ObservedGeneration: 5, DesiredInstances: 2, TemplateSpecVersion: 2,
+		TotalInstances: 3, UpdatedInstances: 1, AvailableInstances: 2, InstanceCount: 3, ReadyInstanceCount: 2,
+		Instances: []InstanceObservation{oldPod(now), oldPod(now), newPod(now, problems...)},
 	}
 }
 
@@ -59,7 +59,7 @@ func sameCodes(left, right []string) bool {
 func TestWorkloadObservation_JudgeRollout(test *testing.T) {
 	now := testNow()
 	since := now.Add(-100 * time.Second)
-	crash := PodProblem{Code: sharedmodel.ReasonCrashLoop, At: now.Add(-10 * time.Second)}
+	crash := InstanceProblem{Code: sharedmodel.ReasonCrashLoop, At: now.Add(-10 * time.Second)}
 	cases := []struct {
 		name       string
 		workload   Workload
@@ -74,22 +74,22 @@ func TestWorkloadObservation_JudgeRollout(test *testing.T) {
 			[]string{sharedmodel.ReasonDeployTimeout}, nil},
 		{"すぐ落ちる理由は reasons に入るが、それだけでは degraded にしない", rolloutWorkload(&since), rollingObservation(now, crash), WorkloadProgressing,
 			[]string{sharedmodel.ReasonCrashLoop}, &since},
-		{"新しい Pod の InvalidImageName は時間切れの前でも degraded", rolloutWorkload(&since), rollingObservation(now, PodProblem{Code: sharedmodel.ReasonInvalidImageName}), WorkloadDegraded,
+		{"新しい Pod の InvalidImageName は時間切れの前でも degraded", rolloutWorkload(&since), rollingObservation(now, InstanceProblem{Code: sharedmodel.ReasonInvalidImageName}), WorkloadDegraded,
 			[]string{sharedmodel.ReasonInvalidImageName}, &since},
-		{"新しい Pod の OOMKilled(測り始めより後)は degraded", rolloutWorkload(&since), rollingObservation(now, PodProblem{Code: sharedmodel.ReasonOOMKilled, At: now.Add(-5 * time.Second)}), WorkloadDegraded,
+		{"新しい Pod の OOMKilled(測り始めより後)は degraded", rolloutWorkload(&since), rollingObservation(now, InstanceProblem{Code: sharedmodel.ReasonOOMKilled, At: now.Add(-5 * time.Second)}), WorkloadDegraded,
 			[]string{sharedmodel.ReasonOOMKilled}, &since},
-		{"測り始めの 60 秒前より古い OOMKilled は、過去のことなので失敗にしない", rolloutWorkload(&since), rollingObservation(now, PodProblem{Code: sharedmodel.ReasonOOMKilled, At: since.Add(-61 * time.Second)}), WorkloadProgressing,
+		{"測り始めの 60 秒前より古い OOMKilled は、過去のことなので失敗にしない", rolloutWorkload(&since), rollingObservation(now, InstanceProblem{Code: sharedmodel.ReasonOOMKilled, At: since.Add(-61 * time.Second)}), WorkloadProgressing,
 			[]string{}, &since},
-		{"測り始めの 60 秒前以内の OOMKilled は失敗にする(気づくまでの遅れの余裕)", rolloutWorkload(&since), rollingObservation(now, PodProblem{Code: sharedmodel.ReasonOOMKilled, At: since.Add(-59 * time.Second)}), WorkloadDegraded,
+		{"測り始めの 60 秒前以内の OOMKilled は失敗にする(気づくまでの遅れの余裕)", rolloutWorkload(&since), rollingObservation(now, InstanceProblem{Code: sharedmodel.ReasonOOMKilled, At: since.Add(-59 * time.Second)}), WorkloadDegraded,
 			[]string{sharedmodel.ReasonOOMKilled}, &since},
-		{"ImagePullBackOff は reasons に入るだけで degraded にしない", rolloutWorkload(&since), rollingObservation(now, PodProblem{Code: sharedmodel.ReasonImagePullFailed}), WorkloadProgressing,
+		{"ImagePullBackOff は reasons に入るだけで degraded にしない", rolloutWorkload(&since), rollingObservation(now, InstanceProblem{Code: sharedmodel.ReasonImagePullFailed}), WorkloadProgressing,
 			[]string{sharedmodel.ReasonImagePullFailed}, &since},
-		{"CreateContainerConfigError は、Pod がノードに置かれて 10 秒未満なら入れない", rolloutWorkload(&since), withNewPodAge(rollingObservation(now, PodProblem{Code: sharedmodel.ReasonCreateContainerConfigError}), now, 9*time.Second), WorkloadProgressing,
+		{"CreateContainerConfigError は、Pod がノードに置かれて 10 秒未満なら入れない", rolloutWorkload(&since), withNewPodAge(rollingObservation(now, InstanceProblem{Code: sharedmodel.ReasonCreateContainerConfigError}), now, 9*time.Second), WorkloadProgressing,
 			[]string{}, &since},
-		{"CreateContainerConfigError は、Pod がノードに置かれて 10 秒以上なら degraded", rolloutWorkload(&since), withNewPodAge(rollingObservation(now, PodProblem{Code: sharedmodel.ReasonCreateContainerConfigError}), now, 10*time.Second), WorkloadDegraded,
+		{"CreateContainerConfigError は、Pod がノードに置かれて 10 秒以上なら degraded", rolloutWorkload(&since), withNewPodAge(rollingObservation(now, InstanceProblem{Code: sharedmodel.ReasonCreateContainerConfigError}), now, 10*time.Second), WorkloadDegraded,
 			[]string{sharedmodel.ReasonCreateContainerConfigError}, &since},
 		{"古い版の Pod の理由は入れない(更新中に、古い版の OOMKilled などで失敗にしない)",
-			rolloutWorkload(&since), withOldProblem(rollingObservation(now), now, PodProblem{Code: sharedmodel.ReasonOOMKilled, At: now.Add(-time.Second)}), WorkloadProgressing, []string{}, &since},
+			rolloutWorkload(&since), withOldProblem(rollingObservation(now), now, InstanceProblem{Code: sharedmodel.ReasonOOMKilled, At: now.Add(-time.Second)}), WorkloadProgressing, []string{}, &since},
 		{"Tenant が ready になるまでは、時間を測り始めない", withTenantReady(rolloutWorkload(nil), false), rollingObservation(now), WorkloadProgressing, []string{}, nil},
 		{"測り始めが NULL の途中の行(列を足す前から)は、今の時刻を入れる", rolloutWorkload(nil), rollingObservation(now), WorkloadProgressing, []string{}, &now},
 		{"generation が変わったのを初めて見たら、測り始めを今に入れ直す", withObserved(rolloutWorkload(&since), 4), rollingObservation(now), WorkloadProgressing, []string{}, &now},
@@ -125,15 +125,15 @@ func TestWorkloadObservation_JudgeRollout(test *testing.T) {
 // timePointer は、時刻へのポインターを返す。
 func timePointer(value time.Time) *time.Time { return &value }
 
-// withNewPodAge は、新しい Pod(最後の Pod)が作られてからの時間を変える。
+// withNewPodAge は、新しい Instance(最後の Instance)が作られてからの時間を変える。
 func withNewPodAge(observation WorkloadObservation, now time.Time, age time.Duration) WorkloadObservation {
-	observation.Pods[2].PlacedAt = now.Add(-age)
+	observation.Instances[2].PlacedAt = now.Add(-age)
 	return observation
 }
 
-// withOldProblem は、古い版の Pod に問題を付ける。
-func withOldProblem(observation WorkloadObservation, _ time.Time, problem PodProblem) WorkloadObservation {
-	observation.Pods[0].Problems = []PodProblem{problem}
+// withOldProblem は、古い版の Instance に問題を付ける。
+func withOldProblem(observation WorkloadObservation, _ time.Time, problem InstanceProblem) WorkloadObservation {
+	observation.Instances[0].Problems = []InstanceProblem{problem}
 	return observation
 }
 
@@ -157,7 +157,7 @@ func withTimeout(workload Workload, seconds int) Workload {
 
 // withDeploymentProblem は、Deployment の条件から分かる理由を付ける。
 func withDeploymentProblem(observation WorkloadObservation, code string) WorkloadObservation {
-	observation.DeploymentProblem = code
+	observation.Problem = code
 	return observation
 }
 
@@ -174,7 +174,7 @@ func TestWorkloadObservation_JudgeTenantNotReady(test *testing.T) {
 	now := testNow()
 	workload := withTenantReady(rolloutWorkload(nil), false)
 	state := rollingObservation(now).Judge(workload, now)
-	if state.UnreadySince != nil || state.Status != WorkloadProgressing || state.NeedsFailedPods {
+	if state.UnreadySince != nil || state.Status != WorkloadProgressing || state.NeedsFailedInstances {
 		test.Errorf("測り始めず、progressing のはずが %+v でした", state)
 	}
 	stale := now.Add(-time.Hour)
@@ -190,8 +190,8 @@ func TestWorkloadObservation_JudgeStopping(test *testing.T) {
 	since := now.Add(-time.Hour)
 	workload := rolloutWorkload(&since)
 	workload.Count = 0
-	observation := rollingObservation(now, PodProblem{Code: sharedmodel.ReasonOOMKilled, At: now})
-	observation.SpecReplicas = 0
+	observation := rollingObservation(now, InstanceProblem{Code: sharedmodel.ReasonOOMKilled, At: now})
+	observation.DesiredInstances = 0
 	state := observation.Judge(workload, now)
 	if state.Status != WorkloadProgressing || len(state.Reasons) != 0 {
 		test.Errorf("時間切れでも、理由があっても、止める途中は progressing で理由が空のはずが %+v でした", state)
@@ -205,27 +205,27 @@ func TestWorkloadObservation_JudgeRolloutEnd(test *testing.T) {
 	justReady := newPod(now)
 	justReady.Ready, justReady.ReadySince = true, now.Add(-5*time.Second)
 	observation := WorkloadObservation{
-		DeploymentFound: true, Generation: 5, ObservedGeneration: 5, SpecReplicas: 1, TemplateSpecVersion: 2, Replicas: 1, UpdatedReplicas: 1,
-		InstanceCount: 1, ReadyInstanceCount: 1, Pods: []PodObservation{justReady},
+		Found: true, Generation: 5, ObservedGeneration: 5, DesiredInstances: 1, TemplateSpecVersion: 2, TotalInstances: 1, UpdatedInstances: 1,
+		InstanceCount: 1, ReadyInstanceCount: 1, Instances: []InstanceObservation{justReady},
 	}
 	workload := rolloutWorkload(&since)
 	workload.Count = 1
 	if state := observation.Judge(workload, now); state.Status != WorkloadProgressing || !state.UnreadySince.Equal(since) || len(state.Reasons) != 0 {
 		test.Errorf("時間切れを過ぎても、progressing のまま unready_since を保つはずが %+v でした", state)
 	}
-	// 古い版の Pod がまだ使えても(入れ替えの間は動き続ける)、同じ
+	// 古い版の Instance がまだ使えても(入れ替えの間は動き続ける)、同じ
 	withOld := observation
 	old := readyPod(now)
 	old.SpecVersion = 1
-	withOld.Replicas, withOld.Pods = 2, []PodObservation{old, justReady}
+	withOld.TotalInstances, withOld.Instances = 2, []InstanceObservation{old, justReady}
 	if state := withOld.Judge(workload, now); state.Status != WorkloadProgressing {
 		test.Errorf("古い版が使えても progressing のはずが %+v でした", state)
 	}
-	// Pod は 10 秒続いたのに、Deployment の数がまだ追いついていないだけなら、時間切れにしない。追いつかないままなら時間切れ
+	// Instance は 10 秒続いたのに、Deployment の数がまだ追いついていないだけなら、時間切れにしない。追いつかないままなら時間切れ
 	lagging := observation
 	held := justReady
 	held.ReadySince = now.Add(-12 * time.Second)
-	lagging.Pods = []PodObservation{held}
+	lagging.Instances = []InstanceObservation{held}
 	if state := lagging.Judge(workload, now); state.Status != WorkloadProgressing {
 		test.Errorf("数の遅れだけなら progressing のはずが %+v でした", state)
 	}
@@ -238,7 +238,7 @@ func TestWorkloadObservation_JudgeRolloutEnd(test *testing.T) {
 		test.Errorf("degraded のまま、deploy_timeout が残るはずが %+v でした", state)
 	}
 	// 1 台でも Ready でなければ、時間切れ
-	observation.Pods = []PodObservation{newPod(now)}
+	observation.Instances = []InstanceObservation{newPod(now)}
 	if state := observation.Judge(workload, now); state.Status != WorkloadDegraded {
 		test.Errorf("Ready でなければ degraded のはずが %+v でした", state)
 	}
@@ -250,18 +250,18 @@ func TestWorkloadObservation_JudgeDegradedSticky(test *testing.T) {
 	now := testNow()
 	since := now.Add(-100 * time.Second)
 	workload := withDegraded(rolloutWorkload(&since), sharedmodel.ReasonOOMKilled)
-	state := rollingObservation(now, PodProblem{Code: sharedmodel.ReasonImagePullFailed}).Judge(workload, now)
+	state := rollingObservation(now, InstanceProblem{Code: sharedmodel.ReasonImagePullFailed}).Judge(workload, now)
 	if state.Status != WorkloadDegraded || !sameCodes(codesOf(state.Reasons), []string{sharedmodel.ReasonOOMKilled, sharedmodel.ReasonImagePullFailed}) {
 		test.Errorf("degraded のまま、oom_killed が残って image_pull_failed が足されるはずが %+v でした", state)
 	}
-	dup := rollingObservation(now, PodProblem{Code: sharedmodel.ReasonOOMKilled, At: now}).Judge(workload, now)
+	dup := rollingObservation(now, InstanceProblem{Code: sharedmodel.ReasonOOMKilled, At: now}).Judge(workload, now)
 	if !sameCodes(codesOf(dup.Reasons), []string{sharedmodel.ReasonOOMKilled}) {
 		test.Errorf("同じ code は 1 つのはずが %v でした", codesOf(dup.Reasons))
 	}
 	// 全台が使えるようになれば running に戻り、理由は空
 	healthy := rollingObservation(now)
-	healthy.Replicas, healthy.UpdatedReplicas, healthy.AvailableReplicas, healthy.SpecReplicas = 2, 2, 2, 2
-	healthy.Pods = []PodObservation{readyPod(now), readyPod(now)}
+	healthy.TotalInstances, healthy.UpdatedInstances, healthy.AvailableInstances, healthy.DesiredInstances = 2, 2, 2, 2
+	healthy.Instances = []InstanceObservation{readyPod(now), readyPod(now)}
 	if back := healthy.Judge(workload, now); back.Status != WorkloadRunning || len(back.Reasons) != 0 {
 		test.Errorf("running に戻るはずが %+v でした", back)
 	}

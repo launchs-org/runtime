@@ -41,25 +41,25 @@ func (observation WorkloadObservation) stopped(workload Workload) bool {
 	if workload.Count != 0 || observation.InstanceCount != 0 {
 		return false
 	}
-	if !observation.DeploymentFound {
+	if !observation.Found {
 		return true
 	}
-	// Pod のひな形が今の版と再起動の回数になるまでは止まり終わりとしない(0 台に変えると同時に版も変えたとき、古い版のひな形のまま
+	// Instance のひな形が今の版と再起動の回数になるまでは止まり終わりとしない(0 台に変えると同時に版も変えたとき、古い版のひな形のまま
 	// stopped と見て、反映済みの版を今の版にしてしまわないため)
-	return observation.SpecReplicas == 0 && observation.ObservedGeneration >= observation.Generation && observation.templateMatches(workload)
+	return observation.DesiredInstances == 0 && observation.ObservedGeneration >= observation.Generation && observation.templateMatches(workload)
 }
 
 // running は、全台が今の版と再起動の回数で使える状態かを返す。
-// 再起動の途中(古い注釈の Pod が準備できている)は、ひな形の注釈が今の回数でないか、更新済みの数が足りないので、running にならない。
+// 再起動の途中(古い注釈の Instance が準備できている)は、ひな形の注釈が今の回数でないか、更新済みの数が足りないので、running にならない。
 func (observation WorkloadObservation) running(workload Workload) bool {
-	if !observation.DeploymentFound || workload.Count == 0 || observation.ObservedGeneration < observation.Generation {
+	if !observation.Found || workload.Count == 0 || observation.ObservedGeneration < observation.Generation {
 		return false
 	}
-	return observation.templateMatches(workload) && observation.SpecReplicas == workload.Count &&
-		observation.UpdatedReplicas == workload.Count && observation.AvailableReplicas == workload.Count && observation.Replicas == workload.Count
+	return observation.templateMatches(workload) && observation.DesiredInstances == workload.Count &&
+		observation.UpdatedInstances == workload.Count && observation.AvailableInstances == workload.Count && observation.TotalInstances == workload.Count
 }
 
-// templateMatches は、Pod のひな形が、今の版と再起動の回数かを返す。
+// templateMatches は、Instance のひな形が、今の版と再起動の回数かを返す。
 func (observation WorkloadObservation) templateMatches(workload Workload) bool {
 	return observation.TemplateSpecVersion == workload.SpecVersion && observation.TemplateRestartGeneration == workload.RestartGeneration
 }
@@ -80,10 +80,10 @@ func (observation WorkloadObservation) judgeRollout(workload Workload, state Wor
 		return state // Tenant の用意を待っている。測り始めない
 	}
 	if workload.Count == 0 {
-		// 止める途中は、失敗にしない(時間切れも、理由による失敗も見ない)。Pod が消えるのを待つだけ
+		// 止める途中は、失敗にしない(時間切れも、理由による失敗も見ない)。Instance が消えるのを待つだけ
 		return state
 	}
-	state.NeedsFailedPods = true
+	state.NeedsFailedInstances = true
 	found := observation.problemCodes(workload, now, state.UnreadySince.Add(-lookBack), true)
 	found = workload.withCarried(found)
 	// 一度 degraded にしたら、全台が使えるようになる(done)か generation が変わるまで、degraded のまま
@@ -120,16 +120,16 @@ func (workload Workload) withCarried(found []string) []string {
 }
 
 // justBecameReady は、count 台がすべて Ready で、そろってから間もない(続くのを待つ 10 秒と、Deployment の数に出るまでの遅れの間)かを返す。
-// currentOnly なら、今の版と再起動の回数の Pod だけを数える(まだ動いている古い版の Pod に、判断を左右されないため)。
+// currentOnly なら、今の版と再起動の回数の Instance だけを数える(まだ動いている古い版の Instance に、判断を左右されないため)。
 // 期限を設けるのは、Ready のまま、ほかの理由でいつまでも終わらない入れ替えを、時間切れにできるようにするため。
 func (observation WorkloadObservation) justBecameReady(workload Workload, now time.Time, currentOnly bool) bool {
 	ready, recent := 0, false
-	for _, pod := range observation.Pods {
-		if pod.Deleting || !pod.Ready || (currentOnly && !pod.isCurrent(workload)) {
+	for _, instance := range observation.Instances {
+		if instance.Deleting || !instance.Ready || (currentOnly && !instance.isCurrent(workload)) {
 			continue
 		}
 		ready++
-		recent = recent || now.Sub(pod.ReadySince) < readyHold+statusLag
+		recent = recent || now.Sub(instance.ReadySince) < readyHold+statusLag
 	}
 	return workload.Count > 0 && ready >= workload.Count && recent
 }
@@ -151,8 +151,8 @@ func rolloutStart(workload Workload, now time.Time) *time.Time {
 // replacing は、本当に入れ替えの途中かを返す(古いひな形の Instance が残っている、または Deployment の controller が
 // 最新の世代をまだ見ていない)。Deployment が無い、作れない(ReplicaFailure)、単に足りないときは、入れ替えとは言えない。
 func (observation WorkloadObservation) replacing() bool {
-	return observation.DeploymentFound && observation.DeploymentProblem == "" &&
-		(observation.Replicas > observation.UpdatedReplicas || observation.ObservedGeneration < observation.Generation)
+	return observation.Found && observation.Problem == "" &&
+		(observation.TotalInstances > observation.UpdatedInstances || observation.ObservedGeneration < observation.Generation)
 }
 
 // judgeSettled は、反映が終わった後の判断。
@@ -172,7 +172,7 @@ func (observation WorkloadObservation) judgeSettled(workload Workload, state Wor
 	if workload.UnreadySince != nil {
 		start = *workload.UnreadySince
 	}
-	state.UnreadySince, state.NeedsFailedPods = &start, true
+	state.UnreadySince, state.NeedsFailedInstances = &start, true
 	found := observation.problemCodes(workload, now, start.Add(-lookBack), false)
 	// 実行基盤の更新などで、あるべき状態は同じまま入れ替えが起きている間は、入れ替えが終わるまで待つ時間を使う
 	// (短い deploy_timeout_seconds で、入れ替えでないときより早く失敗にしないよう、長い方にする)

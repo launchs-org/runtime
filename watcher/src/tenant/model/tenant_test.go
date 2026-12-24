@@ -13,11 +13,11 @@ func TestTenantObservation_Judge(test *testing.T) {
 		wantStatus  string
 		wantReason  string
 	}{
-		{"3つそろえば ready で、理由は無い", TenantObservation{NamespaceExists: true, QuotaExists: true, PolicyExists: true}, StatusReady, ""},
+		{"3つそろえば ready で、理由は無い", TenantObservation{Exists: true, QuotaExists: true, PolicyExists: true}, StatusReady, ""},
 		{"namespace が無ければ creating", TenantObservation{}, StatusCreating, "Tenant の領域がまだありません"},
-		{"namespace を消している途中なら、理由にそう書く", TenantObservation{NamespaceExists: true, NamespaceTerminating: true, QuotaExists: true, PolicyExists: true}, StatusCreating, "Tenant の領域を消している途中です"},
-		{"ResourceQuota が無ければ creating", TenantObservation{NamespaceExists: true, PolicyExists: true}, StatusCreating, "上限がまだ反映されていません"},
-		{"NetworkPolicy が無ければ creating", TenantObservation{NamespaceExists: true, QuotaExists: true}, StatusCreating, "通信の制限がまだ反映されていません"},
+		{"namespace を消している途中なら、理由にそう書く", TenantObservation{Exists: true, Terminating: true, QuotaExists: true, PolicyExists: true}, StatusCreating, "Tenant の領域を消している途中です"},
+		{"ResourceQuota が無ければ creating", TenantObservation{Exists: true, PolicyExists: true}, StatusCreating, "上限がまだ反映されていません"},
+		{"NetworkPolicy が無ければ creating", TenantObservation{Exists: true, QuotaExists: true}, StatusCreating, "通信の制限がまだ反映されていません"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {

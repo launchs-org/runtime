@@ -28,8 +28,8 @@ type WorkloadStore interface {
 // WorkloadObserver は、Kubernetes にある Workload のものの様子を読む(cluster が満たす。読むだけ)。
 type WorkloadObserver interface {
 	ObserveWorkload(ctx context.Context, workload model.Workload) (model.WorkloadObservation, error)
-	// ObserveFailedPods は、失敗で終わった Pod(追い出されたものなど)を返す。足りていない間だけ呼ぶ。
-	ObserveFailedPods(ctx context.Context, workload model.Workload) ([]model.PodObservation, error)
+	// ObserveFailedInstances は、失敗で終わった Instance(追い出されたものなど)を返す。足りていない間だけ呼ぶ。
+	ObserveFailedInstances(ctx context.Context, workload model.Workload) ([]model.InstanceObservation, error)
 }
 
 // WorkloadStep は、Workload の状態を DB に書き戻す仕事(shared/service の Step)。
@@ -81,7 +81,7 @@ func (step *WorkloadStep) observeAll(ctx context.Context, only ...sharedmodel.Wo
 // observe は1つの Workload の様子を見て、必要なら DB に書く。
 //
 //   - Tenant が削除中: 何もしない(namespace ごと消え、行は Tenant の行と一緒に消える)
-//   - 削除を受け付けている: Deployment が無く、終わっていない Pod も無ければ行を消す。Foreground で消えるので、
+//   - 削除を受け付けている: Deployment が無く、終わっていない Instance も無ければ行を消す。Foreground で消えるので、
 //     Deployment が無いことは、ConfigMap、Secret、Service も消え終わったことを表す。読めなければ、行は残す
 //   - それ以外: 状態を判断し、DB と違うときだけ書く
 func (step *WorkloadStep) observe(ctx context.Context, workload model.Workload) error {
@@ -93,9 +93,9 @@ func (step *WorkloadStep) observe(ctx context.Context, workload model.Workload) 
 		return err
 	}
 	if workload.Action() == rule.ActionFinishDelete {
-		// Deployment が無く、動いている Pod も無いときだけ消え終わりとみなす
-		// (Deployment が先に消えても、Pod が残っている間は、行を残す)
-		if observation.DeploymentFound || observation.InstanceCount > 0 {
+		// Deployment が無く、動いている Instance も無いときだけ消え終わりとみなす
+		// (Deployment が先に消えても、Instance が残っている間は、行を残す)
+		if observation.Found || observation.InstanceCount > 0 {
 			return nil
 		}
 		if err := sharedmodel.RequireLive(ctx); err != nil {
@@ -106,13 +106,13 @@ func (step *WorkloadStep) observe(ctx context.Context, workload model.Workload) 
 	}
 	now := step.now()
 	state := observation.Judge(workload, now)
-	if state.NeedsFailedPods {
-		// 足りていない間だけ、追い出された Pod も読んで、もう一度判断する(普段は読む量を増やさないため)
-		failed, err := step.observer.ObserveFailedPods(ctx, workload)
+	if state.NeedsFailedInstances {
+		// 足りていない間だけ、追い出された Instance も読んで、もう一度判断する(普段は読む量を増やさないため)
+		failed, err := step.observer.ObserveFailedInstances(ctx, workload)
 		if err != nil {
 			return err
 		}
-		observation.Pods = append(observation.Pods, failed...)
+		observation.Instances = append(observation.Instances, failed...)
 		state = observation.Judge(workload, now)
 	}
 	if workload.Matches(state) {

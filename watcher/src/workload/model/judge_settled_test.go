@@ -18,19 +18,19 @@ func settledWorkload(since *time.Time) Workload {
 }
 
 // steadyObservation は、2 台とも今の版で、10 秒を過ぎて使える様子。pods を差し替えて、足りない状態を作る。
-func steadyObservation(now time.Time, pods ...PodObservation) WorkloadObservation {
+func steadyObservation(now time.Time, pods ...InstanceObservation) WorkloadObservation {
 	if pods == nil {
-		pods = []PodObservation{readyPod(now), readyPod(now)}
+		pods = []InstanceObservation{readyPod(now), readyPod(now)}
 	}
 	ready := 0
-	for _, pod := range pods {
-		if pod.Ready {
+	for _, instance := range pods {
+		if instance.Ready {
 			ready++
 		}
 	}
 	return WorkloadObservation{
-		DeploymentFound: true, Generation: 5, ObservedGeneration: 5, SpecReplicas: 2, TemplateSpecVersion: 2,
-		Replicas: len(pods), UpdatedReplicas: len(pods), AvailableReplicas: ready, InstanceCount: len(pods), ReadyInstanceCount: ready, Pods: pods,
+		Found: true, Generation: 5, ObservedGeneration: 5, DesiredInstances: 2, TemplateSpecVersion: 2,
+		TotalInstances: len(pods), UpdatedInstances: len(pods), AvailableInstances: ready, InstanceCount: len(pods), ReadyInstanceCount: ready, Instances: pods,
 	}
 }
 
@@ -39,7 +39,7 @@ func TestWorkloadObservation_JudgeSettled(test *testing.T) {
 	now := testNow()
 	justReady := readyPod(now)
 	justReady.ReadySince = now.Add(-9 * time.Second)
-	oom := PodProblem{Code: sharedmodel.ReasonOOMKilled, At: now.Add(-20 * time.Second)}
+	oom := InstanceProblem{Code: sharedmodel.ReasonOOMKilled, At: now.Add(-20 * time.Second)}
 	cases := []struct {
 		name       string
 		workload   Workload
@@ -63,7 +63,7 @@ func TestWorkloadObservation_JudgeSettled(test *testing.T) {
 		{"理由は instances_unavailable より前に並ぶ(OOMKilled の後に落ち続けている)", settledWorkload(timePointer(now.Add(-61 * time.Second))), steadyObservation(now, readyPod(now), newPod(now, oom)),
 			WorkloadDegraded, []string{sharedmodel.ReasonOOMKilled, sharedmodel.ReasonInstancesUnavailable}, timePointer(now.Add(-61 * time.Second))},
 		{"昔の OOMKilled(足りなくなる 60 秒より前)は理由にしない", settledWorkload(timePointer(now.Add(-61 * time.Second))),
-			steadyObservation(now, readyPod(now), newPod(now, PodProblem{Code: sharedmodel.ReasonOOMKilled, At: now.Add(-200 * time.Second)})),
+			steadyObservation(now, readyPod(now), newPod(now, InstanceProblem{Code: sharedmodel.ReasonOOMKilled, At: now.Add(-200 * time.Second)})),
 			WorkloadDegraded, []string{sharedmodel.ReasonInstancesUnavailable}, timePointer(now.Add(-61 * time.Second))},
 		{"degraded の間に、理由が見つからない回は、前の理由を引き継ぐ", withDegraded(settledWorkload(timePointer(now.Add(-120*time.Second))), sharedmodel.ReasonOOMKilled),
 			steadyObservation(now, readyPod(now), newPod(now)), WorkloadDegraded, []string{sharedmodel.ReasonOOMKilled, sharedmodel.ReasonInstancesUnavailable}, timePointer(now.Add(-120 * time.Second))},
@@ -75,7 +75,7 @@ func TestWorkloadObservation_JudgeSettled(test *testing.T) {
 			replacing(steadyObservation(now, readyPod(now), newPod(now))), WorkloadRunning, []string{}, timePointer(now.Add(-100 * time.Second))},
 		{"入れ替えが続いて deploy_timeout_seconds を過ぎたら degraded", settledWorkload(timePointer(now.Add(-300 * time.Second))),
 			replacing(steadyObservation(now, readyPod(now), newPod(now))), WorkloadDegraded, []string{sharedmodel.ReasonInstancesUnavailable}, timePointer(now.Add(-300 * time.Second))},
-		{"count が 0 で Pod が無ければ stopped", stoppedWorkload(), WorkloadObservation{DeploymentFound: true, Generation: 5, ObservedGeneration: 5, TemplateSpecVersion: 2},
+		{"count が 0 で Pod が無ければ stopped", stoppedWorkload(), WorkloadObservation{Found: true, Generation: 5, ObservedGeneration: 5, TemplateSpecVersion: 2},
 			WorkloadStopped, []string{}, nil},
 	}
 	for _, testCase := range cases {
@@ -91,14 +91,14 @@ func TestWorkloadObservation_JudgeSettled(test *testing.T) {
 	}
 }
 
-// failedPod は、追い出された Pod。
-func failedPod(now time.Time) PodObservation {
-	return PodObservation{SpecVersion: 2, PlacedAt: now.Add(-time.Hour), Problems: []PodProblem{{Code: sharedmodel.ReasonEvicted, At: now.Add(-30 * time.Second)}}}
+// failedPod は、追い出された Instance。
+func failedPod(now time.Time) InstanceObservation {
+	return InstanceObservation{SpecVersion: 2, PlacedAt: now.Add(-time.Hour), Problems: []InstanceProblem{{Code: sharedmodel.ReasonEvicted, At: now.Add(-30 * time.Second)}}}
 }
 
 // replacing は、更新済みの数が count に足りず、入れ替えが続いている様子にする。
 func replacing(observation WorkloadObservation) WorkloadObservation {
-	observation.Replicas, observation.UpdatedReplicas = 2, 1
+	observation.TotalInstances, observation.UpdatedInstances = 2, 1
 	return observation
 }
 
@@ -129,19 +129,19 @@ func TestWorkloadObservation_JudgeStable(test *testing.T) {
 	}
 }
 
-// TestWorkloadObservation_JudgeRestart は、再起動の途中(古い注釈の Pod が準備できている)が running にならないことと、終わったら running になることを確かめる。
+// TestWorkloadObservation_JudgeRestart は、再起動の途中(古い注釈の Instance が準備できている)が running にならないことと、終わったら running になることを確かめる。
 func TestWorkloadObservation_JudgeRestart(test *testing.T) {
 	now := testNow()
 	workload := rolloutWorkload(nil)
 	workload.SpecVersion, workload.RestartGeneration = 2, 3
 	observation := steadyObservation(now)
 	observation.TemplateRestartGeneration = 2
-	observation.UpdatedReplicas = 0
+	observation.UpdatedInstances = 0
 	if state := observation.Judge(workload, now); state.Status != WorkloadProgressing || state.SettledGeneration == nil || *state.SettledGeneration != 4 {
 		test.Errorf("古い注釈の間は progressing のはずが %+v でした", state)
 	}
 	// 数がすべて合っていても、ひな形の注釈が古ければ(Deployment の status が追いつく前など)running にしない
-	observation.UpdatedReplicas = 2
+	observation.UpdatedInstances = 2
 	if state := observation.Judge(workload, now); state.Status != WorkloadProgressing {
 		test.Errorf("ひな形の注釈が古ければ progressing のはずが %+v でした", state)
 	}
@@ -150,9 +150,9 @@ func TestWorkloadObservation_JudgeRestart(test *testing.T) {
 	if state.Status != WorkloadRunning || *state.SettledGeneration != 5 || state.UnreadySince != nil {
 		test.Errorf("入れ替えが終われば running で settled_generation が進むはずが %+v でした", state)
 	}
-	pod := readyPod(now)
-	pod.RestartGeneration = 2
-	if pod.isCurrent(workload) {
+	instance := readyPod(now)
+	instance.RestartGeneration = 2
+	if instance.isCurrent(workload) {
 		test.Error("古い再起動の回数の Pod は、今の Instance ではないはずです")
 	}
 }
@@ -177,14 +177,14 @@ func TestWorkload_ReadinessFailing(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			workload := Workload{Readiness: testCase.readiness}
-			pod := PodObservation{Ready: testCase.ready, StartedAt: now.Add(-testCase.startedAgo)}
-			if got := workload.readinessFailing(pod, now); got != testCase.want {
+			instance := InstanceObservation{Ready: testCase.ready, StartedAt: now.Add(-testCase.startedAgo)}
+			if got := workload.readinessFailing(instance, now); got != testCase.want {
 				test.Errorf("%v のはずが %v でした", testCase.want, got)
 			}
 		})
 	}
 	test.Run("動き始めていない(待ち)なら付けない", func(test *testing.T) {
-		if (Workload{Readiness: &ReadinessCheck{PeriodSeconds: 10, FailureThreshold: 3}}).readinessFailing(PodObservation{}, now) {
+		if (Workload{Readiness: &ReadinessCheck{PeriodSeconds: 10, FailureThreshold: 3}}).readinessFailing(InstanceObservation{}, now) {
 			test.Error("付けないはずです")
 		}
 	})
@@ -221,7 +221,7 @@ func TestWorkloadObservation_JudgeSettledLimit(test *testing.T) {
 		want    string
 	}{
 		{"単に足りない(入れ替えではない)なら 60 秒", short(), WorkloadDegraded},
-		{"Deployment が無ければ 60 秒", WorkloadObservation{Replicas: 2, UpdatedReplicas: 1}, WorkloadDegraded},
+		{"Deployment が無ければ 60 秒", WorkloadObservation{TotalInstances: 2, UpdatedInstances: 1}, WorkloadDegraded},
 		{"作れない(ReplicaFailure)なら、入れ替えの数があっても 60 秒", withDeploymentProblem(replacing(short()), sharedmodel.ReasonQuotaExceeded), WorkloadDegraded},
 		{"controller が最新の世代をまだ見ていなければ、入れ替えの途中", staleGeneration(short()), WorkloadRunning},
 		{"古いひな形の Pod が残っていれば、入れ替えの途中", replacing(short()), WorkloadRunning},

@@ -14,19 +14,19 @@ import (
 )
 
 // ObserveVolume は、Volume の PVC を読んで、様子を返す(読むだけ)。
-func (client *Client) ObserveVolume(ctx context.Context, volume model.Volume) (model.ClaimObservation, error) {
+func (client *Client) ObserveVolume(ctx context.Context, volume model.Volume) (model.VolumeObservation, error) {
 	claim, err := client.Clientset().CoreV1().PersistentVolumeClaims(volume.Namespace()).Get(ctx, volume.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return model.ClaimObservation{}, nil
+		return model.VolumeObservation{}, nil
 	}
 	if err != nil {
-		return model.ClaimObservation{}, fmt.Errorf("PVC の取得: %w", err)
+		return model.VolumeObservation{}, fmt.Errorf("PVC の取得: %w", err)
 	}
 	// 持ち主の違うものは、この Volume の PVC ではない。失敗にすると、削除中の行が消せなくなるので、様子として返す
 	if !volume.ID.OwnedBy(claim.Labels) {
-		return model.ClaimObservation{Foreign: true}, nil
+		return model.VolumeObservation{Foreign: true}, nil
 	}
-	return model.ClaimObservation{
+	return model.VolumeObservation{
 		Found: true, Terminating: claim.DeletionTimestamp != nil, Bound: claim.Status.Phase == corev1.ClaimBound, Lost: claim.Status.Phase == corev1.ClaimLost,
 		RequestedGiB: wholeGiB(claim.Spec.Resources.Requests[corev1.ResourceStorage]),
 		CapacityGiB:  wholeGiB(claim.Status.Capacity[corev1.ResourceStorage]),

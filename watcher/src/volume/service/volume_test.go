@@ -36,11 +36,11 @@ func (fake *fakeVolumeStore) Delete(_ context.Context, id sharedmodel.VolumeID) 
 }
 
 // ObserveVolume は決めた様子を返す。broken は失敗する。
-func (fake *fakeVolumeStore) ObserveVolume(_ context.Context, volume model.Volume) (model.ClaimObservation, error) {
+func (fake *fakeVolumeStore) ObserveVolume(_ context.Context, volume model.Volume) (model.VolumeObservation, error) {
 	if volume.ID == "broken" {
-		return model.ClaimObservation{}, fake.err
+		return model.VolumeObservation{}, fake.err
 	}
-	return model.ClaimObservation{Found: fake.found[volume.ID]}, nil
+	return model.VolumeObservation{Found: fake.found[volume.ID]}, nil
 }
 
 // TestVolumeStep_Run は、記録と、PVC が無くなってから行を消すこと、読めなければ残すことを確かめる。

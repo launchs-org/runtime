@@ -46,13 +46,13 @@ type fakeWorkloadObserver struct {
 	observations map[sharedmodel.WorkloadID]model.WorkloadObservation
 	failOn       sharedmodel.WorkloadID
 	observed     []sharedmodel.WorkloadID
-	failedPods   []model.PodObservation // 足りていないときに別に読む、追い出された Pod
+	failedPods   []model.InstanceObservation // 足りていないときに別に読む、追い出された Instance
 	failedReads  int
 	failedErr    error
 }
 
-// ObserveFailedPods は、決めた Pod を返し、読んだ回数を記録する。
-func (fake *fakeWorkloadObserver) ObserveFailedPods(context.Context, model.Workload) ([]model.PodObservation, error) {
+// ObserveFailedInstances は、決めた Instance を返し、読んだ回数を記録する。
+func (fake *fakeWorkloadObserver) ObserveFailedInstances(context.Context, model.Workload) ([]model.InstanceObservation, error) {
 	fake.failedReads++
 	return fake.failedPods, fake.failedErr
 }
@@ -71,17 +71,17 @@ func (fake *fakeWorkloadObserver) ObserveWorkload(_ context.Context, workload mo
 	return fake.observations[workload.ID], nil
 }
 
-// usablePod は、今の版(1)で、準備ができて 1 時間たった Pod。
-func usablePod() model.PodObservation {
-	return model.PodObservation{SpecVersion: 1, Ready: true, ReadySince: fixedNow()().Add(-time.Hour)}
+// usablePod は、今の版(1)で、準備ができて 1 時間たった Instance。
+func usablePod() model.InstanceObservation {
+	return model.InstanceObservation{SpecVersion: 1, Ready: true, ReadySince: fixedNow()().Add(-time.Hour)}
 }
 
 // runningObservation は、2台が今の版で使える様子。
 func runningObservation() model.WorkloadObservation {
 	return model.WorkloadObservation{
-		DeploymentFound: true, Generation: 1, ObservedGeneration: 1, SpecReplicas: 2, TemplateSpecVersion: 1,
-		Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2, InstanceCount: 2, ReadyInstanceCount: 2,
-		Pods: []model.PodObservation{usablePod(), usablePod()},
+		Found: true, Generation: 1, ObservedGeneration: 1, DesiredInstances: 2, TemplateSpecVersion: 1,
+		TotalInstances: 2, UpdatedInstances: 2, AvailableInstances: 2, InstanceCount: 2, ReadyInstanceCount: 2,
+		Instances: []model.InstanceObservation{usablePod(), usablePod()},
 	}
 }
 
@@ -122,7 +122,7 @@ func TestWorkloadStep_RunDelete(test *testing.T) {
 		wantErr    bool
 	}{
 		{"Deployment が無ければ行を消す", &fakeWorkloadObserver{}, model.Workload{ID: "a", DeleteRequested: true}, true, false},
-		{"Deployment が残っていれば行を残す", &fakeWorkloadObserver{observations: map[sharedmodel.WorkloadID]model.WorkloadObservation{"a": {DeploymentFound: true}}},
+		{"Deployment が残っていれば行を残す", &fakeWorkloadObserver{observations: map[sharedmodel.WorkloadID]model.WorkloadObservation{"a": {Found: true}}},
 			model.Workload{ID: "a", DeleteRequested: true}, false, false},
 		{"Deployment が無くても、動いている Pod が残っていれば行を残す", &fakeWorkloadObserver{observations: map[sharedmodel.WorkloadID]model.WorkloadObservation{"a": {InstanceCount: 1}}},
 			model.Workload{ID: "a", DeleteRequested: true}, false, false},
@@ -172,7 +172,7 @@ func TestWorkloadStep_RunFailures(test *testing.T) {
 	})
 }
 
-// TestWorkloadStep_RunFailedPods は、足りていない間だけ追い出された Pod を読んで判断し直すことと、読めなければ書かずに失敗することを確かめる。
+// TestWorkloadStep_RunFailedPods は、足りていない間だけ追い出された Instance を読んで判断し直すことと、読めなければ書かずに失敗することを確かめる。
 func TestWorkloadStep_RunFailedPods(test *testing.T) {
 	now := fixedNow()()
 	settled, generation, ready := int64(1), int64(1), 1
@@ -183,12 +183,12 @@ func TestWorkloadStep_RunFailedPods(test *testing.T) {
 		Status: &status, ReadyCount: &ready, UnreadySince: &since, ObservedSpecVersion: &ready,
 	}
 	observation := runningObservation()
-	observation.ReadyInstanceCount, observation.AvailableReplicas, observation.InstanceCount = 1, 1, 1
-	observation.Pods = []model.PodObservation{{SpecVersion: 1, Ready: true, ReadySince: now.Add(-time.Hour)}}
-	evicted := model.PodObservation{SpecVersion: 1, Problems: []model.PodProblem{{Code: "evicted", At: now.Add(-30 * time.Second)}}}
+	observation.ReadyInstanceCount, observation.AvailableInstances, observation.InstanceCount = 1, 1, 1
+	observation.Instances = []model.InstanceObservation{{SpecVersion: 1, Ready: true, ReadySince: now.Add(-time.Hour)}}
+	evicted := model.InstanceObservation{SpecVersion: 1, Problems: []model.InstanceProblem{{Code: "evicted", At: now.Add(-30 * time.Second)}}}
 	test.Run("足りていなければ追い出された Pod を読み、理由に入れる", func(test *testing.T) {
 		store := &fakeWorkloadStore{workloads: []model.Workload{short}}
-		observer := &fakeWorkloadObserver{observations: map[sharedmodel.WorkloadID]model.WorkloadObservation{"a": observation}, failedPods: []model.PodObservation{evicted}}
+		observer := &fakeWorkloadObserver{observations: map[sharedmodel.WorkloadID]model.WorkloadObservation{"a": observation}, failedPods: []model.InstanceObservation{evicted}}
 		if err := NewWorkloadStep(store, observer, fixedNow()).Run(test.Context()); err != nil {
 			test.Fatal(err)
 		}

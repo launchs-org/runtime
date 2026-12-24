@@ -22,7 +22,7 @@ func (fake *staleObserver) ObserveWorkload(ctx context.Context, _ model.Workload
 	return fake.live, nil
 }
 
-func (fake *staleObserver) ObserveFailedPods(context.Context, model.Workload) ([]model.PodObservation, error) {
+func (fake *staleObserver) ObserveFailedInstances(context.Context, model.Workload) ([]model.InstanceObservation, error) {
 	return nil, nil
 }
 
