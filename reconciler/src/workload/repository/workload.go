@@ -14,7 +14,7 @@ import (
 )
 
 // workloadView は、reconciler が読む workloads の列と、結合した tenants と specs の列。書き込みには使わない
-// (TableName を持たないので、読むときに Table で指す。reconciler は workloads の列を書かないため)。
+// (TableName を持たないので、読むときに Table で指す。書く列は、下の WorkloadRepository の説明にある、決まったものだけ)。
 // specs は LEFT JOIN なので、行が無いときの列は NULL になる。
 type workloadView struct {
 	ID                string     `gorm:"column:id"`
@@ -62,7 +62,8 @@ const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.r
 	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, s.image_digest, s.command, s.args, s.env, s.files, s.ports, s.health_check, (s.api_permissions IS NOT NULL) AS has_permissions, " +
 	"s.cpu_millis, s.memory_mib, s.ephemeral_storage_mib, s.stop_grace_seconds, s.deploy_timeout_seconds, s.retries, s.timeout_seconds, w.job_started_at, w.finished_at, s.created_at AS spec_created_at, " + mountsColumn
 
-// WorkloadRepository は、反映するべき Workload を DB から読む。reconciler は workloads の列を書かない。
+// WorkloadRepository は、反映するべき Workload を DB から読む。workloads の列で書くのは、job を始めた時刻(job.go の MarkJobStarted)だけ。
+// ほかに、作り方の移行の失敗だけは ManifestMigrationRepository が status と reasons に書く(dev-docs/database.md)。
 type WorkloadRepository struct {
 	db *gorm.DB
 }

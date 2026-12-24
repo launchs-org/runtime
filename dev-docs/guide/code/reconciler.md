@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-24 21:47 JST
+最終更新: 2026-12-24 21:55 JST
 
 [← コードの索引](README.md)
 
@@ -182,7 +182,7 @@ DB に行の無いものの片付け の、反映するべき値と決まりを�
 
 ## reconciler/src/cleanup/repository
 
-DB に行の無いものの片付け について reconciler が読み書きする DB の操作を持つ
+DB に行の無いものの片付け について reconciler が DB から読む操作を持つ
 
 ### [cleanup.go](../../../reconciler/src/cleanup/repository/cleanup.go)
 
@@ -200,7 +200,7 @@ DB に行の無いものの片付け を Kubernetes に反映する手順を持�
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
-| `CleanupStore` | interface | 片付けに使う DB の読み書き(repository が満たす) |
+| `CleanupStore` | interface | 片付けに使う DB の読み出し(repository が満たす) |
 | `CleanupCluster` | interface | 片付けに使う Kubernetes の操作(cluster が満たす) |
 | `VersionCleaner` | interface | もう使わない、古い版と鍵を片付ける(Workload の機能が満たす) |
 | `CleanupStep` | 構造体 | DB に行の無いものと、古い版の ConfigMap と Secret を片付ける仕事(shared/service の Step) |
@@ -211,7 +211,7 @@ DB に行の無いものの片付け を Kubernetes に反映する手順を持�
 
 ## reconciler/src/cluster
 
-reconciler が使う Kubernetes の操作を持つ
+reconciler の Kubernetes への接続を作る
 
 ### [client.go](../../../reconciler/src/cluster/client.go)
 
@@ -272,7 +272,7 @@ Route の、反映するべき値と決まりを持つ
 
 ## reconciler/src/route/repository
 
-Route について reconciler が読み書きする DB の操作を持つ
+Route について reconciler が DB から読む操作を持つ
 
 ### [route.go](../../../reconciler/src/route/repository/route.go)
 
@@ -359,7 +359,7 @@ Tenant のための Kubernetes の操作を持つ
 
 ## reconciler/src/tenant/repository
 
-Tenant について reconciler が読み書きする DB の操作を持つ
+Tenant について reconciler が DB から読む操作を持つ
 
 ### [tenant.go](../../../reconciler/src/tenant/repository/tenant.go)
 
@@ -417,7 +417,7 @@ Volume の、反映するべき値と決まりを持つ
 
 ## reconciler/src/volume/repository
 
-Volume について reconciler が読み書きする DB の操作を持つ
+Volume について reconciler が DB から読む操作を持つ
 
 ### [volume.go](../../../reconciler/src/volume/repository/volume.go)
 
