@@ -64,6 +64,8 @@ tasks:
   up:
     desc: すべてのサービスをビルドして起動
     cmds:
+      # 効かない場所に書いた設定(隔離や接続先など)に気づかないまま起動しない
+      - python3 tools/check_env.py
       # コードの変更が反映されるように毎回ビルドする
       - docker compose build
       # 作り方の移行(migrate-manifests)の間、古いものを動かしたままにしない。利用者の Workload は動き続ける
