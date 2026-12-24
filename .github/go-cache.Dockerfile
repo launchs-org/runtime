@@ -3,13 +3,14 @@
 # 使い方は .github/workflows/ci.yml の images。
 FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS base
 
-# 前の実行から受け取ったものを、キャッシュのマウントに入れる(ビルドの基準は、受け取ったディレクトリ)
+# 前の実行から受け取ったものを、キャッシュのマウントに入れる(ビルドの基準は、受け取った tar のあるディレクトリ。初回は空)
 FROM base AS load
 COPY . /saved
-RUN --mount=type=cache,target=/root/.cache/go-build cp -a /saved/. /root/.cache/go-build/
+RUN --mount=type=cache,target=/root/.cache/go-build if [ -f /saved/go-build.tar ]; then tar -xf /saved/go-build.tar -C /root/.cache/go-build; fi
 
-# キャッシュのマウントの中身を取り出す
+# キャッシュのマウントの中身を取り出す。
+# 1つの tar にまとめるのは、数万個の小さなファイルを1つずつ外に書き出すと遅く、main の E2E が始まるのを何分も待たせたため
 FROM base AS copy
-RUN --mount=type=cache,target=/root/.cache/go-build cp -a /root/.cache/go-build /saved
+RUN --mount=type=cache,target=/root/.cache/go-build tar -cf /go-build.tar -C /root/.cache/go-build .
 FROM scratch AS save
-COPY --from=copy /saved /
+COPY --from=copy /go-build.tar /
