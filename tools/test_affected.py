@@ -48,7 +48,8 @@ class E2ETest(unittest.TestCase):
     def test_分からないものが混ざれば全部(self):
         for path in ["shared/kube/cache.go", "runner/src/service/workload.go", "runner/src/service/tenant.go", "runner/Dockerfile",
                      "deploy/base/system/rbac.yaml", "migrate/migration/00001_a.sql", "compose.k3s.yaml", "Taskfile.yml",
-                     ".github/workflows/ci.yml", "runner/src/go.mod", "runner/src/main.go", "runner/src/service/routes_other.go"]:
+                     ".github/workflows/ci.yml", "runner/src/go.mod", "runner/src/main.go", "runner/src/service/routes_other.go",
+                     "tools/e2e_shard.py", "tools/affected.py"]:
             self.assertEqual(e2e("runner/src/service/route.go", path), "all", path)
 
     def test_機能のパッケージならその機能だけ(self):

@@ -32,7 +32,12 @@ class ShardTest(unittest.TestCase):
 
     def test_番号の範囲の外は断る(self):
         with self.assertRaises(ValueError):
-            e2e_shard.shard({}, ".", 4, TOTAL)
+            e2e_shard.shard({"TestA_One": False}, ".", 4, TOTAL)
+
+    def test_1件も当てはまらなければ断る(self):
+        for tests, pattern in [({}, "."), (self.tests, "^TestNothing_")]:
+            with self.assertRaises(ValueError):
+                e2e_shard.shard(tests, pattern, 1, TOTAL)
 
 
 if __name__ == "__main__":

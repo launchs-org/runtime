@@ -7,7 +7,8 @@
 
 使い方:
   tools/e2e_shard.py 正規表現 番号 数    番号は 1 から。例: tools/e2e_shard.py . 1 3
-                                        流すテストが無ければ、何も出さない
+                                        テストが分ける数より少なくて、
+                                        この番号の分が無ければ、何も出さない
 """
 import os
 import re
@@ -34,6 +35,9 @@ def shard(tests, pattern, number, total):
     if not 1 <= number <= total:
         raise ValueError(f"番号は 1 から {total} です: {number}")
     names = sorted(name for name in tests if re.search(pattern, name))
+    if not names:
+        # 空のまま進むと、どのクラスタでも何も流さずに「通った」ことになる
+        raise ValueError(f"当てはまる E2E がありません: {pattern}")
     # 1つずつ走るものの後ろに、一斉に走るものを続けて配る(別々に 1 番から配ると、余りが 1 番に偏る)
     ordered = [name for name in names if not tests[name]] + [name for name in names if tests[name]]
     return ordered[number - 1::total]

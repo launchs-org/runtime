@@ -28,7 +28,8 @@ jobs:
     timeout-minutes: 30
     steps:
       # このリポジトリは SHA-256 の形式(コミットの ID が 64 文字)。actions/checkout は SHA-1 の形式で
-      # git init するので取り出せない。そこで同じ形式で init して、PR(か main)の ref を取ってくる。
+      # git init するので取り出せない。そこで同じ形式で init して、この実行のコミットを取ってくる。
+      # ref(PR のマージの結果)は main が進むと変わるので、ID で名指しする(ジョブごとに違うコミットを確かめないように)
       # 履歴は全部取る(秘密の値の確認 gitleaks が履歴を全部見るため)
       - name: リポジトリを取り出す
         env:
@@ -38,7 +39,7 @@ jobs:
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
           # 鍵を .git/config に残さないよう、この fetch だけにヘッダーで渡す
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_REF}:refs/remotes/ci/target"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_SHA}:refs/remotes/ci/target"
           git checkout --quiet --detach refs/remotes/ci/target
       - uses: actions/setup-go@v5
         with:
@@ -64,7 +65,8 @@ jobs:
       GO_CACHE_DIR: ${{ github.workspace }}/.go-cache
     steps:
       # このリポジトリは SHA-256 の形式(コミットの ID が 64 文字)。actions/checkout は SHA-1 の形式で
-      # git init するので取り出せない。そこで同じ形式で init して、PR(か main)の ref を取ってくる
+      # git init するので取り出せない。そこで同じ形式で init して、この実行のコミットを取ってくる。
+      # ref(PR のマージの結果)は main が進むと変わるので、ID で名指しする(ジョブごとに違うコミットを確かめないように)
       - name: リポジトリを取り出す
         env:
           TOKEN: ${{ github.token }}
@@ -73,7 +75,7 @@ jobs:
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
           # 鍵を .git/config に残さないよう、この fetch だけにヘッダーで渡す
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_REF}:refs/remotes/ci/target"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_SHA}:refs/remotes/ci/target"
           git checkout --quiet --detach refs/remotes/ci/target
       # PR は、変えた所に関わるテストだけを流す(none なら流さない)。main は、いつも全部を流す。
       - name: 流す E2E を決める
@@ -150,7 +152,7 @@ jobs:
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
           # 鍵を .git/config に残さないよう、この fetch だけにヘッダーで渡す
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_REF}:refs/remotes/ci/target"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_SHA}:refs/remotes/ci/target"
           git checkout --quiet --detach refs/remotes/ci/target
       - uses: actions/setup-go@v5
         with:
@@ -188,7 +190,7 @@ jobs:
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
           # 鍵を .git/config に残さないよう、この fetch だけにヘッダーで渡す
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_REF}:refs/remotes/ci/target"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_SHA}:refs/remotes/ci/target"
           git checkout --quiet --detach refs/remotes/ci/target
       - name: このクラスタで流す E2E を決める
         id: shard
