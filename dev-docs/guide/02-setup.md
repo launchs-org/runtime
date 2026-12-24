@@ -1,6 +1,6 @@
 # 2. 環境を作る
 
-最終更新: 2026-12-22 18:48 JST
+最終更新: 2026-12-25 01:55 JST
 
 [← 全体像](01-overview.md) | [目次](README.md) | [次: ファイルの場所 →](03-repository.md)
 
@@ -26,8 +26,8 @@ golangci-lint などの道具は、次の手順で決まった版が `.tools/bin
 ## 最初の準備
 
 ```sh
-git clone https://github.com/launchs-org/v3.git
-cd v3
+git clone https://github.com/launchs-org/runtime.git
+cd runtime
 task tools:install   # lint などの道具を .tools/bin に入れる
 task hooks:install   # git の hooks(pre-commit など)を有効にする。忘れずに
 ```
