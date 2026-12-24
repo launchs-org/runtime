@@ -1,4 +1,4 @@
-// Package repository は、Tenant について reconciler が読み書きする DB の操作を持つ。
+// Package repository は、Tenant について reconciler が DB から読む操作を持つ。書かない(dev-docs/database.md)。
 package repository
 
 import (

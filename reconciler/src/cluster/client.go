@@ -1,4 +1,4 @@
-// Package cluster は reconciler が使う Kubernetes の操作を持つ。
+// Package cluster は、reconciler の Kubernetes への接続を作る。操作は、機能ごとの cluster(workload/cluster など)に置く。
 // reconciler は DB の「あるべき状態」をクラスタに反映する、書き込みの権限を持つサービス(dev-docs/rbac.md)。
 package cluster
 

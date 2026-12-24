@@ -11,7 +11,7 @@ import (
 	"github.com/launchs-org/reconciler/cleanup/model"
 )
 
-// CleanupStore は、片付けに使う DB の読み書き(repository が満たす)。
+// CleanupStore は、片付けに使う DB の読み出し(repository が満たす)。
 type CleanupStore interface {
 	ExistingIDs(ctx context.Context) (model.ExistingIDs, error)
 }
