@@ -1,6 +1,6 @@
 # 11. 困ったとき
 
-最終更新: 2026-12-23 14:22 JST
+最終更新: 2026-12-24 21:47 JST
 
 [← 本番に出す](10-production.md) | [目次](README.md)
 
@@ -41,7 +41,7 @@
 |---|---|
 | `TEST_DATABASE_URL` が無いと言われる | `task test` を使うか、[テストと検証](07-testing.md#単体テストと-db-のテスト)のとおりに渡す |
 | DB のテストが「no test files」になる | `-tags dbtest` を付ける |
-| manifest のテストが落ちる | 意図した変更なら、`reconciler/src/cluster/testdata/` の正解を直す |
+| manifest のテストが落ちる | 意図した変更なら、その機能の `testdata/`(`reconciler/src/workload/cluster/testdata/` など)の正解を直す |
 | E2E が古い動きのまま | `task k3s:up` でイメージを作り直す |
 | CI の E2E だけが落ちる | 遅い環境で順番が変わることがある。まずログで `--- FAIL` を探す。やり直して通っても、待ち方がおかしくないかを見る |
 

@@ -26,7 +26,7 @@
 | 上限を超えると古い版が消え、今の版は動き続ける | `TestCleanup_OldVersions`(E2E) |
 | 止めている間に変わったものに、再開した後で追いつく | `TestDowntime_CatchesUp`(E2E) |
 | ハッシュの違う Workload だけが、移行で置き換わる | `TestDowntime_ManifestMigration`(E2E)、`TestClient_Outdated` |
-| 移行の失敗が `degraded` になり、残りが続く。同時の数を超えない | `reconciler/src/service/manifest_migration_test.go`、`reconciler/src/repository/manifest_migration_test.go`(DB) |
+| 移行の失敗が `degraded` になり、残りが続く。同時の数を超えない | `reconciler/src/workload/service/manifest_migration_test.go`、`reconciler/src/workload/repository/manifest_migration_test.go`(DB) |
 | 移行は、古い reconciler が動いていれば始めない | `shared/database/leader_once_test.go`(DB) |
 | 写しが最新なら API を読まない。無いか、できる前なら API を読む | `TestCache_Get`、`TestCache_List`、`TestCache_NotStarted` |
 | 写しを読んだ判断のままでは、何も書かない | `TestCache_RefusesWrites`(Kubernetes)、`TestWorkloadStep_StaleCache`(DB) |

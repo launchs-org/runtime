@@ -1,6 +1,6 @@
 # 4. アーキテクチャ
 
-最終更新: 2026-12-24 21:30 JST
+最終更新: 2026-12-24 21:47 JST
 
 [← ファイルの場所](03-repository.md) | [目次](README.md) | [次: コーディング規約 →](05-coding.md)
 
@@ -60,10 +60,10 @@ flowchart TD
 | 5 | `runner/src/registry/registry.go` | タグを digest に固定する(DB のロックの外で行う) |
 | 6 | `runner/src/workload/repository/workload_change.go` | 行をロックし、今の版と比べ、違えば新しい版を保存する |
 | 7 | `runner/src/workload/controller/deploy.go` | `202` を返す。**ここまでで、Kubernetes にはまだ何も起きていない** |
-| 8 | `reconciler/src/service/workload.go` | 次の回で、DB の行を読む |
-| 9 | `reconciler/src/cluster/workload.go` | 今の Deployment と比べる |
-| 10 | `reconciler/src/cluster/workload_config.go` | 新しい版の ConfigMap と Secret を作る。秘密の値はここで初めて復号する |
-| 11 | `reconciler/src/cluster/workload_replace.go` | Deployment を置き換える。ローリング更新が始まる |
+| 8 | `reconciler/src/workload/service/workload.go` | 次の回で、DB の行を読む |
+| 9 | `reconciler/src/workload/cluster/workload.go` | 今の Deployment と比べる |
+| 10 | `reconciler/src/workload/cluster/workload_config.go` | 新しい版の ConfigMap と Secret を作る。秘密の値はここで初めて復号する |
+| 11 | `reconciler/src/workload/cluster/workload_replace.go` | Deployment を置き換える。ローリング更新が始まる |
 
 ## 状態が戻ってくるまで
 

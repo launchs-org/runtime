@@ -34,10 +34,10 @@ PaaS が Tenant(= namespace)を作り、上限を変え、中身ごと消せる�
 | runner controller | `runner/src/tenant/controller` の tenant.go ほか | `POST/GET /api/v1/tenants`、`GET/PATCH/DELETE /api/v1/tenants/{tenant_id}`。エラーの `code` への対応 |
 | runner repository | `runner/src/tenant/repository` の tenant.go | `tenants` の行(runner が書く列だけ)。一覧の cursor |
 | runner config | `runner/src/config` | `DEFAULT_QUOTA_*` |
-| reconciler model | `reconciler/src/model` の tenant.go | 反映するべき Tenant の姿(`Tenant`)と、通信の制限の決まり(`NetworkRules`。範囲の検証、メタデータを必ず加える) |
-| reconciler service | `reconciler/src/service` の tenant.go | Step `tenant`: 行を読み、作る・置き換える・消す(`shared/service` の `Step`) |
-| reconciler cluster | `reconciler/src/cluster` の tenant.go、tenant_manifest.go | namespace、NetworkPolicy、ResourceQuota の manifest の組み立て(層の規則で、`model` は `k8s.io` を使えないので、cluster に置く)とハッシュ、get、create、update、delete |
-| reconciler repository | `reconciler/src/repository` の tenant.go | `tenants` の読み出し(列は書かない) |
+| reconciler model | `reconciler/src/tenant/model` の tenant.go、`reconciler/src/base/rule` の network.go | 反映するべき Tenant の姿(`Tenant`)と、通信の制限の決まり(`NetworkRules`。範囲の検証、メタデータを必ず加える) |
+| reconciler service | `reconciler/src/tenant/service` の tenant.go | Step `tenant`: 行を読み、作る・置き換える・消す(`shared/service` の `Step`) |
+| reconciler cluster | `reconciler/src/tenant/cluster` の tenant.go、tenant_manifest.go | namespace、NetworkPolicy、ResourceQuota の manifest の組み立て(層の規則で、`model` は `k8s.io` を使えないので、cluster に置く)とハッシュ、get、create、update、delete |
+| reconciler repository | `reconciler/src/tenant/repository` の tenant.go | `tenants` の読み出し(列は書かない) |
 | reconciler config | `reconciler/src/config` | `EGRESS_BLOCKED_CIDRS`(必須)、`INGRESS_NAMESPACE`(必須) |
 | watcher model | `watcher/src/tenant/model` の tenant_status.go | 状態の判断(`Judge`): namespace、ResourceQuota、NetworkPolicy の有無と phase から `creating` か `ready` と理由 |
 | watcher service | `watcher/src/tenant/service` の tenant.go | Step `tenant`: 状態を DB に書き戻す。削除中で namespace が無ければ行を消す |

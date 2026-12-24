@@ -8,18 +8,16 @@ import (
 	"github.com/launchs-org/shared/kube"
 )
 
-// Client は reconciler の Kubernetes クライアント。
+// Client は reconciler の Kubernetes クライアント。ここは接続だけで、操作は、機能ごとの cluster に置く。
 type Client struct {
 	*kube.Client
-	runtimeClass string // 利用者のコンテナを隔離するための RuntimeClass の名前。空なら付けない
-	maxPods      int    // Tenant の Pod の数の上限(ResourceQuota の pods)。Tenant の quota とは別に、実行基盤が決める
 }
 
 // NewClient は Client を作る(この時点ではまだクラスタと通信しない)。
-func NewClient(kubeContext, runtimeClass string, maxPods int, tracerProvider trace.TracerProvider) (*Client, error) {
+func NewClient(kubeContext string, tracerProvider trace.TracerProvider) (*Client, error) {
 	client, err := kube.NewClient(kubeContext, tracerProvider)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{Client: client, runtimeClass: runtimeClass, maxPods: maxPods}, nil
+	return &Client{Client: client}, nil
 }

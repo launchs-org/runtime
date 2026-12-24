@@ -10,17 +10,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/launchs-org/reconciler/model"
+	"github.com/launchs-org/reconciler/base/rule"
+
 	"github.com/launchs-org/shared/telemetry"
 )
 
 // Config は reconciler の設定値をまとめた構造体。
 type Config struct {
-	Telemetry   telemetry.Config   // 監視の設定(OTLP の送り先があるか)
-	DatabaseURL string             // PostgreSQL の接続文字列
-	KubeContext string             // 使用する kubeconfig のコンテキスト(空なら current-context)
-	Interval    time.Duration      // DB とクラスタを見比べる間隔
-	Network     model.NetworkRules // Tenant の通信の制限の決まり(塞ぐ範囲と Ingress の namespace、実行基盤の API への行き方)
+	Telemetry   telemetry.Config  // 監視の設定(OTLP の送り先があるか)
+	DatabaseURL string            // PostgreSQL の接続文字列
+	KubeContext string            // 使用する kubeconfig のコンテキスト(空なら current-context)
+	Interval    time.Duration     // DB とクラスタを見比べる間隔
+	Network     rule.NetworkRules // Tenant の通信の制限の決まり(塞ぐ範囲と Ingress の namespace、実行基盤の API への行き方)
 
 	SecretEncryptionKey string // 秘密の値を復号する鍵(base64 で 32 バイト。runner と同じ値)。形は shared/secret が確かめる
 	RuntimeClassName    string // 利用者のコンテナを隔離するための RuntimeClass の名前。空なら付けない
@@ -100,46 +101,46 @@ func loadCleanup() (time.Duration, int, error) {
 
 // loadNetworkRules は、通信の制限の決まりを環境変数から読む。どれも必須で、既定値は持たせない。
 // クラスタごとに値が違うので、既定値に頼ると、気づかないまま穴が開くため(dev-docs/concepts.md の「Tenant」)。
-func loadNetworkRules() (model.NetworkRules, error) {
+func loadNetworkRules() (rule.NetworkRules, error) {
 	ingressNamespace := os.Getenv("INGRESS_NAMESPACE")
 	if ingressNamespace == "" {
-		return model.NetworkRules{}, errors.New("INGRESS_NAMESPACE が設定されていません(Ingress コントローラーの namespace)")
+		return rule.NetworkRules{}, errors.New("INGRESS_NAMESPACE が設定されていません(Ingress コントローラーの namespace)")
 	}
 	cidrs := splitList(os.Getenv("EGRESS_BLOCKED_CIDRS"))
 	if len(cidrs) == 0 {
-		return model.NetworkRules{}, errors.New("EGRESS_BLOCKED_CIDRS が設定されていません(塞ぐアドレスの範囲をカンマ区切りで)")
+		return rule.NetworkRules{}, errors.New("EGRESS_BLOCKED_CIDRS が設定されていません(塞ぐアドレスの範囲をカンマ区切りで)")
 	}
 	access, err := loadAPIAccess()
 	if err != nil {
-		return model.NetworkRules{}, err
+		return rule.NetworkRules{}, err
 	}
-	rules, err := model.NewNetworkRules(ingressNamespace, cidrs, access)
+	rules, err := rule.NewNetworkRules(ingressNamespace, cidrs, access)
 	if err != nil {
-		return model.NetworkRules{}, fmt.Errorf("EGRESS_BLOCKED_CIDRS または INGRESS_NAMESPACE が正しくありません: %w", err)
+		return rule.NetworkRules{}, fmt.Errorf("EGRESS_BLOCKED_CIDRS または INGRESS_NAMESPACE が正しくありません: %w", err)
 	}
 	return rules, nil
 }
 
 // loadAPIAccess は、Workload から実行基盤の API への行き方を環境変数から読む。
 // 宛先は、クラスタの中なら namespace、外ならアドレスの範囲。両方あると、どちらかの書き忘れや消し忘れで余計に開くので、ちょうど1つにする。
-func loadAPIAccess() (model.APIAccess, error) {
+func loadAPIAccess() (rule.APIAccess, error) {
 	apiURL, namespace, cidrs := os.Getenv("LAUNCHS_API_URL"), os.Getenv("LAUNCHS_API_NAMESPACE"), splitList(os.Getenv("LAUNCHS_API_CIDRS"))
 	if apiURL == "" {
-		return model.APIAccess{}, errors.New("LAUNCHS_API_URL が設定されていません(Workload から見た、実行基盤の API の URL)")
+		return rule.APIAccess{}, errors.New("LAUNCHS_API_URL が設定されていません(Workload から見た、実行基盤の API の URL)")
 	}
 	if (namespace == "") == (len(cidrs) == 0) {
-		return model.APIAccess{}, errors.New("LAUNCHS_API_NAMESPACE(実行基盤がクラスタの中にあるとき)か LAUNCHS_API_CIDRS(外にあるとき)の、どちらか1つだけを設定してください")
+		return rule.APIAccess{}, errors.New("LAUNCHS_API_NAMESPACE(実行基盤がクラスタの中にあるとき)か LAUNCHS_API_CIDRS(外にあるとき)の、どちらか1つだけを設定してください")
 	}
 	if namespace != "" {
-		access, err := model.NewClusterAPIAccess(apiURL, namespace)
+		access, err := rule.NewClusterAPIAccess(apiURL, namespace)
 		if err != nil {
-			return model.APIAccess{}, fmt.Errorf("LAUNCHS_API_URL または LAUNCHS_API_NAMESPACE が正しくありません: %w", err)
+			return rule.APIAccess{}, fmt.Errorf("LAUNCHS_API_URL または LAUNCHS_API_NAMESPACE が正しくありません: %w", err)
 		}
 		return access, nil
 	}
-	access, err := model.NewAPIAccess(apiURL, cidrs)
+	access, err := rule.NewAPIAccess(apiURL, cidrs)
 	if err != nil {
-		return model.APIAccess{}, fmt.Errorf("LAUNCHS_API_URL または LAUNCHS_API_CIDRS が正しくありません: %w", err)
+		return rule.APIAccess{}, fmt.Errorf("LAUNCHS_API_URL または LAUNCHS_API_CIDRS が正しくありません: %w", err)
 	}
 	return access, nil
 }

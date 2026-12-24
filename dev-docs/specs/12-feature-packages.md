@@ -88,8 +88,9 @@
 | Tenant | 済み | Workload を作れるか(削除中か、数の上限)は、作成と同じトランザクションで Tenant をロックして確かめるので、Workload の側に、要る列だけを読む形で残す |
 | Workload | 済み | Spec、job(Workload の種類の 1 つ)、Instance も一緒に移した。設定とレジストリも使う値(上限、イメージ、クラスタのドメイン)は `base/rule` に置く。一覧のように、パスに Workload の無い API を Workload の鍵に開く印(`Filtered`)を足し、`access.go` から API ごとの登録を無くした |
 
-runner の後に、watcher も同じ分け方にした(1 つの PR)。
+runner の後に、watcher と reconciler も同じ分け方にした(サービスごとに 1 つの PR)。
 
 | サービス | 状態 | 移すときに決めたこと |
 |---|---|---|
 | watcher | 済み | 機能は tenant、volume、route、workload(job を含む)、history、api_key。状態の履歴(`workload_events`)は、状態と同じトランザクションで書くので Workload の側に置き、history は終わった Instance の記録と、古い履歴の片付けだけを持つ。Pod の読み方のうち、2 つ以上の機能が同じにするもの(終わった Pod を除く条件、メモリ不足の見分け方)は `watcher/src/base/pod` に置く。DB のテストの土台は `watcher/src/base/fixture` |
+| reconciler | 済み | 機能は tenant、volume、route、workload(job、鍵、作り方の移行を含む)、cleanup。古い版と使えなくなった鍵の片付けは、ConfigMap と Secret の名前の付け方と切り離せないので Workload の側に置き、cleanup は interface(`VersionCleaner`)で呼ぶ。いつ片付けるかと、片付ける順番は変えていない。通信の制限の決まり(設定からも使う)、作る直前の確認、Tenant の失敗の伝え方は `reconciler/src/base/rule`、manifest の比べ方は `reconciler/src/base/manifest` に置く |
