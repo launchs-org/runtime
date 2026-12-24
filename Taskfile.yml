@@ -346,10 +346,7 @@ tasks:
       # logger の受け取りの鍵を、起動のたびに作り直す(E2E もこのファイルを読む。.k3s は git に入らない)
       - install -m 600 /dev/null .k3s/logger-ingest-key
       - printf '%s' "$(openssl rand -hex 24)" > .k3s/logger-ingest-key
-      # イメージは、1つ先にビルドしてから残りをビルドする。どれも同じ依存(client-go など)をコンパイルするので、
-      # 同時に始めると、キャッシュが溜まる前に同じものをコンパイルして遅くなる(冷えた状態で 347 秒 → 約 170 秒)
-      - "{{.K3S_COMPOSE}} build runner"
-      - "{{.K3S_COMPOSE}} build"
+      - task: k3s:build
       - task: k3s:apply
       # ホストから API が応答するまで待つ
       - curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors --fail http://127.0.0.1:{{.K3S_RUNNER_PORT}}/healthz
@@ -358,6 +355,16 @@ tasks:
       - "{{.K3S_COMPOSE}} exec -T k3s sh -c 'for attempt in $(seq 120); do kubectl get deployment traefik -n kube-system >/dev/null 2>&1 && exit 0; sleep 2; done; echo Traefik が入りません >&2; exit 1'"
       - "{{.K3S_COMPOSE}} exec -T k3s kubectl rollout status deployment/traefik -n kube-system --timeout=240s"
       - echo "起動しました http://127.0.0.1:{{.K3S_RUNNER_PORT}}(リクエストは runner/docs/api.http)"
+
+  k3s:build:
+    desc: 実行基盤のイメージをビルドする(環境変数 K3S_PREBUILT があれば、もうあるイメージを使い、何もしない)
+    status:
+      - test -n "${K3S_PREBUILT:-}"
+    cmds:
+      # イメージは、1つ先にビルドしてから残りをビルドする。どれも同じ依存(client-go など)をコンパイルするので、
+      # 同時に始めると、キャッシュが溜まる前に同じものをコンパイルして遅くなる(冷えた状態で 347 秒 → 約 170 秒)
+      - "{{.K3S_COMPOSE}} build runner"
+      - "{{.K3S_COMPOSE}} build"
 
   k3s:apply:
     desc: ビルドしたイメージと manifest(deploy/)で、検証用の k3s の中の実行基盤を入れ替える

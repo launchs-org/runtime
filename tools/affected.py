@@ -42,6 +42,8 @@ FEATURES = {
 }
 # どの機能を足しても触る、組み立てと設定。機能のファイルと一緒に変えたときは、絞るのを妨げない
 WIRING = re.compile(r"^[a-z]+/src/(wire\.go|config/[a-z_]+\.go)$")
+# tools/ の中でも、E2E の流し方を決めるもの。壊れると E2E が流れなくなるので、変えたら全部を流す
+E2E_TOOLS = re.compile(r"^tools/(affected|e2e_shard)\.py$")
 # E2E の結果に関わらないもの
 NO_E2E = re.compile(r"(\.md|\.http|\.drawio)$|^(dev-docs|\.claude|\.githooks|tools)/|^[a-z]+/docs/|^\.golangci\.yml$")
 
@@ -60,6 +62,8 @@ def modules(files):
 
 def e2e_of(path, read):
     """1つのファイルのための E2E を返す。空は「要らない」、None は「全部」。"""
+    if E2E_TOOLS.match(path):
+        return None
     if NO_E2E.search(path):
         return []
     if path.startswith("e2e/"):
