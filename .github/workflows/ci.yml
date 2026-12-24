@@ -53,10 +53,15 @@ jobs:
           AFFECTED_BASE: HEAD^1
         run: ${{ github.event_name == 'pull_request' && 'task check:changed' || 'task check' }}
 
-  e2e:
-    name: E2E とイメージの脆弱性
+  # 実行基盤のイメージを1回だけ作り、脆弱性を確かめ、下の e2e に渡す(e2e の数だけ作り直すと、その分だけ待つため)
+  images:
+    name: イメージのビルドと脆弱性
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    outputs:
+      tests: ${{ steps.scope.outputs.tests }}
+    env:
+      GO_CACHE_DIR: ${{ github.workspace }}/.go-cache
     steps:
       # このリポジトリは SHA-256 の形式(コミットの ID が 64 文字)。actions/checkout は SHA-1 の形式で
       # git init するので取り出せない。そこで同じ形式で init して、PR(か main)の ref を取ってくる
@@ -71,7 +76,6 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_REF}:refs/remotes/ci/target"
           git checkout --quiet --detach refs/remotes/ci/target
       # PR は、変えた所に関わるテストだけを流す(none なら流さない)。main は、いつも全部を流す。
-      # ジョブごと飛ばさないのは、マージに必要な確認の名前が無くなると、マージできなくなるため
       - name: 流す E2E を決める
         id: scope
         env:
@@ -89,25 +93,138 @@ jobs:
       - name: Task を入れる
         if: steps.scope.outputs.tests != 'none'
         run: go install github.com/go-task/task/v3/cmd/task@${{ env.TASK_VERSION }}
+      # コンパイルの結果は main で保存し、PR はそれを読むだけにする(PR の数だけ保存すると、置ける量の上限で main のものが消えるため)
+      - name: 前のコンパイルの結果を受け取る
+        if: steps.scope.outputs.tests != 'none'
+        uses: actions/cache/restore@v4
+        with:
+          path: .go-cache
+          key: go-build-${{ env.GO_VERSION }}-${{ github.sha }}
+          restore-keys: go-build-${{ env.GO_VERSION }}-
+      - name: 受け取った結果をビルドに渡す
+        if: steps.scope.outputs.tests != 'none'
+        run: |
+          mkdir -p "$GO_CACHE_DIR"
+          docker build --quiet --target load -f .github/go-cache.Dockerfile "$GO_CACHE_DIR"
+      - name: task k3s:build
+        if: steps.scope.outputs.tests != 'none'
+        run: task k3s:build
+      - name: イメージをファイルにする
+        if: steps.scope.outputs.tests != 'none'
+        run: docker save launchs-k3s-migrate launchs-k3s-runner launchs-k3s-reconciler launchs-k3s-watcher launchs-k3s-logger | gzip -1 > images.tar.gz
+      - name: イメージを e2e に渡す
+        if: steps.scope.outputs.tests != 'none'
+        uses: actions/upload-artifact@v4
+        with:
+          name: images
+          path: images.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: task image:scan
+        if: steps.scope.outputs.tests != 'none'
+        run: task image:scan
+      - name: コンパイルの結果を取り出す
+        if: github.event_name == 'push'
+        run: |
+          rm -rf "$GO_CACHE_DIR"
+          mkdir -p "$RUNNER_TEMP/empty"
+          docker build --quiet --target save --output "type=local,dest=$GO_CACHE_DIR" -f .github/go-cache.Dockerfile "$RUNNER_TEMP/empty"
+      - name: コンパイルの結果を保存する
+        if: github.event_name == 'push'
+        uses: actions/cache/save@v4
+        with:
+          path: .go-cache
+          key: go-build-${{ env.GO_VERSION }}-${{ github.sha }}
+
+  # E2E を、別々のクラスタに分けて同時に流す(分け方は tools/e2e_shard.py)
+  e2e:
+    name: E2E(${{ matrix.shard }}/3)
+    needs: images
+    if: needs.images.outputs.tests != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # 1つが落ちても、残りの結果も見られるようにする
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: リポジトリを取り出す
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          # 鍵を .git/config に残さないよう、この fetch だけにヘッダーで渡す
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_REF}:refs/remotes/ci/target"
+          git checkout --quiet --detach refs/remotes/ci/target
+      - name: このクラスタで流す E2E を決める
+        id: shard
+        env:
+          TESTS: ${{ needs.images.outputs.tests == 'all' && '.' || needs.images.outputs.tests }}
+        run: |
+          tests=$(python3 tools/e2e_shard.py "$TESTS" ${{ matrix.shard }} 3)
+          echo "流す E2E: ${tests:-無し}"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        if: steps.shard.outputs.tests != ''
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: "**/go.sum"
+      - name: Task を入れる
+        if: steps.shard.outputs.tests != ''
+        run: go install github.com/go-task/task/v3/cmd/task@${{ env.TASK_VERSION }}
+      - name: イメージを受け取る
+        if: steps.shard.outputs.tests != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: images
+      - name: イメージを読み込む
+        if: steps.shard.outputs.tests != ''
+        run: docker load --input images.tar.gz
       # k3s のコンテナの中の modprobe は、モジュールが圧縮されていると読めないことがある。
       # br_netfilter が無いと、同じノードの Pod どうしに NetworkPolicy が効かないおそれがあるので、ホストで先に読み込む
       - name: br_netfilter を読み込む
-        if: steps.scope.outputs.tests != 'none'
+        if: steps.shard.outputs.tests != ''
         run: sudo modprobe br_netfilter
       - name: task e2e
-        if: steps.scope.outputs.tests != 'none'
+        if: steps.shard.outputs.tests != ''
         env:
-          E2E_TESTS: ${{ steps.scope.outputs.tests == 'all' && '.' || steps.scope.outputs.tests }}
-        run: task e2e
+          E2E_TESTS: ${{ steps.shard.outputs.tests }}
+          # 渡されたイメージを使い、ここではビルドしない
+          K3S_PREBUILT: "1"
+        # -v は、テストごとの時間を残すため(分け方の偏りを、ログから確かめられる)
+        run: |
+          task k3s:up
+          task e2e:run -- -v
       - name: 失敗したときのログ
-        if: failure() && steps.scope.outputs.tests != 'none'
+        if: failure() && steps.shard.outputs.tests != ''
         run: |
           docker compose -f compose.yaml -f compose.k3s.yaml logs --no-color
           docker compose -f compose.yaml -f compose.k3s.yaml exec -T k3s kubectl get pods -A -o wide
           docker compose -f compose.yaml -f compose.k3s.yaml exec -T k3s kubectl logs -n launchs-system -l app.kubernetes.io/name --prefix --tail=2000
-      - name: task image:scan
-        if: steps.scope.outputs.tests != 'none'
-        run: task image:scan
       - name: 片付け
-        if: always() && steps.scope.outputs.tests != 'none'
+        if: always() && steps.shard.outputs.tests != ''
         run: task k3s:down
+
+  # マージに必要な確認の名前は、分ける前と同じこの1つにまとめる(分ける数を変えても、ブランチの保護を直さなくてよい)。
+  # 前のジョブが落ちても必ず動かす。飛ばされた確認は通ったとみなされ、マージできてしまうため
+  e2e-result:
+    name: E2E とイメージの脆弱性
+    needs: [images, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 全部通ったかを確かめる
+        env:
+          IMAGES: ${{ needs.images.result }}
+          E2E: ${{ needs.e2e.result }}
+          TESTS: ${{ needs.images.outputs.tests }}
+        run: |
+          echo "イメージ: $IMAGES、E2E: $E2E、流す範囲: $TESTS"
+          test "$IMAGES" = success
+          # E2E を飛ばしてよいのは、流すものが無いときだけ
+          if [ "$TESTS" = none ]; then test "$E2E" = skipped; else test "$E2E" = success; fi
