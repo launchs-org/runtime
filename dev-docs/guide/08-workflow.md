@@ -109,7 +109,7 @@ gh pr create   # か GitHub の画面から
 | 名前 | 中身 |
 |---|---|
 | lint、テスト、脆弱性、秘密の値 | `task check` |
-| E2E とイメージの脆弱性 | イメージを 1 回だけビルドして `task image:scan`(trivy)にかけ、E2E を 3 つのクラスタに分けて同時に流した結果(`E2E(1/3)` など。分け方は `tools/e2e_shard.py`) |
+| E2E とイメージの脆弱性 | イメージを 1 回だけビルドし、`task image:scan`(trivy)と、3 つのクラスタに分けた E2E を同時に流した結果(`E2E(1/3)` など。分け方は `tools/e2e_shard.py`) |
 
 落ちたら、`gh pr checks` で一覧、`gh run view <番号> --log-failed` で失敗した所のログを見る。E2E は、失敗すると、落ちた組の全サービスのログも出る。1 つの組だけを手元で流すには `E2E_TESTS="$(python3 tools/e2e_shard.py . 1 3)" task e2e`。先に `--- FAIL` を探すと早い。
 

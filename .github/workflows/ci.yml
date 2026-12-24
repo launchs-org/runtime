@@ -53,9 +53,9 @@ jobs:
           AFFECTED_BASE: HEAD^1
         run: ${{ github.event_name == 'pull_request' && 'task check:changed' || 'task check' }}
 
-  # 実行基盤のイメージを1回だけ作り、脆弱性を確かめ、下の e2e に渡す(e2e の数だけ作り直すと、その分だけ待つため)
+  # 実行基盤のイメージを1回だけ作り、下の scan と e2e に渡す(ジョブの数だけ作り直すと、その分だけ待つため)
   images:
-    name: イメージのビルドと脆弱性
+    name: イメージのビルド
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -112,7 +112,7 @@ jobs:
       - name: イメージをファイルにする
         if: steps.scope.outputs.tests != 'none'
         run: docker save launchs-k3s-migrate launchs-k3s-runner launchs-k3s-reconciler launchs-k3s-watcher launchs-k3s-logger | gzip -1 > images.tar.gz
-      - name: イメージを e2e に渡す
+      - name: イメージを scan と e2e に渡す
         if: steps.scope.outputs.tests != 'none'
         uses: actions/upload-artifact@v4
         with:
@@ -121,9 +121,6 @@ jobs:
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
-      - name: task image:scan
-        if: steps.scope.outputs.tests != 'none'
-        run: task image:scan
       - name: コンパイルの結果を取り出す
         if: github.event_name == 'push'
         run: |
@@ -136,6 +133,39 @@ jobs:
         with:
           path: .go-cache
           key: go-build-${{ env.GO_VERSION }}-${{ github.sha }}
+
+  # 脆弱性の確認。E2E を待たせないよう、別のジョブで同時に動かす
+  scan:
+    name: イメージの脆弱性
+    needs: images
+    if: needs.images.outputs.tests != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: リポジトリを取り出す
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          # 鍵を .git/config に残さないよう、この fetch だけにヘッダーで渡す
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch --quiet --no-tags origin "+${GITHUB_REF}:refs/remotes/ci/target"
+          git checkout --quiet --detach refs/remotes/ci/target
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: "**/go.sum"
+      - name: Task を入れる
+        run: go install github.com/go-task/task/v3/cmd/task@${{ env.TASK_VERSION }}
+      - name: イメージを受け取る
+        uses: actions/download-artifact@v4
+        with:
+          name: images
+      - name: イメージを読み込む
+        run: docker load --input images.tar.gz
+      - name: task image:scan
+        run: task image:scan
 
   # E2E を、別々のクラスタに分けて同時に流す(分け方は tools/e2e_shard.py)
   e2e:
@@ -213,7 +243,7 @@ jobs:
   # 前のジョブが落ちても必ず動かす。飛ばされた確認は通ったとみなされ、マージできてしまうため
   e2e-result:
     name: E2E とイメージの脆弱性
-    needs: [images, e2e]
+    needs: [images, scan, e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -221,10 +251,14 @@ jobs:
       - name: 全部通ったかを確かめる
         env:
           IMAGES: ${{ needs.images.result }}
+          SCAN: ${{ needs.scan.result }}
           E2E: ${{ needs.e2e.result }}
           TESTS: ${{ needs.images.outputs.tests }}
         run: |
-          echo "イメージ: $IMAGES、E2E: $E2E、流す範囲: $TESTS"
+          echo "イメージ: $IMAGES、脆弱性: $SCAN、E2E: $E2E、流す範囲: $TESTS"
           test "$IMAGES" = success
-          # E2E を飛ばしてよいのは、流すものが無いときだけ
-          if [ "$TESTS" = none ]; then test "$E2E" = skipped; else test "$E2E" = success; fi
+          # 飛ばしてよいのは、流すものが無いときだけ
+          want=success
+          if [ "$TESTS" = none ]; then want=skipped; fi
+          test "$SCAN" = "$want"
+          test "$E2E" = "$want"
