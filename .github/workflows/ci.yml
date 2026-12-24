@@ -101,8 +101,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .go-cache
-          key: go-build-${{ env.GO_VERSION }}-${{ github.sha }}
-          restore-keys: go-build-${{ env.GO_VERSION }}-
+          key: go-build-tar-${{ env.GO_VERSION }}-${{ github.sha }}
+          restore-keys: go-build-tar-${{ env.GO_VERSION }}-
       - name: 受け取った結果をビルドに渡す
         if: steps.scope.outputs.tests != 'none'
         run: |
@@ -123,18 +123,25 @@ jobs:
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
+      # 次の実行を速くするためだけの手順なので、失敗や時間切れでも、このジョブと後の E2E は止めない
       - name: コンパイルの結果を取り出す
+        id: export
         if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 3
         run: |
           rm -rf "$GO_CACHE_DIR"
           mkdir -p "$RUNNER_TEMP/empty"
           docker build --quiet --target save --output "type=local,dest=$GO_CACHE_DIR" -f .github/go-cache.Dockerfile "$RUNNER_TEMP/empty"
+          ls -lh "$GO_CACHE_DIR"
       - name: コンパイルの結果を保存する
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && steps.export.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/cache/save@v4
         with:
           path: .go-cache
-          key: go-build-${{ env.GO_VERSION }}-${{ github.sha }}
+          key: go-build-tar-${{ env.GO_VERSION }}-${{ github.sha }}
 
   # 脆弱性の確認。E2E を待たせないよう、別のジョブで同時に動かす
   scan:
