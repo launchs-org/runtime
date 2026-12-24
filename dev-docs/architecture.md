@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-24 20:42 JST
+最終更新: 2026-12-24 21:47 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -46,7 +46,9 @@ runner/
                       base(どの機能も使う部品: rule、web、table、auth) / crosstest(2 つ以上の機能にまたがるテスト)
 reconciler/
   Dockerfile / docs/
-  src/                main.go / wire.go / healthcheck.go / config / model(Tenant と通信の制限の決まり、反映する Workload と Spec の復元) / service(Step) / repository(読むだけ) / cluster(manifest の組み立てと、作る、置き換える、消す)
+  src/                main.go / wire.go / healthcheck.go / config / cluster(接続)
+                      tenant / workload / volume / route / cleanup(機能ごと。中を service(Step)、model、repository、cluster(manifest の組み立てと、作る、置き換える、消す)に分ける)
+                      base(どの機能も使う部品: rule、manifest、fixture) / crosstest(2 つ以上の機能にまたがるテスト)
 watcher/
   Dockerfile / docs/
   src/                main.go / wire.go / healthcheck.go / config / cluster(接続)
@@ -152,7 +154,7 @@ runner は、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に分�
 ## Workload の反映(段階 2b)
 
 - reconciler の Step `workload` は Tenant の Step の後に動く。Tenant の `status` が `ready` で削除中でないものだけを反映する(通信の制限と上限が無いまま Pod を動かさないため)。削除は `ready` を待たない。Tenant が削除中なら何もしない(namespace ごと消える)。1つの失敗で他を止めない。
-- 同じ回に Tenant の反映が失敗した Tenant の Workload は、反映しない(削除は行う)。Step どうしは `TenantResults`(`reconciler/src/service`)で失敗を伝える(`shared/service` の Loop は変えない)。
+- 同じ回に Tenant の反映が失敗した Tenant の Workload は、反映しない(削除は行う)。Step どうしは `TenantResults`(`reconciler/src/base/rule`)で失敗を伝える(`shared/service` の Loop は変えない)。
 - 作る順番(`dev-docs/rbac.md`): Deployment を `replicas: 0`、ハッシュの注釈なし、env と files なしで作る → その UID(作成の応答のもの)を持ち主にして ConfigMap と Secret(`<name>-v<版>-<UID の先頭 8 文字>`、`immutable`。秘密の値はここで初めて復号する)→ Service(ポートがあれば)→ Deployment を読み直し、UID と世代(`metadata.generation`)が判断のときと同じなら、あるべき姿(replicas は count、ハッシュ付き)に置き換える。途中で落ちてもハッシュが無いので、次の回に続きから行く。Deployment を新しく作る直前に、DB の行を読み直し、消えているか削除中なら作らない。
 - 0 台から台数を増やすときは、増やす前に ConfigMap と Secret を作り(0 台の間は作っていないため)、作れなければ台数を増やさない。すでに動いている台数の変更は、作り直しに失敗しても続ける。ConfigMap と Secret の名前の指紋は、版、作った時刻、env、files(暗号文のまま)だけから作る(ほかの項目を足しても名前が変わらないように)。
 - 反映の差は、注釈のハッシュ(台数を除く中身)、`equality.Semantic.DeepDerivative`(あるべき姿で空の項目は無視される)、空や false や 0 が正しい項目(`replicas`、`automountServiceAccountToken`、`enableServiceLinks`、`revisionHistoryLimit`、`terminationGracePeriodSeconds`、`paused`、ホストの共有、特権、足された env やボリューム)の別の比較で見つける。違えば、selector 以外の spec 全体を置き換える。Service は type、selector、ポート(nodePort は無いこと)、externalIPs、持ち主を比べる。Conflict は上書きせず失敗を返す。ConfigMap と Secret は読まない(作って `AlreadyExists` なら作ってあるとみなす)。台数が `count` にそろうまでは、毎回作ろうとして、消されても戻す。`patch` は使わない。

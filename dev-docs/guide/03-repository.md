@@ -1,6 +1,6 @@
 # 3. ファイルの場所
 
-最終更新: 2026-12-24 21:30 JST
+最終更新: 2026-12-24 21:47 JST
 
 [← 環境を作る](02-setup.md) | [目次](README.md) | [次: アーキテクチャ →](04-architecture.md)
 
@@ -94,9 +94,9 @@ runner/
 | API のエラーの `code` | `runner/src/base/web/error.go` |
 | API の認証 | `runner/src/controller/auth.go`、`runner/src/api_key/model/key.go` |
 | 「同じ中身か」の比較 | `runner/src/workload/model/spec_compare.go` |
-| Pod の作り方 | `reconciler/src/cluster/workload_manifest.go` |
-| 反映の順番 | `reconciler/src/cluster/workload.go`、`reconciler/src/cluster/workload_create.go`、`reconciler/src/cluster/workload_replace.go` |
-| Tenant の通信の制限 | `reconciler/src/cluster/tenant_manifest.go`、`reconciler/src/model/tenant.go` |
+| Pod の作り方 | `reconciler/src/workload/cluster/workload_manifest.go` |
+| 反映の順番 | `reconciler/src/workload/cluster/workload.go`、`reconciler/src/workload/cluster/workload_create.go`、`reconciler/src/workload/cluster/workload_replace.go` |
+| Tenant の通信の制限 | `reconciler/src/tenant/cluster/tenant_manifest.go`、`reconciler/src/base/rule/network.go` |
 | `running` や `degraded` の判断 | `watcher/src/workload/model/judge.go` |
 | 失敗の理由 | `watcher/src/workload/model/reasons.go`(判断)、`watcher/src/workload/cluster/workload_pod.go`(Pod からの読み取り) |
 | ログの集め方 | `fluent-bit/fluent-bit.yaml` |

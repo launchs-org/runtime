@@ -8,13 +8,28 @@ import (
 	"os"
 	"time"
 
+	"github.com/launchs-org/reconciler/base/rule"
+	cleanupcluster "github.com/launchs-org/reconciler/cleanup/cluster"
+	cleanuprepository "github.com/launchs-org/reconciler/cleanup/repository"
+	cleanupservice "github.com/launchs-org/reconciler/cleanup/service"
+	routecluster "github.com/launchs-org/reconciler/route/cluster"
+	routerepository "github.com/launchs-org/reconciler/route/repository"
+	routeservice "github.com/launchs-org/reconciler/route/service"
+	tenantcluster "github.com/launchs-org/reconciler/tenant/cluster"
+	tenantrepository "github.com/launchs-org/reconciler/tenant/repository"
+	tenantservice "github.com/launchs-org/reconciler/tenant/service"
+	volumecluster "github.com/launchs-org/reconciler/volume/cluster"
+	volumerepository "github.com/launchs-org/reconciler/volume/repository"
+	volumeservice "github.com/launchs-org/reconciler/volume/service"
+	workloadcluster "github.com/launchs-org/reconciler/workload/cluster"
+	workloadrepository "github.com/launchs-org/reconciler/workload/repository"
+	workloadservice "github.com/launchs-org/reconciler/workload/service"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/launchs-org/reconciler/cluster"
 	"github.com/launchs-org/reconciler/config"
-	"github.com/launchs-org/reconciler/repository"
-	reconcilerservice "github.com/launchs-org/reconciler/service"
 	"github.com/launchs-org/shared/database"
 	"github.com/launchs-org/shared/kube"
 	"github.com/launchs-org/shared/secret"
@@ -30,12 +45,12 @@ const migrationPoll = 2 * time.Second
 
 // application は、組み立てた部品一式。
 type application struct {
-	sqlDB     *sql.DB                              // 閉じるために持つ
-	telemetry *telemetry.Telemetry                 // 止めるときに、溜まった監視のデータを送り切る
-	leader    *database.Leader                     // リーダーの選出
-	loop      *service.Loop                        // リーダーの間の仕事の繰り返し
-	cluster   *cluster.Client                      // リーダーの間、写しを受け取るために持つ
-	migration *reconcilerservice.ManifestMigration // 作り方の移行(migrate-manifests のときだけ動かす)
+	sqlDB     *sql.DB                            // 閉じるために持つ
+	telemetry *telemetry.Telemetry               // 止めるときに、溜まった監視のデータを送り切る
+	leader    *database.Leader                   // リーダーの選出
+	loop      *service.Loop                      // リーダーの間の仕事の繰り返し
+	cluster   *cluster.Client                    // リーダーの間、写しを受け取るために持つ
+	migration *workloadservice.ManifestMigration // 作り方の移行(migrate-manifests のときだけ動かす)
 }
 
 // wire は、設定から部品を下の層から順に組み立てる。
@@ -84,7 +99,7 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	if err != nil {
 		return nil, fmt.Errorf("秘密の値の鍵: %w", err)
 	}
-	clusterClient, err := cluster.NewClient(cfg.KubeContext, cfg.RuntimeClassName, cfg.MaxPodsPerTenant, monitoring.TracerProvider())
+	clusterClient, err := cluster.NewClient(cfg.KubeContext, monitoring.TracerProvider())
 	if err != nil {
 		return nil, fmt.Errorf("Kubernetes クライアント作成: %w", err)
 	}
@@ -108,22 +123,24 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 		return nil, err
 	}
 	// Tenant の反映が失敗した Tenant を、Workload の反映に伝える(2つの Step で同じものを使う)
-	tenantResults := reconcilerservice.NewTenantResults()
-	secrets := reconcilerservice.SecretSource{Open: cipher.Open, Keys: reconcilerservice.NewAPIKeyIssuer(repository.NewAPIKeyRepository(db), cipher.APIToken, newKeyID, now, cfg.Network.API().URL())}
+	tenantResults := rule.NewTenantResults()
+	secrets := workloadservice.SecretSource{Open: cipher.Open, Keys: workloadservice.NewAPIKeyIssuer(workloadrepository.NewAPIKeyRepository(db), cipher.APIToken, newKeyID, now, cfg.Network.API().URL())}
+	workloadClient := workloadcluster.NewClient(clusterClient.Client, cfg.RuntimeClassName)
+	versions := workloadservice.NewVersionCleanup(workloadrepository.NewVersionCleanupRepository(db), workloadClient, cfg.SpecHistoryLimit)
 	steps := []service.Step{
-		reconcilerservice.NewTenantStep(repository.NewTenantRepository(db), clusterClient, cfg.Network, tenantResults),
+		tenantservice.NewTenantStep(tenantrepository.NewTenantRepository(db), tenantcluster.NewClient(clusterClient.Client, cfg.MaxPodsPerTenant), cfg.Network, tenantResults),
 		// Tenant の用意(namespace、通信の制限、上限)の後に、中の Volume と Workload を反映する(Volume はマウントより先)
-		reconcilerservice.NewVolumeStep(repository.NewVolumeRepository(db), cluster.NewVolumeClient(clusterClient, cfg.StorageClassName, cfg.SharedStorageClassName), tenantResults),
+		volumeservice.NewVolumeStep(volumerepository.NewVolumeRepository(db), volumecluster.NewVolumeClient(clusterClient.Client, cfg.StorageClassName, cfg.SharedStorageClassName), tenantResults),
 		// 付け替えた後の古い向け先を消す前に、入口を変える
-		reconcilerservice.NewRouteStep(repository.NewRouteRepository(db), cluster.NewRouteClient(clusterClient, cfg.IngressClassName), tenantResults),
-		reconcilerservice.NewWorkloadStep(repository.NewWorkloadRepository(db), clusterClient, secrets, tenantResults),
-		reconcilerservice.NewJobStep(repository.NewWorkloadRepository(db), clusterClient, secrets, tenantResults, now),
+		routeservice.NewRouteStep(routerepository.NewRouteRepository(db), routecluster.NewRouteClient(clusterClient.Client, cfg.IngressClassName), tenantResults),
+		workloadservice.NewWorkloadStep(workloadrepository.NewWorkloadRepository(db), workloadClient, secrets, tenantResults),
+		workloadservice.NewJobStep(workloadrepository.NewWorkloadRepository(db), workloadClient, secrets, tenantResults, now),
 		// 反映の後に、余ったものを片付ける
-		reconcilerservice.NewCleanupStep(repository.NewCleanupRepository(db), clusterClient, reconcilerservice.CleanupSettings{Interval: cfg.CleanupInterval, Keep: cfg.SpecHistoryLimit}, now),
+		cleanupservice.NewCleanupStep(cleanuprepository.NewCleanupRepository(db), cleanupcluster.NewClient(clusterClient.Client), versions, cfg.CleanupInterval, now),
 	}
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Instrument(monitoring.TracerProvider())
-	migration := reconcilerservice.NewManifestMigration(repository.NewWorkloadRepository(db), repository.NewManifestMigrationRepository(db), clusterClient, secrets,
-		reconcilerservice.MigrationSettings{Parallel: cfg.MigrationParallel, Poll: migrationPoll, Now: now})
+	migration := workloadservice.NewManifestMigration(workloadrepository.NewWorkloadRepository(db), workloadrepository.NewManifestMigrationRepository(db), workloadClient, secrets,
+		workloadservice.MigrationSettings{Parallel: cfg.MigrationParallel, Poll: migrationPoll, Now: now})
 	return &application{telemetry: monitoring, leader: leader, loop: loop, cluster: clusterClient, migration: migration}, nil
 }
 

@@ -1,6 +1,6 @@
 # 6. 変更の作り方
 
-最終更新: 2026-12-24 21:30 JST
+最終更新: 2026-12-24 21:47 JST
 
 [← コーディング規約](05-coding.md) | [目次](README.md) | [次: テストと検証 →](07-testing.md)
 
@@ -42,9 +42,9 @@ Spec の項目なら、次を全部通る。1 つでも抜けると、保存さ�
 | `runner/src/workload/model/spec_compare.go` | 「同じ中身か」の比較に足す |
 | `runner/src/workload/model/spec_record.go`、`runner/src/workload/repository/spec_row.go` | 保存と復元 |
 | `migrate/migration/` | 列を足す |
-| `reconciler/src/repository/workload.go` | DB から読む |
-| `reconciler/src/model/workload.go` | 読んだ行を写す(`SpecRecord` と `Restore`) |
-| `reconciler/src/cluster/workload_manifest.go` | manifest に入れる |
+| `reconciler/src/workload/repository/workload.go` | DB から読む |
+| `reconciler/src/workload/model/workload.go` | 読んだ行を写す(`SpecRecord` と `Restore`) |
+| `reconciler/src/workload/cluster/workload_manifest.go` | manifest に入れる |
 
 ## DB の列やテーブルを足す
 
@@ -67,9 +67,9 @@ Spec の項目なら、次を全部通る。1 つでも抜けると、保存さ�
 
 ## Kubernetes に作るものを変える
 
-1. `reconciler/src/cluster/` の manifest を組み立てる所を直す。
-2. `reconciler/src/cluster/testdata/` の正解の YAML を直す。テストが、組み立てた結果と比べる。
-3. 手で変えられたのを戻したい項目は、`reconciler/src/cluster/workload_drift.go` でも比べる。
+1. 機能の `cluster`(Workload なら `reconciler/src/workload/cluster/`)の manifest を組み立てる所を直す。
+2. 同じ所の `testdata/` の正解の YAML を直す。テストが、組み立てた結果と比べる。
+3. 手で変えられたのを戻したい項目は、`reconciler/src/workload/cluster/workload_drift.go` でも比べる。
 4. 使う Kubernetes の種類や操作が増えるなら、[rbac.md](../rbac.md) も直す。
 
 manifest が変わると、**すでに動いている Workload がローリング更新(再起動)になる**ことがある。PR に書く。selector は後から変えられない。
@@ -90,7 +90,7 @@ manifest が変わると、**すでに動いている Workload がローリン�
 
 ## 定期の仕事を足す
 
-reconciler の `service/` か、watcher の機能の `service/`(`watcher/src/route/service` など)に、`Name()` と `Run(ctx)` を持つ `Step` を作り、`wire.go` の `steps` に足す。1 つの失敗で他を止めず、失敗は集めて返す(`watcher/src/workload/service/workload.go` が見本)。
+reconciler か watcher の、機能の `service/`(`watcher/src/route/service` など)に、`Name()` と `Run(ctx)` を持つ `Step` を作り、`wire.go` の `steps` に足す。1 つの失敗で他を止めず、失敗は集めて返す(`watcher/src/workload/service/workload.go` が見本)。
 
 ## サービスを足す
 

@@ -63,7 +63,7 @@
 | runner service | `runner/src/workload/service` の deploy.go、rollback.go | 手順。秘密の値の復号は service が持つ |
 | runner repository | `runner/src/workload/repository` | 新しい版の挿入と切り替えを1つのトランザクションで行う |
 | runner controller | `runner/src/workload/controller` | `POST /specs`、`POST /rollback` |
-| reconciler | `reconciler/src/cluster` | Service の削除、ポートの名前 |
+| reconciler | `reconciler/src/workload/cluster` | Service の削除、ポートの名前 |
 | E2E、ドキュメント | `e2e`、`openapi.yaml`、`api.http`、`architecture.md`、`memory.md` | |
 
 ### 3b: ヘルスチェック、再起動、状態の判断
