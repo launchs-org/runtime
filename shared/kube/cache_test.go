@@ -175,3 +175,27 @@ func TestCache_RefusesWrites(test *testing.T) {
 		}
 	}
 }
+
+// TestCache_ListAllNamespaces は、全 namespace の一覧を、印の付いたものだけを求めるときに限って、写しから答えることを確かめる。
+func TestCache_ListAllNamespaces(test *testing.T) {
+	stranger := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "stranger", Namespace: "other"}}
+	clientset := fake.NewSimpleClientset(&corev1.Pod{ObjectMeta: managed("web", "w")}, stranger)
+	client := startedCache(test, clientset)
+	for _, testCase := range []struct {
+		selector  string
+		wantCount int
+		wantReads int
+	}{{managedSelector, 1, 0}, {"", 2, 1}} {
+		clientset.ClearActions()
+		err := model.CachedFirst(test.Context(), func(ctx context.Context) error {
+			pods, err := client.Clientset().CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: testCase.selector})
+			if err == nil && len(pods.Items) != testCase.wantCount {
+				test.Errorf("条件 %q で %d 件のはずが %d 件でした", testCase.selector, testCase.wantCount, len(pods.Items))
+			}
+			return err
+		})
+		if err != nil || reads(clientset) != testCase.wantReads {
+			test.Errorf("条件 %q で API を %d 回読むはずが %d 回でした(%v)", testCase.selector, testCase.wantReads, reads(clientset), err)
+		}
+	}
+}

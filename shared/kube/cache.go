@@ -15,6 +15,9 @@ import (
 	"github.com/launchs-org/shared/model"
 )
 
+// managedSelector は、実行基盤の印の付いたものだけを選ぶ条件。
+const managedSelector = model.LabelManagedBy + "=" + model.ManagedByValue
+
 // Resource は、手元に写しを持つ種類。ConfigMap と Secret は、読む権限を持たないので入れない(dev-docs/rbac.md)。
 type Resource string
 
@@ -47,7 +50,7 @@ func (client *Client) StartCache(ctx context.Context, resources ...Resource) {
 	// 印の付いたものだけを受け取る。ほかの namespace の Pod などを、手元に溜めないため
 	factory := informers.NewSharedInformerFactoryWithOptions(client.clientset, 0,
 		informers.WithTweakListOptions(func(options *metav1.ListOptions) {
-			options.LabelSelector = model.LabelManagedBy + "=" + model.ManagedByValue
+			options.LabelSelector = managedSelector
 		}),
 		informers.WithTransform(withoutManagedFields))
 	started := map[Resource]cache.SharedIndexInformer{}
@@ -127,10 +130,23 @@ func cachedGet[Object copier[Object]](ctx context.Context, store *objectCache, r
 	return live()
 }
 
+// itemsIn は、写しの中の、namespace のものを返す。空なら全部。
+func itemsIn(indexer cache.Indexer, namespace string) ([]any, error) {
+	if namespace == "" {
+		return indexer.List(), nil
+	}
+	return indexer.ByIndex(cache.NamespaceIndex, namespace)
+}
+
 // listScope は、一覧を読む種類と namespace。
 type listScope struct {
 	resource  Resource
 	namespace string
+}
+
+// answerable は、写しで答えられる範囲の一覧かを返す。
+func (scope listScope) answerable(options metav1.ListOptions) bool {
+	return scope.namespace != "" || options.LabelSelector == managedSelector
 }
 
 // cachedList は、写しの中の、条件に合うものの複製を返す。写しで答えられなければ false。
@@ -140,12 +156,13 @@ func cachedList[Object interface {
 	metav1.Object
 }](ctx context.Context, store *objectCache, scope listScope, options metav1.ListOptions, fieldsOf func(Object) fields.Set) ([]Object, bool) {
 	indexer := store.ready(ctx, scope.resource)
-	if indexer == nil || scope.namespace == "" || options.Continue != "" {
+	// 写しには印の付いたものしか無いので、全 namespace の一覧は、印の付いたものだけを求めるときに限って答える
+	if indexer == nil || options.Continue != "" || !scope.answerable(options) {
 		return nil, false
 	}
 	selector, labelErr := labels.Parse(options.LabelSelector)
 	fieldSelector, fieldErr := fields.ParseSelector(options.FieldSelector)
-	items, indexErr := indexer.ByIndex(cache.NamespaceIndex, scope.namespace)
+	items, indexErr := itemsIn(indexer, scope.namespace)
 	if labelErr != nil || fieldErr != nil || indexErr != nil {
 		return nil, false
 	}

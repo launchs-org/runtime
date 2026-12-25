@@ -1,6 +1,6 @@
 # 運用
 
-最終更新: 2026-12-23 14:22 JST
+最終更新: 2026-12-25 16:33 JST
 
 実行基盤を動かす人のための手順。2026-12-21 時点の設計で、まだ実装していないものを含む。
 
@@ -17,6 +17,14 @@ NetworkPolicy だけでは、利用者のコンテナを閉じ込めきれない
 | RuntimeClass(gVisor など)で隔離する | カーネルの脆弱性で、コンテナからホストに抜けられる | `RUNTIME_CLASS_NAME` を設定し、起動時の警告が出ないこと |
 | 終わった Pod の片付けの基準(kube-controller-manager の `terminated-pod-gc-threshold`、既定 12500)を下げる(例: 500) | 追い出しを繰り返す Workload の、終わった Pod の記録が溜まり、クラスタ全体の読み書きが重くなる | kube-controller-manager の引数を見る |
 | kubelet の `podPidsLimit` を設定する | 1つのコンテナが、ノードのプロセスの数を使い切る | kubelet の設定を見る |
+
+## 使用量が出ないとき
+
+watcher のログに「仕事に失敗しました」(`step=usage`)が出る。
+
+- 証明書のエラー: kubelet の証明書が、クラスタの CA で署名されていない。Talos では、`rotate-server-certificates` を有効にして証明書を承認するか、CA を `KUBELET_CA_FILE` で渡す。検証用のクラスタだけ、`KUBELET_INSECURE_TLS=true` でもよい。確かめないと、ノードになりすましたものに watcher の認証情報が渡りうる。
+- 403: `nodes/stats` の get が無い(`dev-docs/rbac.md`)。
+- つながらない: watcher の Pod からノードの 10250 番に届くことを、ノードのファイアウォールで確かめる。
 
 ## Kubernetes のバージョンを上げる
 

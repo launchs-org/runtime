@@ -184,6 +184,10 @@ Authorization: Bearer {{paasApiKey}}
 GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/instance-exits?limit=20
 Authorization: Bearer {{paasApiKey}}
 
+### 使用量(CPU、メモリ、通信量。省けば直前の 1 時間)
+GET {{baseUrl}}/api/v1/workloads/{{workloadId}}/usage?step=30
+Authorization: Bearer {{paasApiKey}}
+
 ### 同じ name は 409(name_taken)
 POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
 Authorization: Bearer {{paasApiKey}}

@@ -33,6 +33,9 @@ import (
 	tenantmodel "github.com/launchs-org/runner/tenant/model"
 	tenantrepository "github.com/launchs-org/runner/tenant/repository"
 	tenantservice "github.com/launchs-org/runner/tenant/service"
+	usagecontroller "github.com/launchs-org/runner/usage/controller"
+	usagerepository "github.com/launchs-org/runner/usage/repository"
+	usageservice "github.com/launchs-org/runner/usage/service"
 	volumecontroller "github.com/launchs-org/runner/volume/controller"
 	volumemodel "github.com/launchs-org/runner/volume/model"
 	volumerepository "github.com/launchs-org/runner/volume/repository"
@@ -181,7 +184,7 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 			Authenticator: authService, Authorizer: authService,
 			Limiter: apikeyservice.NewKeyLimiter(cfg.WorkloadKeyRate, cfg.WorkloadKeyBurst, input.now),
 		},
-		append(wireWorkloads(db, input, clusterClient), wireTenants(db, input), wireVolumes(db, input), wireRoutes(db, input), wireHistory(db), logs),
+		append(wireWorkloads(db, input, clusterClient), wireTenants(db, input), wireVolumes(db, input), wireRoutes(db, input), wireHistory(db), wireUsage(db, input), logs),
 	)
 	server := newServer(cfg.Addr, router)
 	// Shutdown は処理中の要求が終わるのを待つだけなので、追尾はこちらから閉じる
@@ -223,6 +226,11 @@ func wireRoutes(db *gorm.DB, input settings) controller.Feature {
 // wireHistory は、状態の履歴の機能を組み立てる。
 func wireHistory(db *gorm.DB) controller.Feature {
 	return historycontroller.NewHistoryController(historyservice.NewHistoryService(historyrepository.NewHistoryRepository(db)))
+}
+
+// wireUsage は、使用量の機能を組み立てる。
+func wireUsage(db *gorm.DB, input settings) controller.Feature {
+	return usagecontroller.NewUsageController(usageservice.NewUsageService(usagerepository.NewUsageRepository(db), input.now))
 }
 
 // wireLogs は、ログの機能を組み立てる。追尾は、止めるときに閉じられるよう、別にも返す。
