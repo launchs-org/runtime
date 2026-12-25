@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-23 16:11 JST
+最終更新: 2026-12-25 16:40 JST
 
 [← コードの索引](README.md)
 
@@ -146,7 +146,9 @@ Kubernetes への接続を担当する
 | `objectCache.ready` | メソッド | 写しを読んでよいとき(ctx に印があり、最初の一覧を読み終わっている)だけ、その種類の写しを返す |
 | `copier` | interface | 写しの中のもの |
 | `cachedGet` | 関数 | 写しにあればその複製を、無ければ live(API の読み込み)の結果を返す |
+| `itemsIn` | 関数 | 写しの中の、namespace のものを返す |
 | `listScope` | 構造体 | 一覧を読む種類と namespace |
+| `listScope.answerable` | メソッド | 写しで答えられる範囲の一覧かを返す |
 | `cachedList` | 関数 | 写しの中の、条件に合うものの複製を返す |
 | `readOnlyTransport` | 構造体 | 写しを読んだ判断のまま Kubernetes に書くのを、通信の直前で止める(model.ErrNeedLive) |
 | `readOnlyTransport.RoundTrip` | メソッド | 写しを読んでよい context の、読む以外の呼び出しを断る |
@@ -220,6 +222,16 @@ Kubernetes への接続を担当する
 | `Client.Host` | メソッド | 接続先の API サーバーを返す |
 | `Client.Clientset` | メソッド | Kubernetes API クライアントを返す |
 | `Client.ClusterUID` | メソッド | クラスタを識別する ID(kube-system の namespace の UID)を返す |
+
+### [node.go](../../../shared/kube/node.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `NodeTLS` | 構造体 | ノードの kubelet に直接つなぐときの、証明書の確かめ方 |
+| `NodeReader` | 構造体 | 各ノードの kubelet を直接読む |
+| `Client.NewNodeReader` | メソッド | API サーバーと同じ認証情報で、ノードの kubelet を読む NodeReader を作る |
+| `refuseRedirect` | 関数 | 転送の指示に従わない |
+| `NodeReader.ReadNode` | メソッド | 住所 address のノードの kubelet から、path の応答を読む |
 
 ## shared/model
 

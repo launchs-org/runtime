@@ -25,6 +25,7 @@ type Client struct {
 	clientset kubernetes.Interface // Kubernetes API クライアント
 	cache     *objectCache         // watch で受け取った写し(StartCache を呼ぶまでは空)
 	host      string               // 接続先の API サーバー(ログに出して、どのクラスタを見ているかを確かめるため)
+	config    *rest.Config         // 接続の設定(ノードに直接つなぐときに、認証情報を使い回す)。テストでは nil
 }
 
 // NewClient は Client を作成する(この時点ではまだクラスタと通信しない)。
@@ -52,7 +53,9 @@ func NewClient(kubeContext string, tracerProvider trace.TracerProvider) (*Client
 	if err != nil {
 		return nil, err
 	}
-	return NewClientFromClientset(clientset, restConfig.Host), nil
+	client := NewClientFromClientset(clientset, restConfig.Host)
+	client.config = restConfig
+	return client, nil
 }
 
 // tuneRateLimit は、クライアント側の呼び出し回数の制限を上げる。

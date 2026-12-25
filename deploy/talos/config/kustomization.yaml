@@ -19,4 +19,7 @@ configMapGenerator:
       - LAUNCHS_API_URL=http://runner.launchs-system.svc:8080
       - LAUNCHS_API_NAMESPACE=launchs-system
   - name: launchs-watcher
+    literals:
+      # Talos の kubelet の証明書は、既定では自己署名で確かめられない。検証用なので確かめない(本番は KUBELET_CA_FILE を使う)
+      - KUBELET_INSECURE_TLS=true
   - name: launchs-logger

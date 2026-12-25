@@ -1,6 +1,6 @@
 # 9. 環境と設定
 
-最終更新: 2026-12-24 21:11 JST
+最終更新: 2026-12-25 16:33 JST
 
 [← ブランチから PR まで](08-workflow.md) | [目次](README.md) | [次: 本番に出す →](10-production.md)
 
@@ -131,6 +131,10 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 |---|---|---|
 | `WATCH_INTERVAL` | `3s` | 繰り返しの間隔 |
 | `EVENT_RETENTION_DAYS` | `30` | 状態の履歴と、終わった Instance の記録を残す日数 |
+| `USAGE_INTERVAL` | `5s` | CPU とメモリの使用量を見に行く間隔。kubelet が測り直すのは 10 〜 20 秒ごとなので、短くしても細かくならない |
+| `USAGE_RETENTION_DAYS` | `7` | 1 分ごとにまとめた使用量を残す日数 |
+| `KUBELET_CA_FILE` | (API サーバーと同じ CA) | kubelet の証明書を確かめる CA のファイル |
+| `KUBELET_INSECURE_TLS` | `false` | kubelet の証明書を確かめない。検証用のクラスタだけ |
 
 ### logger
 

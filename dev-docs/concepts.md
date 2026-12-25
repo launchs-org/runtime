@@ -1,6 +1,6 @@
 # 概念と用語
 
-最終更新: 2026-12-25 01:55 JST
+最終更新: 2026-12-25 16:33 JST
 
 launchs で目指す形と、そこで使う言葉をまとめる。2026-12-19 時点の設計で、今のコードはまだこの形になっていない(末尾の「今のコードとの差」を参照)。
 
@@ -202,6 +202,11 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 終わった Instance: コンテナが終わるたびに、Pod 名、版、始まりと終わりの時刻、終了コード、理由を1件残す。Pod 名で、消えた Instance のログも読める。`GET /workloads/{id}/instance-exits`。
 - どちらも既定で 30 日(環境変数 `EVENT_RETENTION_DAYS`)、Workload ごとに 1000 件まで残す。Workload を消すと一緒に消える。
 - 状態は、変化の通知を受けてから見に行くので、ごく短い間に落ちて直ったものは、状態の履歴に出ないことがある(終わった Instance には出る)。
+
+### 使用量
+
+- Workload ごとの CPU、メモリ、通信量を集め、グラフにできる形で返す。`GET /workloads/{id}/usage`。
+- 実行環境が測り直す 10 〜 20 秒ごとの値を 24 時間、1 分ごとの平均と最大を既定で 7 日(環境変数 `USAGE_RETENTION_DAYS`)残す。Workload を消すと一緒に消える。
 
 ### Volume
 
@@ -429,7 +434,6 @@ runner、reconciler、watcher、logger、migrate は、OpenTelemetry(OTel)でメ
 
 - 自動スケール(スケーラーを Workload として作り、実行基盤の API で台数を変える形を想定)
   - スケーラーと PaaS の両方が同じ Workload の `count` を書くと、後から書いた方が勝つ。スケーラーに任せた Workload の `count` を PaaS が触らない決まりが要る。
-- 使用量のメトリクス(kubelet から取る)
 - 定期実行(cron)
 - ポート転送、GPU
 - Docker Hub の取得回数の制限

@@ -1,6 +1,6 @@
 # DB の設計
 
-最終更新: 2026-12-23 15:26 JST
+最終更新: 2026-12-25 16:33 JST
 
 実行基盤の PostgreSQL のテーブル。設計は `dev-docs/concepts.md`、API は `runner/docs/openapi.yaml` にある。2026-12-19 時点の設計で、今のコード(`deployments` テーブル)はまだこの形になっていない。
 
@@ -234,6 +234,40 @@ Workload の鍵。DB にはハッシュだけを持つ。
 - 終了コードの分からない終了は、同じ `instance` と `started_at` の行があれば足さない。後から終了コードの分かる方が来たら置き換える(watcher の全台が書くため)。
 - `UNIQUE (workload_id, instance, finished_at)`。watcher の再起動やリーダーの交代で同じ終了をもう一度見ても、1行にする。
 - インデックス `(workload_id, finished_at, id)`、`(finished_at)`。
+
+### usage_samples
+
+CPU、メモリ、通信量の、そのままの値。Instance ごとに、実行環境が測り直すたびに1行(10 〜 20 秒ごと)。
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `workload_id` | `uuid` FK → workloads CASCADE | watcher | |
+| `instance` | `text` | watcher | Pod 名。`logs.instance` と同じ |
+| `time` | `timestamptz` | watcher | 実行環境が測った時刻 |
+| `cpu_micros` | `bigint` | watcher | 前の値からの平均。1 コアの 100 万分の 1 が 1 |
+| `memory_bytes` | `bigint` | watcher | 上限と比べられ、超えると落とされる値(ワーキングセット) |
+| `received_bytes` / `sent_bytes` | `bigint` | watcher | 前の値からの通信量。測れなければ NULL |
+
+- `PRIMARY KEY (workload_id, time, instance)`、インデックス `(time)`。
+- 25 時間で消す。API が見せるのは 24 時間までで、1 時間は、端の欠けた 1 分をまとめ直さないための余り。
+- 日ごとのパーティションにはしない。残すのが 1 日分だけで、Workload と一緒に消すために外部キーを張りたいため。
+
+### usage_minutes
+
+`usage_samples` を 1 分ごとにまとめたもの。長い期間のグラフに使う。
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `workload_id` | `uuid` FK → workloads CASCADE | watcher | |
+| `instance` | `text` | watcher | |
+| `time` | `timestamptz` | watcher | その 1 分の始まり |
+| `cpu_micros_avg` / `cpu_micros_max` | `bigint` | watcher | |
+| `memory_bytes_avg` / `memory_bytes_max` | `bigint` | watcher | |
+| `received_bytes` / `sent_bytes` | `bigint` | watcher | その 1 分の合計。測れなければ NULL |
+
+- `PRIMARY KEY (workload_id, time, instance)`、インデックス `(time)`。
+- リーダーの watcher が 1 分ごとに、直前の 5 分をまとめ直して置き換える(リーダーになった直後は 24 時間分)。何度まとめても同じになる。
+- `USAGE_RETENTION_DAYS`(既定 7)より古いものを消す。
 
 ### logs
 

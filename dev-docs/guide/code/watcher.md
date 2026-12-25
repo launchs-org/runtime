@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-24 21:59 JST
+最終更新: 2026-12-25 16:40 JST
 
 [← コードの索引](README.md)
 
@@ -29,6 +29,10 @@
 - [watcher/src/tenant/model](#watchersrctenantmodel)
 - [watcher/src/tenant/repository](#watchersrctenantrepository)
 - [watcher/src/tenant/service](#watchersrctenantservice)
+- [watcher/src/usage/cluster](#watchersrcusagecluster)
+- [watcher/src/usage/model](#watchersrcusagemodel)
+- [watcher/src/usage/repository](#watchersrcusagerepository)
+- [watcher/src/usage/service](#watchersrcusageservice)
 - [watcher/src/volume/cluster](#watchersrcvolumecluster)
 - [watcher/src/volume/model](#watchersrcvolumemodel)
 - [watcher/src/volume/repository](#watchersrcvolumerepository)
@@ -64,8 +68,10 @@ watcher のエントリーポイント
 | `wire` | 関数 | 設定から部品を下の層から順に組み立てる |
 | `wireWithTelemetry` | 関数 | 監視ができた後の部品を組み立てる |
 | `wireWithDatabase` | 関数 | DB に接続した後の部品(クラスタの接続、リーダー、仕事の繰り返し)を組み立てる |
+| `wireUsage` | 関数 | 使用量の機能を組み立てる |
 | `verifyCluster` | 関数 | DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる |
 | `application.run` | メソッド | ctx が終わるまで仕事をする |
+| `application.lead` | メソッド | リーダーの間の仕事を並べて動かす |
 | `application.close` | メソッド | 組み立てた部品が持つ接続を閉じる |
 
 ## watcher/src/api_key/cluster
@@ -190,7 +196,11 @@ watcher が使う Kubernetes の操作を持つ
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Config` | 構造体 | watcher の設定値をまとめた構造体 |
+| `Usage` | 構造体 | CPU とメモリの使用量の集め方の設定 |
 | `Load` | 関数 | 環境変数を読み込んで Config を返す |
+| `loadUsage` | 関数 | 使用量の集め方の設定を読む |
+| `getInterval` | 関数 | 環境変数の正の時間を読む |
+| `getRetention` | 関数 | 環境変数の、残す日数を読む |
 | `getEnv` | 関数 | 環境変数の値を返す |
 
 ## watcher/src/history/cluster
@@ -414,6 +424,88 @@ Tenant の様子を DB に書き戻す手順を持つ
 | `TenantStep.RunFor` | メソッド | 変わった1つだけを確かめて書き戻す |
 | `TenantStep.observeAll` | メソッド | only のもの(無ければ全部)を1つずつ確かめる |
 | `TenantStep.observe` | メソッド | 1つの Tenant の様子を見て、必要なら DB に書く |
+
+## watcher/src/usage/cluster
+
+Kubernetes の各ノードの kubelet から、使用量を読む
+
+### [kubelet.go](../../../watcher/src/usage/cluster/kubelet.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `NodeReader` | interface | 住所で指したノードの kubelet の応答を読む(shared/kube の NodeReader が満たす) |
+| `Kubelet` | 構造体 | kubelet から使用量を読む(service の UsageSource) |
+| `NewKubelet` | 関数 | Kubelet を作る |
+| `Kubelet.ReadUsage` | メソッド | Instance のいるノードを並べて読む |
+| `Kubelet.instances` | メソッド | 動いている Instance を、ノードの住所ごとに、Pod の UID から引けるようにして返す |
+| `Kubelet.readNode` | メソッド | 1 つのノードを読み、owners にある Instance の値だけを返す |
+
+### [summary.go](../../../watcher/src/usage/cluster/summary.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `summary` | 構造体 | kubelet の /stats/summary の応答のうち、使う所だけ |
+| `podStats` | 構造体 | Pod 1 つ分の値 |
+| `containerStats` | 構造体 | コンテナ 1 つ分の値 |
+| `networkStats` | 構造体 | Pod の既定のネットワークの累計 |
+| `podStats.reading` | メソッド | Pod の値を、実行基盤の言葉に直す |
+
+## watcher/src/usage/model
+
+使用量の読み取りの値と、2 回の読み取りから使用量を出す計算を持つ
+
+### [usage.go](../../../watcher/src/usage/model/usage.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Counters` | 構造体 | 始まってからの累計の通信量 |
+| `Reading` | 構造体 | ある Instance を 1 回読んだ値 |
+| `Key` | 構造体 | 同じ Instance の読み取りを見分ける値 |
+| `Reading.Key` | メソッド | どの Instance の読み取りかを返す |
+| `Sample` | 構造体 | 2 回の読み取りの間の使用量 |
+| `Reading.Since` | メソッド | 前の読み取り before からの使用量を返す |
+| `Reading.Stale` | メソッド | この読み取りが古く、次の読み取りと比べる意味が無くなったかを返す |
+
+## watcher/src/usage/repository
+
+使用量のテーブルへの書き込みを持つ
+
+### [usage.go](../../../watcher/src/usage/repository/usage.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `UsageRepository` | 構造体 | 使用量を書き、まとめ、古いものを消す |
+| `NewUsageRepository` | 関数 | UsageRepository を作る |
+| `sampleRecord` | 構造体 | DB に渡す 1 行 |
+| `UsageRepository.InsertSamples` | メソッド | 使用量をまとめて書く |
+| `UsageRepository.Compact` | メソッド | from 以上 until 未満のそのままの値を、1 分ごとにまとめる |
+| `UsageRepository.Prune` | メソッド | samplesBefore より古いそのままの値と、minutesBefore より古いまとめを消す |
+
+## watcher/src/usage/service
+
+使用量を集めて書く手順と、まとめて片付ける手順を持つ
+
+### [collect.go](../../../watcher/src/usage/service/collect.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `UsageSource` | interface | 動いているすべての Instance の、今の使用量を読む |
+| `SampleStore` | interface | 使用量を書く(repository が満たす) |
+| `CollectStep` | 構造体 | 使用量を集めて書く仕事(shared/service の Step) |
+| `NewCollectStep` | 関数 | CollectStep を作る |
+| `CollectStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `CollectStep.Run` | メソッド | 1 回読み、前の読み取りから値が新しくなった Instance の使用量を書く |
+| `CollectStep.forget` | メソッド | いなくなった Instance の読み取りを捨てる |
+
+### [compact.go](../../../watcher/src/usage/service/compact.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `UsageCompactor` | interface | 使用量をまとめて、古いものを消す(repository が満たす) |
+| `CompactStep` | 構造体 | 使用量を 1 分ごとにまとめ、古いものを消す仕事(shared/service の Step) |
+| `NewCompactStep` | 関数 | CompactStep を作る |
+| `CompactStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `CompactStep.Run` | メソッド | 間隔が過ぎていれば、終わった分をまとめ、古いものを消す |
 
 ## watcher/src/volume/cluster
 

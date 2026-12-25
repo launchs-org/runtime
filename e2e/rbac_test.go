@@ -30,6 +30,7 @@ func rbacTable() map[string]allowed {
 		},
 		"watcher": {
 			"/namespaces": read, "/resourcequotas": read, "/pods": read, "/persistentvolumeclaims": read, "/events": read,
+			"/nodes/stats":     {"get"},
 			"apps/deployments": read, "batch/jobs": read,
 			"networking.k8s.io/networkpolicies": read, "networking.k8s.io/ingresses": read,
 		},
@@ -61,7 +62,7 @@ func TestRBAC_ExactlyTheTable(test *testing.T) {
 	verbs := []string{"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection", "*"}
 	targets := []string{
 		"/namespaces", "/resourcequotas", "/services", "/persistentvolumeclaims", "/configmaps", "/secrets", "/pods", "/events",
-		"/pods/log", "/pods/exec", "/pods/attach", "/pods/portforward", "/pods/ephemeralcontainers", "/nodes", "/nodes/proxy", "/persistentvolumes",
+		"/pods/log", "/pods/exec", "/pods/attach", "/pods/portforward", "/pods/ephemeralcontainers", "/nodes", "/nodes/proxy", "/nodes/stats", "/persistentvolumes",
 		"/serviceaccounts", "/serviceaccounts/token", "/endpoints", "/replicationcontrollers",
 		"apps/deployments", "apps/deployments/scale", "apps/daemonsets", "apps/statefulsets", "apps/replicasets", "batch/jobs", "batch/cronjobs",
 		"networking.k8s.io/networkpolicies", "networking.k8s.io/ingresses", "networking.k8s.io/ingressclasses",
