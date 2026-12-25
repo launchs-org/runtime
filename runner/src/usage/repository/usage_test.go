@@ -20,7 +20,7 @@ const (
 	otherWorkload = sharedmodel.WorkloadID("01997a3e-0000-7000-8000-0000000000b2")
 )
 
-// TestUsageRepository_Read は、Instance ごとの平均を足すこと、ほかの Workload と範囲の外が混ざらないこと、2 つの表の読み分け、今の版の上限を確かめる。
+// TestUsageRepository_Read は、Instance ごとの平均を足すこと、ほかの Workload と範囲の外が混ざらないこと、2 つの表の読み分け、今の版の割り当てを確かめる。
 func TestUsageRepository_Read(test *testing.T) {
 	db, err := database.Open(testdb.Create(test))
 	if err != nil {
@@ -73,10 +73,10 @@ func TestUsageRepository_Read(test *testing.T) {
 		test.Errorf("まとめから読むはずが %+v、%v でした", points, err)
 	}
 
-	if limit, err := repo.Limit(test.Context(), ownWorkload); err != nil || limit != (model.Limit{CPUMillis: 200, MemoryMiB: 256}) {
-		test.Errorf("今の版(2)の上限のはずが %+v、%v でした", limit, err)
+	if resources, err := repo.Resources(test.Context(), ownWorkload); err != nil || resources != (model.Resources{CPUMillis: 200, MemoryMiB: 256}) {
+		test.Errorf("今の版(2)の割り当てのはずが %+v、%v でした", resources, err)
 	}
-	if _, err := repo.Limit(test.Context(), otherWorkload); !errors.Is(err, rule.ErrWorkloadNotFound) {
+	if _, err := repo.Resources(test.Context(), otherWorkload); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("無い Workload は ErrWorkloadNotFound のはずが %v でした", err)
 	}
 }

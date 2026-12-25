@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-25 16:48 JST
+最終更新: 2026-12-25 17:04 JST
 
 [← コードの索引](README.md)
 
@@ -896,7 +896,7 @@ Tenant の操作の手順を組み立てる
 | `NewUsageController` | 関数 | UsageController を作る |
 | `UsageController.Routes` | メソッド | 使用量の API の一覧を返す |
 | `usageResponse` | 構造体 | 使用量の応答(runner/docs/openapi.yaml の Usage) |
-| `limitResponse` | 構造体 | Instance 1 つの上限 |
+| `resourcesResponse` | 構造体 | Instance 1 つに割り当てた量 |
 | `pointResponse` | 構造体 | グラフの 1 つの点 |
 | `UsageController.read` | メソッド | GET /api/v1/workloads/{workload_id}/usage |
 | `queryInputFrom` | 関数 | クエリの since、until、step を読む |
@@ -915,7 +915,7 @@ Tenant の操作の手順を組み立てる
 | `Query.aligned` | メソッド | 範囲を枠の境目にそろえ、まだ値のそろわない枠を除いた条件を返す |
 | `fittingStep` | 関数 | 点の数が上限に収まる、切りのよい間隔を選ぶ |
 | `Point` | 構造体 | グラフの 1 つの点 |
-| `Limit` | 構造体 | Instance 1 つの上限(今の版の Spec の値) |
+| `Resources` | 構造体 | Instance 1 つに割り当てた量(今の版の Spec の値) |
 | `Usage` | 構造体 | 使用量のグラフ |
 
 ## runner/src/usage/repository
@@ -928,9 +928,9 @@ watcher が書いた使用量のテーブルを読む
 |---|---|---|
 | `UsageRepository` | 構造体 | 使用量を読む |
 | `NewUsageRepository` | 関数 | UsageRepository を作る |
-| `limitView` | 構造体 | 今の版の上限の行 |
+| `resourcesView` | 構造体 | 今の版の割り当ての行 |
 | `pointView` | 構造体 | 間隔ごとにまとめた行 |
-| `UsageRepository.Limit` | メソッド | 今の版の上限を返す |
+| `UsageRepository.Resources` | メソッド | 今の版の割り当てを返す |
 | `UsageRepository.Points` | メソッド | 間隔ごとの使用量を古い順に返す |
 
 ## runner/src/usage/service

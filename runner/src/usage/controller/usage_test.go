@@ -23,7 +23,7 @@ func (fake *fakeUsageService) Read(_ context.Context, _ sharedmodel.WorkloadID, 
 	fake.input = input
 	at, received := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC), int64(5)
 	return model.Usage{
-		Query: model.Query{Since: at, Until: at.Add(time.Hour), Step: 30 * time.Second}, Limit: model.Limit{CPUMillis: 500, MemoryMiB: 256},
+		Query: model.Query{Since: at, Until: at.Add(time.Hour), Step: 30 * time.Second}, Resources: model.Resources{CPUMillis: 500, MemoryMiB: 256},
 		Points: []model.Point{{Time: at, Instances: 1, CPUMicrosAvg: 1500, CPUMicrosMax: 264, MemoryAvg: 10, MemoryMax: 20, ReceivedBytes: &received}},
 	}, fake.err
 }
@@ -39,7 +39,7 @@ func TestUsageController_Read(test *testing.T) {
 		want   []string
 	}{
 		{name: "使用量を返す", path: workload + "?since=2026-12-25T00:00:00Z&until=2026-12-25T01:00:00Z&step=30", status: http.StatusOK, want: []string{
-			`"step_seconds":30`, `"limit":{"cpu_millis":500,"memory_mib":256}`, `"time":"2026-12-25T00:00:00Z"`, `"cpu_millis_avg":1.5`, `"cpu_millis_max":0.264`,
+			`"step_seconds":30`, `"resources":{"cpu_millis":500,"memory_mib":256}`, `"time":"2026-12-25T00:00:00Z"`, `"cpu_millis_avg":1.5`, `"cpu_millis_max":0.264`,
 			`"memory_bytes_max":20`, `"received_bytes":5`, `"sent_bytes":null`,
 		}},
 		{name: "間違いは、まとめて返す", path: workload + "?since=x&step=y", status: http.StatusBadRequest, want: []string{`"since"`, `"step"`}},

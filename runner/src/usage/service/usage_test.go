@@ -16,12 +16,12 @@ var errStore = errors.New("読めない")
 
 // fakeStore は、決めた値かエラーを返し、点を読んだかを記録する偽物。
 type fakeStore struct {
-	limitErr, pointsErr error
-	read                bool
+	resourcesErr, pointsErr error
+	read                    bool
 }
 
-func (fake *fakeStore) Limit(context.Context, sharedmodel.WorkloadID) (model.Limit, error) {
-	return model.Limit{CPUMillis: 500, MemoryMiB: 256}, fake.limitErr
+func (fake *fakeStore) Resources(context.Context, sharedmodel.WorkloadID) (model.Resources, error) {
+	return model.Resources{CPUMillis: 500, MemoryMiB: 256}, fake.resourcesErr
 }
 
 func (fake *fakeStore) Points(context.Context, model.Query) ([]model.Point, error) {
@@ -39,8 +39,8 @@ func TestUsageService_Read(test *testing.T) {
 		want  error // nil なら成功
 		read  bool
 	}{
-		{name: "上限と点を返す", store: &fakeStore{}, read: true},
-		{name: "Workload が無ければ、点を読まない", store: &fakeStore{limitErr: rule.ErrWorkloadNotFound}, want: rule.ErrWorkloadNotFound},
+		{name: "割り当てと点を返す", store: &fakeStore{}, read: true},
+		{name: "Workload が無ければ、点を読まない", store: &fakeStore{resourcesErr: rule.ErrWorkloadNotFound}, want: rule.ErrWorkloadNotFound},
 		{name: "点が読めなければ失敗", store: &fakeStore{pointsErr: errStore}, want: errStore, read: true},
 		{name: "条件の間違いは、DB を読まずに断る", store: &fakeStore{}, input: model.QueryInput{StepSeconds: &negative}, want: &rule.InputError{}},
 	}
@@ -58,7 +58,7 @@ func TestUsageService_Read(test *testing.T) {
 			if testCase.store.read != testCase.read {
 				test.Errorf("点を読んだか %v のはずが %v でした", testCase.read, testCase.store.read)
 			}
-			if testCase.want == nil && (usage.Limit.CPUMillis != 500 || len(usage.Points) != 1) {
+			if testCase.want == nil && (usage.Resources.CPUMillis != 500 || len(usage.Points) != 1) {
 				test.Errorf("使用量が違います: %+v", usage)
 			}
 		})

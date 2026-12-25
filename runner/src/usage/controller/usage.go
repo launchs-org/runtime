@@ -36,15 +36,15 @@ func (ctrl *UsageController) Routes() []web.Route {
 
 // usageResponse は、使用量の応答(runner/docs/openapi.yaml の Usage)。
 type usageResponse struct {
-	Since       string          `json:"since"`
-	Until       string          `json:"until"`
-	StepSeconds int             `json:"step_seconds"`
-	Limit       limitResponse   `json:"limit"`
-	Points      []pointResponse `json:"points"`
+	Since       string            `json:"since"`
+	Until       string            `json:"until"`
+	StepSeconds int               `json:"step_seconds"`
+	Resources   resourcesResponse `json:"resources"`
+	Points      []pointResponse   `json:"points"`
 }
 
-// limitResponse は、Instance 1 つの上限。
-type limitResponse struct {
+// resourcesResponse は、Instance 1 つに割り当てた量。
+type resourcesResponse struct {
 	CPUMillis int `json:"cpu_millis"`
 	MemoryMiB int `json:"memory_mib"`
 }
@@ -90,7 +90,7 @@ func (ctrl *UsageController) read(writer http.ResponseWriter, request *http.Requ
 	}
 	web.WriteJSON(writer, http.StatusOK, usageResponse{
 		Since: usage.Query.Since.UTC().Format(time.RFC3339Nano), Until: usage.Query.Until.UTC().Format(time.RFC3339Nano),
-		StepSeconds: int(usage.Query.Step / time.Second), Limit: limitResponse(usage.Limit), Points: points,
+		StepSeconds: int(usage.Query.Step / time.Second), Resources: resourcesResponse(usage.Resources), Points: points,
 	})
 }
 

@@ -20,7 +20,7 @@ PaaS の画面で、Workload ごとの CPU とメモリの使用量と、Route �
 | CPU の計算 | 累計(`usageCoreNanoSeconds`)の差を、時間の差で割る。瞬間の値だと、間の山を見逃すため。累計が減ったら(作り直し)、その回は書かない |
 | メモリの値 | `workingSetBytes`。上限を超えて落とされるときに比べられる値と同じため |
 | 保存 | 新しい表 `usage_samples`(Workload、Instance、時刻、CPU、メモリ、受信、送信)。書くのは watcher だけ。日ごとのパーティションにはせず(残すのは 1 日分で、Workload と一緒に消すため)、そのままの値は 24 時間残す。1 分ごとの平均と最大にまとめた `usage_minutes` を 7 日(`USAGE_RETENTION_DAYS`)残す |
-| 使用量の API | `GET /api/v1/workloads/{id}/usage?since=&until=&step=`。`step` ごとの平均と最大を、Instance の合計で返す。上限(Spec の CPU とメモリ)も返し、割合を出せるようにする。点は 1 回 500 個まで |
+| 使用量の API | `GET /api/v1/workloads/{id}/usage?since=&until=&step=`。`step` ごとの平均と最大を、Instance の合計で返す。割り当て(Spec の CPU とメモリ)も返す。CPU は確保した量で上限ではないので、使用量が超えることがある。点は 1 回 500 個まで |
 | アクセスログをどこから取るか | kubelet からは取れない(HTTP の要求を見ていない)。入口の Traefik が JSON で出し、今ある Fluent Bit → logger の道で集める。watcher は関わらない |
 | Traefik での出し方 | 標準のアクセスログを使い、v2 のような自作のプラグインは作らない(2026-12-25 に利用者が決定)。プラグインは全部の通信が通る所で動き、不具合が全サイトに及ぶため。件数や応答時間の集計は、保存した行から作る |
 | 本当の接続元の IP | Cloudflare の後ろでは、つないでくるのは cloudflared なので、Traefik の `forwardedHeaders.trustedIPs` で cloudflared の範囲だけを信用する。信用しない所から来た `X-Forwarded-For` は使わない。利用者が前に足した偽の値を拾わないよう、信用できる最後の値を使う。最初に本物の Traefik で確かめ、だめなら、IP を整える所だけ v2 のプラグイン(`launchs-edge`)を使う |

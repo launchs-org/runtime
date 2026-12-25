@@ -13,8 +13,8 @@ import (
 
 // UsageStore は、使用量の読み出し(repository が満たす)。
 type UsageStore interface {
-	// Limit は、今の版の上限を返す。Workload が無ければ rule.ErrWorkloadNotFound。
-	Limit(ctx context.Context, id sharedmodel.WorkloadID) (model.Limit, error)
+	// Resources は、今の版の割り当てを返す。Workload が無ければ rule.ErrWorkloadNotFound。
+	Resources(ctx context.Context, id sharedmodel.WorkloadID) (model.Resources, error)
 	// Points は、間隔ごとの使用量を古い順に返す。
 	Points(ctx context.Context, query model.Query) ([]model.Point, error)
 }
@@ -36,13 +36,13 @@ func (svc *UsageService) Read(ctx context.Context, id sharedmodel.WorkloadID, in
 	if err != nil {
 		return model.Usage{}, err
 	}
-	limit, err := svc.usage.Limit(ctx, id)
+	resources, err := svc.usage.Resources(ctx, id)
 	if err != nil {
-		return model.Usage{}, fmt.Errorf("Workload の上限の取得: %w", err)
+		return model.Usage{}, fmt.Errorf("Workload の割り当ての取得: %w", err)
 	}
 	points, err := svc.usage.Points(ctx, query)
 	if err != nil {
 		return model.Usage{}, fmt.Errorf("使用量の読み出し: %w", err)
 	}
-	return model.Usage{Query: query, Limit: limit, Points: points}, nil
+	return model.Usage{Query: query, Resources: resources, Points: points}, nil
 }

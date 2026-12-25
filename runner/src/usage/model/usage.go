@@ -111,15 +111,15 @@ type Point struct {
 	SentBytes     *int64
 }
 
-// Limit は、Instance 1 つの上限(今の版の Spec の値)。
-type Limit struct {
-	CPUMillis int
-	MemoryMiB int
+// Resources は、Instance 1 つに割り当てた量(今の版の Spec の値)。
+type Resources struct {
+	CPUMillis int // 確保した量。上限ではないので、使用量がこれを超えることがある
+	MemoryMiB int // 上限。超えると落とされる
 }
 
 // Usage は、使用量のグラフ。
 type Usage struct {
-	Query  Query
-	Limit  Limit
-	Points []Point // 古い順。値の無い間の点は入れない
+	Query     Query
+	Resources Resources
+	Points    []Point // 古い順。値の無い間の点は入れない
 }

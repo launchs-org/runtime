@@ -41,13 +41,13 @@ func TestUsage_FollowsLoad(test *testing.T) {
 	waitRunning(test, busy.ID, 1)
 	waitRunning(test, idle.ID, 1)
 
-	eventually(test, 2*time.Minute, "CPU を使い切る Workload の使用量が、上限(200)の近くまで上がること", func() (bool, string, error) {
+	eventually(test, 2*time.Minute, "CPU を使い切る Workload の使用量が、1 コアの近くまで上がること(CPU の指定は確保する量で、上限ではない)", func() (bool, string, error) {
 		points := readUsage(test, busy.ID)
 		if len(points) == 0 {
 			return false, "点がありません", nil
 		}
 		last := points[len(points)-1]
-		return last.CPUMillisAvg > 120 && last.CPUMillisAvg < 300 && last.MemoryBytesMax > 0 && last.Instances == 1 && last.ReceivedBytes != nil, fmt.Sprintf("%+v", last), nil
+		return last.CPUMillisAvg > 150 && last.CPUMillisAvg < 1300 && last.MemoryBytesMax > 0 && last.Instances == 1 && last.ReceivedBytes != nil, fmt.Sprintf("%+v", last), nil
 	})
 	eventually(test, time.Minute, "使わない Workload の使用量も出ること", func() (bool, string, error) {
 		return len(readUsage(test, idle.ID)) > 0, "点がありません", nil

@@ -24,8 +24,8 @@ func NewUsageRepository(db *gorm.DB) *UsageRepository {
 	return &UsageRepository{db: db}
 }
 
-// limitView は、今の版の上限の行。
-type limitView struct {
+// resourcesView は、今の版の割り当ての行。
+type resourcesView struct {
 	CPUMillis int `gorm:"column:cpu_millis"`
 	MemoryMiB int `gorm:"column:memory_mib"`
 }
@@ -42,16 +42,16 @@ type pointView struct {
 	SentBytes     *int64    `gorm:"column:sent"`
 }
 
-// Limit は、今の版の上限を返す。Workload が無ければ rule.ErrWorkloadNotFound。
-func (repo *UsageRepository) Limit(ctx context.Context, id sharedmodel.WorkloadID) (model.Limit, error) {
-	var view limitView
+// Resources は、今の版の割り当てを返す。Workload が無ければ rule.ErrWorkloadNotFound。
+func (repo *UsageRepository) Resources(ctx context.Context, id sharedmodel.WorkloadID) (model.Resources, error) {
+	var view resourcesView
 	err := repo.db.WithContext(ctx).Table("workloads").Select("specs.cpu_millis, specs.memory_mib").
 		Joins("JOIN specs ON specs.workload_id = workloads.id AND specs.version = workloads.spec_version").
 		Where("workloads.id = ?", id.String()).Take(&view).Error
 	if err != nil {
-		return model.Limit{}, table.MissingAs(err, rule.ErrWorkloadNotFound, "上限の読み込み")
+		return model.Resources{}, table.MissingAs(err, rule.ErrWorkloadNotFound, "割り当ての読み込み")
 	}
-	return model.Limit{CPUMillis: view.CPUMillis, MemoryMiB: view.MemoryMiB}, nil
+	return model.Resources{CPUMillis: view.CPUMillis, MemoryMiB: view.MemoryMiB}, nil
 }
 
 // samplesSource と minutesSource は、読む表ごとの、列の名前をそろえる問い合わせ。
