@@ -2,11 +2,15 @@
 
 # runner のコード
 
-最終更新: 2026-12-25 17:04 JST
+最終更新: 2026-12-25 17:30 JST
 
 [← コードの索引](README.md)
 
 - [runner/src](#runnersrc)
+- [runner/src/access/controller](#runnersrcaccesscontroller)
+- [runner/src/access/model](#runnersrcaccessmodel)
+- [runner/src/access/repository](#runnersrcaccessrepository)
+- [runner/src/access/service](#runnersrcaccessservice)
 - [runner/src/api_key/model](#runnersrcapi_keymodel)
 - [runner/src/api_key/repository](#runnersrcapi_keyrepository)
 - [runner/src/api_key/service](#runnersrcapi_keyservice)
@@ -82,12 +86,83 @@ runner のエントリーポイント
 | `wireRoutes` | 関数 | Route の機能を組み立てる |
 | `wireHistory` | 関数 | 状態の履歴の機能を組み立てる |
 | `wireUsage` | 関数 | 使用量の機能を組み立てる |
-| `wireLogs` | 関数 | ログの機能を組み立てる |
-| `wireLogFollows` | 関数 | ログの追尾を組み立てる |
-| `isFollow` | 関数 | ログの追尾の呼び出しかを返す |
+| `wireAccesses` | 関数 | アクセスログの機能を組み立てる |
 | `newServer` | 関数 | タイムアウトを設定した HTTP サーバーを作る |
 | `application.close` | メソッド | 組み立てた部品が持つ接続を閉じる |
 | `application.closeDatabases` | メソッド | DB の接続を閉じる |
+
+### [wire_follow.go](../../../runner/src/wire_follow.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `wireLogs` | 関数 | ログの機能を組み立てる |
+| `wireLogFollows` | 関数 | ログの追尾を組み立てる |
+| `isFollow` | 関数 | ログの追尾の呼び出しかを返す |
+
+## runner/src/access/controller
+
+アクセスログの API の入出力を担当する
+
+### [access.go](../../../runner/src/access/controller/access.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `AccessService` | interface | controller が必要とするアクセスログの手順(service.AccessService が満たす) |
+| `AccessController` | 構造体 | アクセスログの API を担当する |
+| `NewAccessController` | 関数 | AccessController を作る |
+| `AccessController.Routes` | メソッド | アクセスログの API の一覧を返す |
+| `accessResponse` | 構造体 | アクセスログの1件の応答(runner/docs/openapi.yaml の AccessLogEntry) |
+| `AccessController.list` | メソッド | GET /api/v1/routes/{route_id}/access-logs |
+| `writeAccessError` | 関数 | エラーを応答にする |
+
+## runner/src/access/model
+
+アクセスログの1件と、一覧の条件、続きの位置を持つ
+
+### [access.go](../../../runner/src/access/model/access.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Entry` | 構造体 | 保存されている1件のアクセス |
+| `Cursor` | 構造体 | 一覧の続きの位置 |
+| `Cursor.Encode` | メソッド | 中身を見せない文字列にする |
+| `DecodeCursor` | 関数 | Encode した文字列を元に戻す |
+| `validTime` | 関数 | DB に渡せる範囲の時刻かを返す |
+| `QueryInput` | 構造体 | 一覧の絞り込みの、まだ検証していない値 |
+| `Query` | 構造体 | 検証を通った一覧の条件 |
+| `ParseRouteID` | 関数 | 文字列を Route の ID として読む |
+| `NewQuery` | 関数 | 入力を検証して Query にする |
+| `parseStatus` | 関数 | 番号の絞り込みを、範囲にする |
+| `parseTime` | 関数 | RFC 3339 の時刻を読む |
+| `Page` | 構造体 | 一覧の1ページ分 |
+| `NewPage` | 関数 | limit より1件多く読んだ結果から、1ページを作る |
+
+## runner/src/access/repository
+
+logger が書いた access_logs テーブルを読む
+
+### [access.go](../../../runner/src/access/repository/access.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `accessView` | 構造体 | access_logs から読む行 |
+| `AccessRepository` | 構造体 | access_logs を読む |
+| `NewAccessRepository` | 関数 | AccessRepository を作る |
+| `AccessRepository.CheckRoute` | メソッド | Route があるかを確かめる(削除中でもよい) |
+| `AccessRepository.List` | メソッド | 条件に合うものを、新しい順に、続きがあるかを知るため query.Limit より1件多く返す |
+
+## runner/src/access/service
+
+アクセスログの一覧の手順を組み立てる
+
+### [access.go](../../../runner/src/access/service/access.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `AccessStore` | interface | service が必要とするアクセスログの読み出し(repository が満たす) |
+| `AccessService` | 構造体 | アクセスログの一覧の手順を組み立てる |
+| `NewAccessService` | 関数 | AccessService を作る |
+| `AccessService.List` | メソッド | Route のアクセスログを1ページ分返す |
 
 ## runner/src/api_key/model
 

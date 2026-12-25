@@ -1,6 +1,6 @@
 # DB の設計
 
-最終更新: 2026-12-25 16:33 JST
+最終更新: 2026-12-25 17:27 JST
 
 実行基盤の PostgreSQL のテーブル。設計は `dev-docs/concepts.md`、API は `runner/docs/openapi.yaml` にある。2026-12-19 時点の設計で、今のコード(`deployments` テーブル)はまだこの形になっていない。
 
@@ -294,6 +294,27 @@ CPU、メモリ、通信量の、そのままの値。Instance ごとに、実�
 - Tenant を消したら、logger が `tenants` に無い Tenant のログを消す(10 分ごと。1 時間以内に消し終えるため)。
 - 一覧の cursor は `(time, id)`。
 - `follow=true` では、runner が 1 秒ごとに新しい行を読む。複数の logger と複数のノードから並んで書くと、コミットの順番と `id` の順番がずれて、後から前の `id` の行が見えることがある。そこで追尾は、`xid` と `id` の順に、「動いているどのトランザクションよりも前」(`xid < pg_snapshot_xmin(pg_current_snapshot())`)の行だけを返す。後から前の行が現れないので、読み直しも重複の除去も要らない(`dev-docs/specs/07-logs.md`)。
+
+### access_logs
+
+Route へのアクセス。書くのは logger だけ(読むのは runner)。
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `bigint`(identity) | DB | |
+| `time` | `timestamptz` | logger | 要求を受け始めた時刻 |
+| `tenant_id` | `uuid` | logger | |
+| `route_id` | `uuid` | logger | |
+| `workload_id` | `uuid` | logger | 書いたときの、Route の向け先 |
+| `method` / `host` / `path` | `text` | logger | `path` に `?` から後ろは入れない(トークンなどが入ることがあるため)。長すぎれば切る |
+| `status` | `integer` | logger | 相手に返した番号 |
+| `duration_micros` | `bigint` | logger | 応答を返し終わるまで(マイクロ秒) |
+| `sent_bytes` | `bigint` | logger | 応答の本文の大きさ |
+| `client_ip` | `text` | logger | 接続元。残さない設定(`ACCESS_LOG_CLIENT_IP=false`)か、分からなければ NULL |
+
+- `logs` と同じく、日ごとのパーティション(`access_logs_YYYYMMDD`)に分け、同じ仕組みで作り、捨て、消えた Tenant の行を消す。保存期間は `ACCESS_LOG_RETENTION_DAYS`(既定 7)。
+- `PRIMARY KEY (time, id)`、インデックス `(route_id, time, id)`、`(tenant_id, time, id)`。外部キーは張らない(Route を消すたびに、大量の行を消さなくて済むように)。
+- 一覧の cursor は `(time, id)`。
 
 ## Kubernetes のラベル
 

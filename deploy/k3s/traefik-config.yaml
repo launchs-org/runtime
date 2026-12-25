@@ -1,0 +1,14 @@
+# k3s 付属の Traefik の設定の上書き。k3s が起動のときに読む場所(server/manifests)に、compose.k3s.yaml が置く。
+# アクセスログを出す。Fluent Bit が読んで logger に送る。クエリとヘッダーは、秘密の値が入ることがあるので出さない(Talos の infra/traefik.yaml と同じ)
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    additionalArguments:
+      - --accesslog=true
+      - --accesslog.format=json
+      - --accesslog.fields.queryparameters.defaultmode=drop
+      - --accesslog.fields.headers.defaultmode=drop

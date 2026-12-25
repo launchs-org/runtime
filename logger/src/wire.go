@@ -49,6 +49,10 @@ func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*applic
 	if err != nil {
 		return nil, fmt.Errorf("LOG_RETENTION_DAYS: %w", err)
 	}
+	accessRetention, err := model.NewRetention(cfg.Access.RetentionDays)
+	if err != nil {
+		return nil, fmt.Errorf("ACCESS_LOG_RETENTION_DAYS: %w", err)
+	}
 	policy, err := model.NewEntryPolicy(cfg.MaxLineBytes, retention)
 	if err != nil {
 		return nil, fmt.Errorf("LOG_MAX_LINE_BYTES: %w", err)
@@ -59,7 +63,7 @@ func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*applic
 	}
 	slog.SetDefault(monitoring.Logger())
 
-	app, err := wireWithTelemetry(cfg, settings{ingestKey: ingestKey, retention: retention, policy: policy, monitoring: monitoring, now: now})
+	app, err := wireWithTelemetry(cfg, settings{ingestKey: ingestKey, retention: retention, accessRetention: accessRetention, policy: policy, monitoring: monitoring, now: now})
 	if err != nil {
 		monitoring.Close() // 組み立てに失敗したので、ここまでのログとトレースを送ってから止める
 		return nil, err
@@ -69,11 +73,12 @@ func wire(ctx context.Context, cfg config.Config, now func() time.Time) (*applic
 
 // settings は、監視ができた後の組み立てに配る、検証済みの値。引数が増えすぎないよう、まとめて渡す。
 type settings struct {
-	ingestKey  sharedmodel.SharedKey
-	retention  model.Retention
-	policy     model.EntryPolicy
-	monitoring *telemetry.Telemetry
-	now        func() time.Time // 時計(テストで決められるよう外から受け取る)
+	ingestKey       sharedmodel.SharedKey
+	retention       model.Retention // コンテナのログの保存期間
+	accessRetention model.Retention // アクセスログの保存期間
+	policy          model.EntryPolicy
+	monitoring      *telemetry.Telemetry
+	now             func() time.Time // 時計(テストで決められるよう外から受け取る)
 }
 
 // maxDatabaseConns は、DB の接続の数の上限。
@@ -106,19 +111,27 @@ func wireWithDatabase(cfg config.Config, input settings, db *gorm.DB) (*applicat
 	if err := database.Instrument(db, monitoring.TracerProvider(), monitoring.MeterProvider()); err != nil {
 		return nil, err
 	}
-	logRepository := repository.NewLogRepository(db, lockTimeout)
-	metrics, err := loggerservice.NewIngestMetrics(monitoring.MeterProvider())
+	logRepository, accessRepository := repository.NewLogRepository(db, lockTimeout), repository.NewAccessRepository(db, lockTimeout)
+	metrics, err := loggerservice.NewIngestMetrics(monitoring.MeterProvider(), "launchs.logger")
 	if err != nil {
 		return nil, err
 	}
 	ingestService := loggerservice.NewIngestService(logRepository, input.policy, input.retention, input.now, metrics)
+	accessMetrics, err := loggerservice.NewIngestMetrics(monitoring.MeterProvider(), "launchs.logger.access")
+	if err != nil {
+		return nil, err
+	}
+	accessService := loggerservice.NewAccessService(accessRepository, model.NewAccessPolicy(input.accessRetention, cfg.Access.KeepClientIP, cfg.Access.Proxies),
+		loggerservice.NewAccessLimiter(cfg.Access.LimitPerMin), input.now, accessMetrics)
 	databaseHealth, err := database.NewHealth(db)
 	if err != nil {
 		return nil, err
 	}
+	auth, gate, refusals := loggerservice.NewAuthService(input.ingestKey), controller.NewIngestGate(), controller.NewRefusalWarner(input.now)
 	router := controller.NewRouter(
 		controller.NewHealthController(databaseHealth),
-		controller.NewIngestController(loggerservice.NewAuthService(input.ingestKey), ingestService, controller.NewRefusalWarner(input.now)),
+		controller.NewIngestController(auth, ingestService, gate, refusals),
+		controller.NewIngestController(auth, accessService, gate, refusals),
 	)
 
 	leader, err := database.NewLeader(db, serviceName, database.LeaderOptions{})
@@ -131,7 +144,10 @@ func wireWithDatabase(cfg config.Config, input settings, db *gorm.DB) (*applicat
 	steps := []service.Step{
 		loggerservice.NewPartitionStep(logRepository, input.now),
 		loggerservice.NewExpireStep(logRepository, input.retention, input.now),
-		loggerservice.NewOrphanStep(logRepository, cfg.MaintenanceInterval*4/5),
+		loggerservice.NewOrphanStep(logRepository, cfg.MaintenanceInterval*2/5),
+		loggerservice.NewPartitionStep(accessRepository, input.now),
+		loggerservice.NewExpireStep(accessRepository, input.accessRetention, input.now),
+		loggerservice.NewOrphanStep(accessRepository, cfg.MaintenanceInterval*2/5),
 	}
 	// Kubernetes を使わないので、クラスタの確認は無い(nil)
 	loop := service.NewLoop(serviceName, nil, nil, steps, cfg.MaintenanceInterval).Instrument(monitoring.TracerProvider())

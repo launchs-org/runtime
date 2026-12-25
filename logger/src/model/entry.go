@@ -39,6 +39,10 @@ func DropReason(err error) string {
 		return "invalid_stream"
 	case errors.Is(err, ErrTooOld):
 		return "too_old"
+	case errors.Is(err, ErrUnknownRoute):
+		return "unknown_route"
+	case errors.Is(err, ErrRateLimited):
+		return "rate_limited"
 	default:
 		return "malformed"
 	}

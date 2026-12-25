@@ -1,6 +1,6 @@
 # 9. 環境と設定
 
-最終更新: 2026-12-25 16:33 JST
+最終更新: 2026-12-25 17:27 JST
 
 [← ブランチから PR まで](08-workflow.md) | [目次](README.md) | [次: 本番に出す →](10-production.md)
 
@@ -144,6 +144,10 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | `LOGGER_INGEST_KEY` | 必須 | 受け取りの鍵(32 文字以上)。Fluent Bit と同じ値 |
 | `LOG_MAX_LINE_BYTES` | 65536 | 1 行の長さの上限。超えたら切って印を付ける |
 | `LOG_RETENTION_DAYS` | 7 | ログの保存期間(日) |
+| `ACCESS_LOG_RETENTION_DAYS` | 7 | アクセスログの保存期間(日) |
+| `ACCESS_LOG_LIMIT_PER_MINUTE` | 6000 | 1 つの Route が 1 分に残せるアクセスログの数(logger 1 台ごと) |
+| `ACCESS_LOG_CLIENT_IP` | `true` | アクセスログに接続元の IP を残すか |
+| `ACCESS_LOG_PROXY_CIDRS` | (空) | 入口の前に置いた、自分たちの中継の範囲(カンマ区切り)。接続元の並びから除く |
 | `LOGGER_MAINTENANCE_INTERVAL` | `10m` | 片付けの間隔 |
 
 ### 手元の compose だけ

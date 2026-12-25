@@ -23,9 +23,9 @@ type Authenticator interface {
 	Authenticate(token string) bool
 }
 
-// Ingester は、受け取った行を検証して書く(service.IngestService)。
-type Ingester interface {
-	Ingest(ctx context.Context, raws []model.RawEntry, malformed int) (model.IngestResult, error)
+// Ingester は、受け取った Raw の並びを検証して書く(service.IngestService と service.AccessService)。
+type Ingester[Raw any] interface {
+	Ingest(ctx context.Context, raws []Raw, malformed int) (model.IngestResult, error)
 }
 
 // maxConcurrentIngests は、同時に処理する本文の数。超えたら順番を待たせ、待っても空かなければ 503 で、送り直してもらう。
@@ -46,42 +46,49 @@ const ingestWait = 5 * time.Second
 // `{}` のような短い要素を並べた本文が、件数の分だけ大きな領域になって、logger のメモリが尽きるのを防ぐ。
 const maxIngestEntries = 100_000
 
-// IngestController は POST /ingest を担当する。Fluent Bit が JSON の配列で送ってくる。
-type IngestController struct {
+// IngestGate は、同時に処理する本文の数を抑える。DB の接続とメモリは全体で1つなので、受け取りの種類によらず、1つを共用する。
+type IngestGate struct {
+	slots   chan struct{} // 同時に処理する本文の数を数える
+	waiting chan struct{} // 順番を待っている呼び出しの数を数える
+	wait    time.Duration // 順番を待たせる時間の上限
+}
+
+// NewIngestGate は IngestGate を作る。
+func NewIngestGate() *IngestGate {
+	return &IngestGate{slots: make(chan struct{}, maxConcurrentIngests), waiting: make(chan struct{}, maxWaitingIngests), wait: ingestWait}
+}
+
+// IngestController は、受け取り(POST /ingest と POST /ingest/access)を担当する。Fluent Bit が JSON の配列で送ってくる。
+type IngestController[Raw any] struct {
 	authenticator Authenticator
-	ingester      Ingester
-	slots         chan struct{} // 同時に処理する本文の数を数える
-	waiting       chan struct{} // 順番を待っている呼び出しの数を数える
-	wait          time.Duration // 順番を待たせる時間の上限
+	ingester      Ingester[Raw]
+	gate          *IngestGate
 	refusals      *RefusalWarner
 }
 
 // NewIngestController は IngestController を作る。
-func NewIngestController(authenticator Authenticator, ingester Ingester, refusals *RefusalWarner) *IngestController {
-	return &IngestController{
-		authenticator: authenticator, ingester: ingester, refusals: refusals,
-		slots: make(chan struct{}, maxConcurrentIngests), waiting: make(chan struct{}, maxWaitingIngests), wait: ingestWait,
-	}
+func NewIngestController[Raw any](authenticator Authenticator, ingester Ingester[Raw], gate *IngestGate, refusals *RefusalWarner) *IngestController[Raw] {
+	return &IngestController[Raw]{authenticator: authenticator, ingester: ingester, gate: gate, refusals: refusals}
 }
 
 // acquire は、本文を処理する枠を取る。空いていなければ、来た順に待つ。
 // 待つ数が多すぎるか、待っても空かないか、相手が切れば false。取れたら、終わった後に slots から1つ抜いて返す。
-func (ctrl *IngestController) acquire(ctx context.Context) bool {
+func (gate *IngestGate) acquire(ctx context.Context) bool {
 	select {
-	case ctrl.slots <- struct{}{}:
+	case gate.slots <- struct{}{}:
 		return true
 	default:
 	}
 	select {
-	case ctrl.waiting <- struct{}{}:
-		defer func() { <-ctrl.waiting }()
+	case gate.waiting <- struct{}{}:
+		defer func() { <-gate.waiting }()
 	default:
 		return false
 	}
-	timer := time.NewTimer(ctrl.wait)
+	timer := time.NewTimer(gate.wait)
 	defer timer.Stop()
 	select {
-	case ctrl.slots <- struct{}{}:
+	case gate.slots <- struct{}{}:
 		return true
 	case <-timer.C:
 		return false
@@ -98,7 +105,7 @@ func (ctrl *IngestController) acquire(ctx context.Context) bool {
 //   - 本文の受信が途中で切れた、時間切れになった、DB に書けなければ 503(Fluent Bit が送り直す。直る可能性があるため)
 //
 // 受け取った中身(利用者のログ)は、logger 自身のログにもエラーにも出さない。
-func (ctrl *IngestController) handle(writer http.ResponseWriter, request *http.Request) {
+func (ctrl *IngestController[Raw]) handle(writer http.ResponseWriter, request *http.Request) {
 	token, found := httpauth.BearerToken(request.Header.Get("Authorization"))
 	if !found || !ctrl.authenticator.Authenticate(token) {
 		// どの方式で認証すればよいかを伝える(RFC 9110)
@@ -107,14 +114,14 @@ func (ctrl *IngestController) handle(writer http.ResponseWriter, request *http.R
 		ctrl.refusals.Refused(request.Context(), http.StatusUnauthorized)
 		return
 	}
-	if !ctrl.acquire(request.Context()) {
+	if !ctrl.gate.acquire(request.Context()) {
 		writer.Header().Set("Retry-After", "1")
 		writeError(writer, http.StatusServiceUnavailable, codeBusy, "同時に処理できる数を超えています。送り直してください")
 		ctrl.refusals.Refused(request.Context(), http.StatusServiceUnavailable)
 		return
 	}
-	defer func() { <-ctrl.slots }()
-	raws, malformed, err := decodeEntries(http.MaxBytesReader(writer, request.Body, maxIngestBytes))
+	defer func() { <-ctrl.gate.slots }()
+	raws, malformed, err := decodeEntries[Raw](http.MaxBytesReader(writer, request.Body, maxIngestBytes))
 	if err != nil {
 		status, code, message := classifyBodyError(err)
 		writeError(writer, status, code, message)
@@ -159,7 +166,7 @@ var errTrailingData = errors.New("本文に、配列の後ろに続くものが�
 // decodeEntries は、本文の JSON の配列を1件ずつ読む。読めない1件(型が違う)は、本文の全体を失敗にせず、数えて捨てる。
 // 1件の不正が、同じ本文のほかの行を巻き込まないようにするため。
 // 配列は1件ずつ読み、要素の数だけ先に確保しない(16MiB の `[1,1,...]` が、要素の数のぶんの大きな領域になるのを避ける)。
-func decodeEntries(body io.Reader) (raws []model.RawEntry, malformed int, err error) {
+func decodeEntries[Raw any](body io.Reader) (raws []Raw, malformed int, err error) {
 	decoder := json.NewDecoder(body)
 	first, err := decoder.Token()
 	if err != nil {
@@ -169,7 +176,7 @@ func decodeEntries(body io.Reader) (raws []model.RawEntry, malformed int, err er
 		return nil, 0, errNotArray
 	}
 	for decoder.More() {
-		var raw model.RawEntry
+		var raw Raw
 		if err := decoder.Decode(&raw); err != nil {
 			var typeError *json.UnmarshalTypeError
 			if errors.As(err, &typeError) {

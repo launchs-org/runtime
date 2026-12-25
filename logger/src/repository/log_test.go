@@ -174,7 +174,7 @@ func TestLogRepository_ListPartitions(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if len(days) != 2 || days[0].Name() != day(-3).Name() || days[1].Name() != day(0).Name() {
+	if len(days) != 2 || days[0].PartitionName("logs") != day(-3).PartitionName("logs") || days[1].PartitionName("logs") != day(0).PartitionName("logs") {
 		test.Errorf("日の形の 2 つだけのはずが %v でした", days)
 	}
 }
@@ -212,7 +212,7 @@ func TestLogRepository_DropPartitionLockTimeout(test *testing.T) {
 	// 別の接続が、捨てる日の子の表を読んだまま、トランザクションを閉じない
 	holder := db.Begin()
 	test.Cleanup(func() { holder.Rollback() })
-	if err := holder.Exec("LOCK TABLE " + day(-9).Name() + " IN ACCESS SHARE MODE").Error; err != nil {
+	if err := holder.Exec("LOCK TABLE " + day(-9).PartitionName("logs") + " IN ACCESS SHARE MODE").Error; err != nil {
 		test.Fatal(err)
 	}
 

@@ -1165,6 +1165,64 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
 
+  /api/v1/routes/{route_id}/access-logs:
+    parameters:
+      - $ref: "#/components/parameters/RouteId"
+    get:
+      tags: [routes]
+      summary: Route のアクセスログを取得する
+      description: |
+        新しい順。応答を返し終わってから、出るまでに数秒かかる。WebSocket のように長くつなぐものは、切れてから出る。
+
+        - URL の `?` から後ろ、ヘッダー、Cookie は、秘密の値が入ることがあるので、保存していない
+        - 1 つの Route が 1 分に残せる数には上限がある(実行基盤の全体で1つ。既定 6000)。超えた分は残らない
+        - 保存期間(実行基盤の全体で1つ。既定 7 日)を過ぎたものは消える。Route を消すと読めなくなる
+
+        Workload の鍵: 使えない
+      operationId: listRouteAccessLogs
+      parameters:
+        - $ref: "#/components/parameters/LogSince"
+        - $ref: "#/components/parameters/LogUntil"
+        - name: status
+          in: query
+          description: 応答の番号。`404` のような番号か、`4xx` のような種類
+          schema:
+            type: string
+            pattern: "^[1-9](xx|[0-9]{2})$"
+            example: 5xx
+        - name: path
+          in: query
+          description: パスの前方一致
+          schema:
+            type: string
+            maxLength: 2048
+            example: /api/
+        - $ref: "#/components/parameters/AccessLogLimit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: 一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AccessLogEntry"
+                  next_cursor:
+                    $ref: "#/components/schemas/NextCursor"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1246,6 +1304,14 @@ components:
         minimum: 1
         maximum: 10000
         default: 1000
+    AccessLogLimit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 100
     HistoryLimit:
       name: limit
       in: query
@@ -1958,6 +2024,44 @@ components:
           format: int64
           nullable: true
           description: この間に送った量。測れなければ null
+
+    AccessLogEntry:
+      type: object
+      required: [time, workload_id, method, host, path, status, duration_ms, sent_bytes, client_ip]
+      properties:
+        time:
+          type: string
+          format: date-time
+          description: 要求を受け始めた時刻
+        workload_id:
+          type: string
+          format: uuid
+          description: 記録したときの向け先
+        method:
+          type: string
+          example: GET
+        host:
+          type: string
+          example: app.example.com
+        path:
+          type: string
+          description: "`?` から後ろは無い。2048 バイトを超えたら切ってある"
+          example: /api/users
+        status:
+          type: integer
+          example: 200
+        duration_ms:
+          type: number
+          description: 応答を返し終わるまで(ミリ秒)
+          example: 12.345
+        sent_bytes:
+          type: integer
+          format: int64
+          description: 応答の本文の大きさ
+        client_ip:
+          type: string
+          nullable: true
+          description: 接続元の IP。残さない設定のときと、分からなかったときは null
 
     InstanceExit:
       type: object

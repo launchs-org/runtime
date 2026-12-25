@@ -14,7 +14,7 @@ import (
 func TestWire_RejectsInvalidSettings(test *testing.T) {
 	valid := config.Config{
 		Telemetry: telemetry.Config{}, DatabaseURL: "postgres://127.0.0.1:1/none", IngestKey: strings.Repeat("k", 32),
-		MaxLineBytes: 100, RetentionDays: 7, MaintenanceInterval: time.Hour,
+		MaxLineBytes: 100, RetentionDays: 7, MaintenanceInterval: time.Hour, Access: config.Access{RetentionDays: 7, LimitPerMin: 1},
 	}
 	cases := []struct {
 		name    string
@@ -24,6 +24,7 @@ func TestWire_RejectsInvalidSettings(test *testing.T) {
 		{name: "鍵が短ければ止まる", change: func(cfg *config.Config) { cfg.IngestKey = "short" }, wantErr: "LOGGER_INGEST_KEY"},
 		{name: "保存期間が 0 なら止まる", change: func(cfg *config.Config) { cfg.RetentionDays = 0 }, wantErr: "LOG_RETENTION_DAYS"},
 		{name: "行の上限が 0 なら止まる", change: func(cfg *config.Config) { cfg.MaxLineBytes = 0 }, wantErr: "LOG_MAX_LINE_BYTES"},
+		{name: "アクセスログの保存期間が 0 なら止まる", change: func(cfg *config.Config) { cfg.Access.RetentionDays = 0 }, wantErr: "ACCESS_LOG_RETENTION_DAYS"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {

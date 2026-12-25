@@ -28,6 +28,9 @@ type fakeManager struct {
 	blockOn    chan struct{} // 閉じるまで DeleteTenantLogs を待たせる(時間の上限のテスト)
 }
 
+// TableName は、表の名前を返す。
+func (fake *fakeManager) TableName() string { return "logs" }
+
 // EnsurePartitions は、頼まれた日を記録する。
 func (fake *fakeManager) EnsurePartitions(_ context.Context, days []model.Day) error {
 	fake.ensured = append(fake.ensured, days)
@@ -44,11 +47,11 @@ func (fake *fakeManager) DropPartition(_ context.Context, day model.Day) (bool, 
 	if fake.dropErr != nil {
 		return false, fake.dropErr
 	}
-	result, set := fake.dropResult[day.Name()]
+	result, set := fake.dropResult[day.PartitionName("logs")]
 	if set && !result {
 		return false, nil
 	}
-	fake.dropped = append(fake.dropped, day.Name())
+	fake.dropped = append(fake.dropped, day.PartitionName("logs"))
 	return true, nil
 }
 
@@ -91,8 +94,8 @@ func TestPartitionStep_Run(test *testing.T) {
 	}
 	want := []string{"logs_20261222", "logs_20261223", "logs_20261224"}
 	for index, day := range manager.ensured[0] {
-		if day.Name() != want[index] {
-			test.Errorf("%d 番目は %s のはずが %s でした", index, want[index], day.Name())
+		if day.PartitionName("logs") != want[index] {
+			test.Errorf("%d 番目は %s のはずが %s でした", index, want[index], day.PartitionName("logs"))
 		}
 	}
 }
@@ -122,11 +125,11 @@ func TestExpireStep_RunSkipsLockedAndFails(test *testing.T) {
 	}
 	old := model.NewDay(testNow()).AddDays(-10)
 	older := old.AddDays(-1)
-	manager := &fakeManager{listed: []model.Day{older, old}, dropResult: map[string]bool{older.Name(): false}}
+	manager := &fakeManager{listed: []model.Day{older, old}, dropResult: map[string]bool{older.PartitionName("logs"): false}}
 	if err := NewExpireStep(manager, retention, testNow).Run(test.Context()); err != nil {
 		test.Fatalf("ロックを取れなくてもエラーにしないはずが %v でした", err)
 	}
-	if len(manager.dropped) != 1 || manager.dropped[0] != old.Name() {
+	if len(manager.dropped) != 1 || manager.dropped[0] != old.PartitionName("logs") {
 		test.Errorf("取れなかった日を飛ばして、次の日を捨てるはずが %v でした", manager.dropped)
 	}
 

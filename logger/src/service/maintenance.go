@@ -21,13 +21,15 @@ const maxClockSkew = 5 * time.Minute
 
 // PartitionManager は、パーティションの作成と一覧と削除、消した Tenant のログの削除を持つ(repository.LogRepository)。
 type PartitionManager interface {
+	// TableName は、片付ける表の名前を返す(ログ用)。
+	TableName() string
 	// EnsurePartitions は日ごとの子の表を、無いものだけ作る。
 	EnsurePartitions(ctx context.Context, days []model.Day) error
 	// ListPartitions は、子の表の日を返す。
 	ListPartitions(ctx context.Context) ([]model.Day, error)
 	// DropPartition は、日の子の表を捨てる。ロックを取れなければ、捨てずに false を返す。
 	DropPartition(ctx context.Context, day model.Day) (bool, error)
-	// OrphanedTenants は、logs にあって tenants に無い Tenant の ID を返す(索引の飛ばし読みで集め、ログの全体は読まない)。
+	// OrphanedTenants は、表にあって tenants に無い Tenant の ID を返す(索引の飛ばし読みで集め、ログの全体は読まない)。
 	OrphanedTenants(ctx context.Context) ([]string, error)
 	// DeleteTenantLogs は、Tenant のログを limit 行まで消し、消した数を返す。
 	DeleteTenantLogs(ctx context.Context, tenantID string, limit int) (int64, error)
@@ -88,7 +90,7 @@ func (step *ExpireStep) Run(ctx context.Context) error {
 		return err
 	}
 	if skew := now.Sub(databaseNow).Abs(); skew > maxClockSkew {
-		slog.WarnContext(ctx, "logger の時計と DB の時計が大きく違うので、古いパーティションを捨てません", "skew_seconds", int(skew.Seconds()))
+		slog.WarnContext(ctx, "logger の時計と DB の時計が大きく違うので、古いパーティションを捨てません", "table", step.store.TableName(), "skew_seconds", int(skew.Seconds()))
 		return nil
 	}
 	for _, day := range days {
@@ -100,10 +102,10 @@ func (step *ExpireStep) Run(ctx context.Context) error {
 			return err
 		}
 		if !dropped {
-			slog.WarnContext(ctx, "ロックを取れなかったので、古いパーティションを次の回に回します", "partition", day.Name())
+			slog.WarnContext(ctx, "ロックを取れなかったので、古いパーティションを次の回に回します", "partition", day.PartitionName(step.store.TableName()))
 			continue
 		}
-		slog.InfoContext(ctx, "保存期間を過ぎたパーティションを捨てました", "partition", day.Name())
+		slog.InfoContext(ctx, "保存期間を過ぎたパーティションを捨てました", "partition", day.PartitionName(step.store.TableName()))
 	}
 	return nil
 }
@@ -135,7 +137,7 @@ func (step *OrphanStep) Run(ctx context.Context) error {
 	var total int64
 	defer func() {
 		if total > 0 {
-			slog.InfoContext(context.WithoutCancel(ctx), "消した Tenant のログを消しました", "rows", total)
+			slog.InfoContext(context.WithoutCancel(ctx), "消した Tenant のログを消しました", "table", step.store.TableName(), "rows", total)
 		}
 	}()
 	for _, tenantID := range tenants {

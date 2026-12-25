@@ -281,6 +281,10 @@ Authorization: Bearer {{paasApiKey}}
 GET {{baseUrl}}/api/v1/routes/{{routeId}}
 Authorization: Bearer {{paasApiKey}}
 
+### アクセスログ(新しい順。番号の種類とパスの前方一致で絞る)
+GET {{baseUrl}}/api/v1/routes/{{routeId}}/access-logs?status=5xx&path=/api/&limit=100
+Authorization: Bearer {{paasApiKey}}
+
 ### 向け先を付け替える
 PATCH {{baseUrl}}/api/v1/routes/{{routeId}}
 Authorization: Bearer {{paasApiKey}}

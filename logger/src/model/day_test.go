@@ -10,8 +10,8 @@ func TestDay_Name(test *testing.T) {
 	tokyo := time.FixedZone("JST", 9*3600)
 	// 日本時間の 2026-12-23 07:00 は、UTC では 2026-12-22 22:00
 	day := NewDay(time.Date(2026, 12, 23, 7, 0, 0, 0, tokyo))
-	if day.Name() != "logs_20261222" || day.String() != "logs_20261222" {
-		test.Errorf("名前は logs_20261222 のはずが %s でした", day.Name())
+	if day.PartitionName("logs") != "logs_20261222" || day.String() != "20261222" {
+		test.Errorf("名前は logs_20261222 のはずが %s でした", day.PartitionName("logs"))
 	}
 	from, to := day.RangeSQL()
 	if from != "2026-12-22 00:00:00+00" || to != "2026-12-23 00:00:00+00" {
@@ -20,7 +20,7 @@ func TestDay_Name(test *testing.T) {
 	if !day.Start().Equal(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)) || !day.End().Equal(day.AddDays(1).Start()) {
 		test.Error("始まりと終わりが違います")
 	}
-	if day.AddDays(-1).Name() != "logs_20261221" {
+	if day.AddDays(-1).PartitionName("logs") != "logs_20261221" {
 		test.Error("前の日の名前が違います")
 	}
 }
@@ -43,9 +43,9 @@ func TestDay_ParsePartitionName(test *testing.T) {
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
-			day, ok := ParsePartitionName(testCase.input)
-			if ok != testCase.ok || (ok && day.Name() != testCase.want) {
-				test.Errorf("ok=%v name=%s、期待は %v %s", ok, day.Name(), testCase.ok, testCase.want)
+			day, ok := ParsePartitionName("logs", testCase.input)
+			if ok != testCase.ok || (ok && day.PartitionName("logs") != testCase.want) {
+				test.Errorf("ok=%v name=%s、期待は %v %s", ok, day.PartitionName("logs"), testCase.ok, testCase.want)
 			}
 		})
 	}

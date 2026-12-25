@@ -11,7 +11,7 @@ import (
 // TestIngestMetrics は、受け取りのメトリクスが、決めた名前で、捨てた理由だけをラベルにして出ることを確かめる。
 func TestIngestMetrics_Record(test *testing.T) {
 	reader := sdkmetric.NewManualReader()
-	metrics, err := NewIngestMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	metrics, err := NewIngestMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)), "launchs.logger")
 	if err != nil {
 		test.Fatal(err)
 	}

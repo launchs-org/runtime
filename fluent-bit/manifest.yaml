@@ -58,6 +58,9 @@ spec:
               value: logger.launchs-system.svc
             - name: LOGGER_PORT
               value: "8080"
+            # Route の入口(Traefik)のログのファイル。環境で違えば、上書き(deploy/<環境>/services)で変える
+            - name: ACCESS_LOG_PATH
+              value: /var/log/containers/traefik-*_launchs-ingress_traefik-*.log
             - name: LOGGER_INGEST_KEY
               valueFrom:
                 secretKeyRef:

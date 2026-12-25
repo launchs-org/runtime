@@ -31,6 +31,23 @@ replicas:
   - name: logger
     count: 1
 patches:
+  # k3s 付属の Traefik は kube-system で動く
+  - target:
+      kind: DaemonSet
+      name: fluent-bit
+    patch: |-
+      apiVersion: apps/v1
+      kind: DaemonSet
+      metadata:
+        name: fluent-bit
+      spec:
+        template:
+          spec:
+            containers:
+              - name: fluent-bit
+                env:
+                  - name: ACCESS_LOG_PATH
+                    value: /var/log/containers/traefik-*_kube-system_traefik-*.log
   # ホストの 127.0.0.1 に出すポート(compose.k3s.yaml の k3s の ports)とつなぐ
   - target:
       kind: Service
