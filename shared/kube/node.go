@@ -38,9 +38,11 @@ func (client *Client) NewNodeReader(tls NodeTLS, timeout time.Duration) (*NodeRe
 	}
 	config := rest.CopyConfig(client.config)
 	config.ServerName = "" // API サーバーの名前で、ノードの証明書を確かめないため
+	// API サーバーの証明書を確かめない設定でも、ノードは、ここで決めたとおりに確かめる(黙って引き継がない)
+	config.Insecure = tls.Insecure
 	switch {
 	case tls.Insecure:
-		config.Insecure, config.CAFile, config.CAData = true, "", nil
+		config.CAFile, config.CAData = "", nil
 	case tls.CAFile != "":
 		config.CAFile, config.CAData = tls.CAFile, nil
 	}

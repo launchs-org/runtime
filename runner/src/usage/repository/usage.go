@@ -62,8 +62,10 @@ const (
 		memory_bytes_avg AS memory_avg, memory_bytes_max AS memory_max, received_bytes, sent_bytes FROM usage_minutes`
 )
 
-// Points は、間隔ごとの使用量を古い順に返す。先に Instance ごとの平均と最大を出し、それを足す。
-// 全部の行の平均にすると、台数が増えても、合計が増えないため。
+// Points は、間隔ごとの使用量を古い順に返す。
+//
+// 短い枠ごとに、動いていた Instance の値を足してから、点の間隔でまとめる。先に長い間隔でまとめてから足すと、
+// 間に入れ替わった、同時には動いていなかった Instance まで足され、実際の何倍にも見えるため。
 func (repo *UsageRepository) Points(ctx context.Context, query model.Query) ([]model.Point, error) {
 	source := samplesSource
 	if query.Minutes {
@@ -72,16 +74,22 @@ func (repo *UsageRepository) Points(ctx context.Context, query model.Query) ([]m
 	var views []pointView
 	// source は、上の 2 つの定数のどちらか(外からの文字列は入らない)
 	err := repo.db.WithContext(ctx).Raw(`WITH per_instance AS (
-			SELECT to_timestamp(floor(extract(epoch FROM time) / @step) * @step) AS bucket, instance,
+			SELECT floor(extract(epoch FROM time) / @slot) * @slot AS slot, instance,
 				avg(cpu_avg) AS cpu_avg, max(cpu_max) AS cpu_max, avg(memory_avg) AS memory_avg, max(memory_max) AS memory_max,
 				sum(received_bytes) AS received, sum(sent_bytes) AS sent
 			FROM (`+source+`) source WHERE workload_id = @workload AND time >= @since AND time < @until
-			GROUP BY 1, 2)
-		SELECT bucket, count(*) AS instances, round(sum(cpu_avg))::bigint AS cpu_avg, sum(cpu_max)::bigint AS cpu_max,
-			round(sum(memory_avg))::bigint AS memory_avg, sum(memory_max)::bigint AS memory_max,
+			GROUP BY 1, 2),
+		per_slot AS (
+			SELECT slot, count(*) AS instances, sum(cpu_avg) AS cpu_avg, sum(cpu_max) AS cpu_max,
+				sum(memory_avg) AS memory_avg, sum(memory_max) AS memory_max, sum(received) AS received, sum(sent) AS sent
+			FROM per_instance GROUP BY slot)
+		SELECT to_timestamp(floor(slot / @step) * @step) AS bucket, max(instances) AS instances,
+			round(avg(cpu_avg))::bigint AS cpu_avg, max(cpu_max)::bigint AS cpu_max,
+			round(avg(memory_avg))::bigint AS memory_avg, max(memory_max)::bigint AS memory_max,
 			sum(received)::bigint AS received, sum(sent)::bigint AS sent
-		FROM per_instance GROUP BY bucket ORDER BY bucket`, map[string]any{
-		"step": int(query.Step / time.Second), "workload": query.WorkloadID.String(), "since": query.Since.UTC(), "until": query.Until.UTC(),
+		FROM per_slot GROUP BY 1 ORDER BY 1`, map[string]any{
+		"slot": int(query.Slot / time.Second), "step": int(query.Step / time.Second),
+		"workload": query.WorkloadID.String(), "since": query.Since.UTC(), "until": query.Until.UTC(),
 	}).Scan(&views).Error
 	if err != nil {
 		return nil, fmt.Errorf("使用量の読み込み: %w", err)

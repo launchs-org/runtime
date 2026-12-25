@@ -195,18 +195,24 @@ func (app *application) run(ctx context.Context) error {
 	return errors.Join(err, <-exitsDone)
 }
 
-// lead は、リーダーの間の仕事を並べて動かす。どちらかが失敗したら、もう片方も止める。
+// lead は、リーダーの間の仕事を並べて動かす。どちらかが失敗したら、もう片方も止めて、先に失敗した方のエラーを返す。
+//
+// 止めた方のエラー(context.Canceled)を混ぜない。混ぜると、リーダーでなくなっただけと扱われて、
+// クラスタの取り違えなどの本当の失敗でも、プロセスが止まらなくなるため。
 func (app *application) lead(leaderCtx context.Context) error {
 	workCtx, cancel := context.WithCancel(leaderCtx)
 	defer cancel()
-	usageDone := make(chan error, 1)
-	go func() {
-		defer cancel()
-		usageDone <- app.usageLoop.Run(workCtx)
-	}()
-	err := app.loop.Run(workCtx)
+	results := make(chan error, 2)
+	for _, loop := range []*service.Loop{app.loop, app.usageLoop} {
+		go func() { results <- loop.Run(workCtx) }()
+	}
+	first := <-results
 	cancel()
-	return errors.Join(err, <-usageDone)
+	second := <-results
+	if first != nil {
+		return first
+	}
+	return second
 }
 
 // close は、組み立てた部品が持つ接続を閉じる。

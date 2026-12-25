@@ -14,8 +14,13 @@ const (
 	defaultRange = time.Hour
 	// maxPoints は、1 回に返す点の数の上限。
 	maxPoints = 500
-	// minStep は、そのままの値から作るときの、点の間隔の下限。実行環境が測り直すのは 10 〜 20 秒ごとなので、細かくしても増えない。
-	minStep = 10 * time.Second
+	// sampleSlot は、そのままの値から作るときの、Instance の値をそろえる枠の長さ。点の間隔は、この倍数にする。
+	// 実行環境が測り直すのは 10 〜 25 秒ごとで、Instance ごとにずれている。それより短い枠だと、値の無い Instance が合計から抜ける。
+	sampleSlot = 30 * time.Second
+	// minuteSlot は、1 分ごとのまとめから作るときの枠の長さ。
+	minuteSlot = time.Minute
+	// settleTime は、測られた値が保存されるまでの余裕。これより新しい枠は、一部の Instance の値がまだ無いので返さない。
+	settleTime = 10 * time.Second
 	// sampleWindow は、そのままの値が残っている長さ(watcher が 24 時間は残す)。これより前からの範囲は、1 分ごとのまとめから作る。
 	sampleWindow = 24 * time.Hour
 	// maxStep は、点の間隔の上限。
@@ -25,10 +30,11 @@ const (
 // Query は、使用量のグラフの条件。
 type Query struct {
 	WorkloadID sharedmodel.WorkloadID
-	Since      time.Time // 含む
-	Until      time.Time // 含まない
-	Step       time.Duration
-	Minutes    bool // 1 分ごとのまとめから作るか
+	Since      time.Time     // 含む。枠の境目にそろえてある
+	Until      time.Time     // 含まない。枠の境目にそろえてある
+	Slot       time.Duration // Instance の値をそろえる枠
+	Step       time.Duration // 点の間隔。枠の倍数
+	Minutes    bool          // 1 分ごとのまとめから作るか
 }
 
 // QueryInput は、要求に書かれた条件。省いたものは nil。
@@ -51,23 +57,36 @@ func NewQuery(id sharedmodel.WorkloadID, input QueryInput, now time.Time) (Query
 	if length <= 0 {
 		return Query{}, rule.NewInputError("since", "until より前にしてください")
 	}
-	query.Minutes = query.Since.Before(now.Add(-sampleWindow))
-	smallest := minStep
-	if query.Minutes {
-		smallest = time.Minute
+	query.Slot = sampleSlot
+	if query.Since.Before(now.Add(-sampleWindow)) {
+		query.Minutes, query.Slot = true, minuteSlot
 	}
-	query.Step = fittingStep(length, smallest)
+	query.Step = fittingStep(length, query.Slot)
 	if input.StepSeconds != nil {
 		// 秒のまま範囲を確かめてから時間に直す(大きすぎる値で、桁があふれないように)
-		if problem := rule.Range(*input.StepSeconds, int(smallest/time.Second), int(maxStep/time.Second)); problem != "" {
+		smallest := int(query.Slot / time.Second)
+		if problem := rule.Range(*input.StepSeconds, smallest, int(maxStep/time.Second)); problem != "" {
 			return Query{}, rule.NewInputError("step", "この範囲では "+problem)
+		}
+		if *input.StepSeconds%smallest != 0 {
+			return Query{}, rule.NewInputError("step", fmt.Sprintf("この範囲では %d の倍数にしてください", smallest))
 		}
 		query.Step = time.Duration(*input.StepSeconds) * time.Second
 	}
 	if length > query.Step*maxPoints {
 		return Query{}, rule.NewInputError("step", fmt.Sprintf("点の数が %d を超えます。step を大きくするか、範囲を短くしてください", maxPoints))
 	}
-	return query, nil
+	return query.aligned(now), nil
+}
+
+// aligned は、範囲を枠の境目にそろえ、まだ値のそろわない枠を除いた条件を返す。
+// 途中までの枠を返すと、値のまだ無い Instance の分だけ、合計が少なく見えるため。
+func (query Query) aligned(now time.Time) Query {
+	if settled := now.Add(-settleTime); query.Until.After(settled) {
+		query.Until = settled
+	}
+	query.Since, query.Until = query.Since.Truncate(query.Slot), query.Until.Truncate(query.Slot)
+	return query
 }
 
 // fittingStep は、点の数が上限に収まる、切りのよい間隔を選ぶ。
@@ -80,10 +99,10 @@ func fittingStep(length, smallest time.Duration) time.Duration {
 	return maxStep
 }
 
-// Point は、グラフの 1 つの点。値は、その間に動いていた Instance の合計。
+// Point は、グラフの 1 つの点。値は、同じ枠で動いていた Instance の合計を、枠ごとに出し、その平均と最大を取ったもの。
 type Point struct {
 	Time          time.Time // 間隔の始まり
-	Instances     int       // 値のあった Instance の数
+	Instances     int       // 同じ枠に値のあった Instance の数の最大
 	CPUMicrosAvg  int64     // 1 コアの 100 万分の 1 が 1
 	CPUMicrosMax  int64
 	MemoryAvg     int64 // バイト

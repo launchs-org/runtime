@@ -219,7 +219,7 @@ runner は、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に分�
 - Kubernetes では `usage/cluster` の `Kubelet` が、各ノードの kubelet の `/stats/summary` を直接読む。ノードの住所は Pod の `hostIP` から分かるので、ノードの一覧は読まない。Pod とは UID で結ぶ。
 - CPU は、累計の差を時間で割って出す。瞬間の値だと、読む間の山を見逃すため。前の値はメモリに持つだけなので、リーダーが替わると、最初の 1 回は書かない。
 - kubelet の証明書は、API サーバーと同じ CA で確かめる。違う CA なら `KUBELET_CA_FILE`、検証用のクラスタで確かめられないときだけ `KUBELET_INSECURE_TLS=true`。
-- API(`GET /workloads/{id}/usage`)は、24 時間以内なら `usage_samples`、それより前からなら `usage_minutes` を読む。Instance ごとの平均と最大を先に出し、それを足す。
+- API(`GET /workloads/{id}/usage`)は、24 時間以内なら `usage_samples`、それより前からなら `usage_minutes` を読む。30 秒(まとめからは 1 分)の枠ごとに Instance の値を足してから、点の間隔でまとめる。先に長い間隔でまとめると、入れ替わった Instance まで足されるため。値のそろわない直前の枠は返さない。
 
 ## Route(段階 6)
 

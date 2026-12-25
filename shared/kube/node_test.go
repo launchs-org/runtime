@@ -46,7 +46,10 @@ func TestNodeReader_ReadNode(test *testing.T) {
 		path    string
 		wantErr string // 空なら成功
 		sent    bool   // 認証情報を送ってよいか
+		lax     bool   // API サーバーの証明書を確かめない設定か
 	}{
+		{name: "API サーバーを確かめない設定でも、ノードは確かめる", path: "/stats", wantErr: "接続", lax: true},
+		{name: "API サーバーを確かめない設定でも、指定した CA で読める", tls: NodeTLS{CAFile: caFile}, path: "/stats", sent: true, lax: true},
 		{name: "確かめられない証明書なら、認証情報を送らない", path: "/stats", wantErr: "接続"},
 		{name: "指定した CA で確かめられれば、読める", tls: NodeTLS{CAFile: caFile}, path: "/stats", sent: true},
 		{name: "確かめない設定なら、読める", tls: NodeTLS{Insecure: true}, path: "/stats", sent: true},
@@ -58,7 +61,7 @@ func TestNodeReader_ReadNode(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			received = ""
 			client := NewClientFromClientset(fake.NewSimpleClientset(), "test")
-			client.config = &rest.Config{Host: "https://api.example", BearerToken: "token-for-test"}
+			client.config = &rest.Config{Host: "https://api.example", BearerToken: "token-for-test", TLSClientConfig: rest.TLSClientConfig{Insecure: testCase.lax}}
 			reader, err := client.NewNodeReader(testCase.tls, 500*time.Millisecond)
 			if err != nil {
 				test.Fatal(err)

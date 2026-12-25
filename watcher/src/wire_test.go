@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/launchs-org/shared/model"
+	"github.com/launchs-org/shared/service"
 	"github.com/launchs-org/shared/telemetry"
 	"github.com/launchs-org/watcher/config"
 )
@@ -95,5 +97,25 @@ func TestHealthcheck_WithoutTelemetry(test *testing.T) {
 				test.Errorf("OTLPEnabled が %v のはずが %v でした", testCase.wantEnabled, got.Telemetry.OTLPEnabled)
 			}
 		})
+	}
+}
+
+// blockedIdentifier は、取り消されるまで返らない、クラスタの ID の取得の偽物。
+type blockedIdentifier struct{}
+
+func (blockedIdentifier) ClusterUID(ctx context.Context) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// TestApplication_Lead は、片方の仕事が失敗したら、もう片方を止め、止めたことではなく、本当の失敗を返すことを確かめる。
+func TestApplication_Lead(test *testing.T) {
+	received := ""
+	failing := service.NewLoop("test", fakeIdentifier{uid: "uid"}, fakeVerifier{err: model.ErrClusterMismatch, received: &received}, nil, time.Hour)
+	blocked := service.NewLoop("test", blockedIdentifier{}, fakeVerifier{received: &received}, nil, time.Hour)
+	for _, app := range []*application{{loop: failing, usageLoop: blocked}, {loop: blocked, usageLoop: failing}} {
+		if err := app.lead(test.Context()); !errors.Is(err, model.ErrClusterMismatch) || errors.Is(err, context.Canceled) {
+			test.Errorf("ErrClusterMismatch だけのはずが %v でした", err)
+		}
 	}
 }

@@ -81,6 +81,7 @@ func TestConfig_Usage(test *testing.T) {
 		{name: "省けば 5 秒ごと、7 日、証明書を確かめる", want: Usage{Interval: 5 * time.Second, Retention: 7 * 24 * time.Hour}},
 		{name: "CA を指定できる", env: map[string]string{"KUBELET_CA_FILE": "/ca.crt"}, want: Usage{Interval: 5 * time.Second, Retention: 7 * 24 * time.Hour, KubeletCAFile: "/ca.crt"}},
 		{name: "間隔 0 は断る", env: map[string]string{"USAGE_INTERVAL": "0s"}, wantErr: "USAGE_INTERVAL"},
+		{name: "長すぎる間隔は断る", env: map[string]string{"USAGE_INTERVAL": "16s"}, wantErr: "USAGE_INTERVAL"},
 		{name: "0 日は断る", env: map[string]string{"USAGE_RETENTION_DAYS": "0"}, wantErr: "USAGE_RETENTION_DAYS"},
 		{name: "true と false のほかは断る", env: map[string]string{"KUBELET_INSECURE_TLS": "yes"}, wantErr: "KUBELET_INSECURE_TLS"},
 		{name: "CA の指定と、確かめない設定は、同時に使えない", env: map[string]string{"KUBELET_CA_FILE": "/ca.crt", "KUBELET_INSECURE_TLS": "true"}, wantErr: "KUBELET_CA_FILE"},

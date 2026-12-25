@@ -35,6 +35,7 @@ type sampleRecord struct {
 
 // InsertSamples は、使用量をまとめて書く。もうあるものと、Workload の行がもう無いものは、何もしない。
 // 行の数によらず同じ文にするため、1 つの JSON で渡す。
+// Workload の行を先にロックするのは、書いている間に 1 つが消されると、外部キーの違反で、全部の分が書けなくなるため。
 func (repo *UsageRepository) InsertSamples(ctx context.Context, samples []model.Sample) error {
 	records := make([]sampleRecord, 0, len(samples))
 	for _, sample := range samples {
@@ -52,7 +53,7 @@ func (repo *UsageRepository) InsertSamples(ctx context.Context, samples []model.
 		FROM jsonb_to_recordset(CAST(? AS jsonb)) AS s(workload_id uuid, instance text, time timestamptz, cpu_micros bigint,
 			memory_bytes bigint, received_bytes bigint, sent_bytes bigint)
 		JOIN workloads w ON w.id = s.workload_id
-		ORDER BY w.id
+		ORDER BY w.id FOR KEY SHARE OF w
 		ON CONFLICT DO NOTHING`, string(encoded)).Error
 	if err != nil {
 		return fmt.Errorf("usage_samples への書き込み: %w", err)

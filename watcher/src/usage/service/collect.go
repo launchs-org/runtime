@@ -44,6 +44,7 @@ func (step *CollectStep) Name() string {
 func (step *CollectStep) Run(ctx context.Context) error {
 	readings, readErr := step.source.ReadUsage(ctx)
 	var samples []model.Sample
+	var written []model.Reading // 書けたら、次に比べる相手にする読み取り
 	for _, reading := range readings {
 		before, known := step.last[reading.Key()]
 		if known && !reading.At.After(before.At) {
@@ -51,16 +52,24 @@ func (step *CollectStep) Run(ctx context.Context) error {
 		}
 		if known {
 			if sample, ok := reading.Since(before); ok {
-				samples = append(samples, sample)
+				samples, written = append(samples, sample), append(written, reading)
+				continue
 			}
 		}
 		step.last[reading.Key()] = reading
 	}
-	step.forget()
+	defer step.forget()
 	if len(samples) == 0 {
 		return readErr
 	}
-	return errors.Join(readErr, step.store.InsertSamples(ctx, samples))
+	if err := step.store.InsertSamples(ctx, samples); err != nil {
+		// 比べる相手を進めない。次の回の差に、書けなかった間の分も入るようにするため
+		return errors.Join(readErr, err)
+	}
+	for _, reading := range written {
+		step.last[reading.Key()] = reading
+	}
+	return readErr
 }
 
 // forget は、いなくなった Instance の読み取りを捨てる。溜まり続けないようにするため。

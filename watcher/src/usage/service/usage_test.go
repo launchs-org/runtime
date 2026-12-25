@@ -29,10 +29,14 @@ type fakeStore struct {
 	samples  []model.Sample
 	ranges   [][2]time.Time
 	pruned   [2]time.Time
-	failures int // 残りの回数だけ、まとめを失敗させる
+	failures int // 残りの回数だけ、書き込みかまとめを失敗させる
 }
 
 func (fake *fakeStore) InsertSamples(_ context.Context, samples []model.Sample) error {
+	if fake.failures > 0 {
+		fake.failures--
+		return errNode
+	}
 	fake.samples = append(fake.samples, samples...)
 	return nil
 }
@@ -83,6 +87,31 @@ func TestCollectStep_Run(test *testing.T) {
 	_ = step.Run(test.Context()) // 読めなかったノードのエラーは、上で確かめた
 	if len(step.last) != 0 {
 		test.Errorf("いなくなった Instance の読み取りが残っています: %v", step.last)
+	}
+}
+
+// TestCollectStep_RunAfterFailure は、書けなかった間の使用量を、次の回にまとめて書くことを確かめる。
+func TestCollectStep_RunAfterFailure(test *testing.T) {
+	at := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	source := &fakeSource{}
+	for index := range 3 {
+		source.rounds = append(source.rounds, []model.Reading{{
+			WorkloadID: "w", Instance: "a", At: at.Add(time.Duration(index) * 10 * time.Second), Network: &model.Counters{ReceivedBytes: uint64(index) * 100},
+		}})
+	}
+	store := &fakeStore{failures: 1}
+	step := NewCollectStep(source, store, func() time.Time { return at })
+	if err := step.Run(test.Context()); err != nil {
+		test.Fatal(err)
+	}
+	if err := step.Run(test.Context()); !errors.Is(err, errNode) {
+		test.Fatalf("書き込みの失敗を返すはずが %v でした", err)
+	}
+	if err := step.Run(test.Context()); err != nil {
+		test.Fatal(err)
+	}
+	if len(store.samples) != 1 || *store.samples[0].ReceivedBytes != 200 {
+		test.Errorf("2 回分の 200 を書くはずが %+v でした", store.samples)
 	}
 }
 

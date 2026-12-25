@@ -51,7 +51,7 @@ func TestUsageRepository_Read(test *testing.T) {
 	}
 	repo := NewUsageRepository(db)
 	start := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
-	query := model.Query{WorkloadID: ownWorkload, Since: start, Until: start.Add(time.Minute), Step: 30 * time.Second}
+	query := model.Query{WorkloadID: ownWorkload, Since: start, Until: start.Add(time.Minute), Slot: 30 * time.Second, Step: 30 * time.Second}
 	points, err := repo.Points(test.Context(), query)
 	if err != nil || len(points) != 2 {
 		test.Fatalf("2 つの点のはずが %+v、%v でした", points, err)
@@ -64,7 +64,11 @@ func TestUsageRepository_Read(test *testing.T) {
 	if !second.Time.Equal(start.Add(30*time.Second)) || second.Instances != 1 || second.CPUMicrosAvg != 7 {
 		test.Errorf("次の点が違います: %+v", second)
 	}
-	query.Minutes, query.Step = true, time.Minute
+	query.Step = time.Minute
+	if points, err = repo.Points(test.Context(), query); err != nil || len(points) != 1 || points[0].CPUMicrosAvg != 604 || points[0].CPUMicrosMax != 1300 || *points[0].ReceivedBytes != 10 {
+		test.Errorf("枠ごとの合計(1200 と 7)の平均 604 と最大 1300 のはずが %+v、%v でした", points, err)
+	}
+	query.Minutes, query.Slot = true, time.Minute
 	if points, err = repo.Points(test.Context(), query); err != nil || len(points) != 1 || points[0].CPUMicrosAvg != 1 || points[0].MemoryMax != 4 {
 		test.Errorf("まとめから読むはずが %+v、%v でした", points, err)
 	}

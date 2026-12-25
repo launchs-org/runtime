@@ -14,6 +14,9 @@ import (
 // maxRetentionDays は、履歴を残す日数の上限(10 年)。日数を時間に直すときに、桁があふれないようにする。
 const maxRetentionDays = 3650
 
+// maxUsageInterval は、使用量を見に行く間隔の上限。長いと、30 秒ごとのグラフに値の無い所ができ、5 分を超えると何も書けなくなる。
+const maxUsageInterval = 15 * time.Second
+
 // Config は watcher の設定値をまとめた構造体。
 type Config struct {
 	Telemetry   telemetry.Config // 監視の設定(OTLP の送り先があるか)
@@ -64,6 +67,9 @@ func loadUsage() (Usage, error) {
 	var err error
 	if usage.Interval, err = getInterval("USAGE_INTERVAL", "5s"); err != nil {
 		return Usage{}, err
+	}
+	if usage.Interval > maxUsageInterval {
+		return Usage{}, fmt.Errorf("USAGE_INTERVAL は %s 以下にしてください: %q", maxUsageInterval, os.Getenv("USAGE_INTERVAL"))
 	}
 	if usage.Retention, err = getRetention("USAGE_RETENTION_DAYS", "7"); err != nil {
 		return Usage{}, err

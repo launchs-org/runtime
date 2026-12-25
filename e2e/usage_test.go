@@ -17,10 +17,10 @@ type usagePoint struct {
 	ReceivedBytes  *int64    `json:"received_bytes"`
 }
 
-// readUsage は、直前の 1 時間の使用量を 10 秒ごとに読む。
+// readUsage は、直前の 1 時間の使用量を 30 秒ごとに読む。
 func readUsage(test *testing.T, id string) []usagePoint {
 	test.Helper()
-	response := send(test, request{method: http.MethodGet, path: "/api/v1/workloads/" + id + "/usage?step=10"})
+	response := send(test, request{method: http.MethodGet, path: "/api/v1/workloads/" + id + "/usage?step=30"})
 	expectStatus(test, response, http.StatusOK)
 	var usage struct {
 		Points []usagePoint `json:"points"`
@@ -62,6 +62,6 @@ func TestUsage_FollowsLoad(test *testing.T) {
 	eventually(test, 2*time.Minute, "止めると、新しい点が増えなくなること", func() (bool, string, error) {
 		points := readUsage(test, busy.ID)
 		last := points[len(points)-1].Time
-		return time.Since(last) > 40*time.Second, last.String(), nil
+		return time.Since(last) > 80*time.Second, last.String(), nil
 	})
 }
