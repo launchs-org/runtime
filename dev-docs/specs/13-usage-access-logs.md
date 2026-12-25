@@ -14,13 +14,13 @@ PaaS の画面で、Workload ごとの CPU とメモリの使用量と、Route �
 |---|---|
 | 使用量をどこから取るか | 各ノードの kubelet の `/stats/summary` を、watcher が読む(2026-12-25 に利用者が決定)。metrics-server を入れなくてよく、通信量も取れる |
 | 使用量の抽象化 | watcher の service は、使う側の interface `UsageSource`(「今の Instance ごとの使用量を返す」だけ)を通す。渡る値は `UsageSample`(Workload の ID、Instance の名前、時刻、CPU の累計、メモリ、通信量の累計)で、kubelet、ノード、Pod の言葉を含まない。kubelet を知っているのは `usage/cluster` だけ |
-| kubelet への道 | API サーバーの中継(`nodes/proxy`)は使わず、ノードの 10250 番に直接つなぐ。`nodes/proxy` の権限は、どのコンテナの中でもコマンドを実行できる強さがあるため。足す権限は `nodes` の get、list、watch と `nodes/stats` の get だけ |
+| kubelet への道 | API サーバーの中継(`nodes/proxy`)は使わず、ノードの 10250 番に直接つなぐ。`nodes/proxy` の権限は、どのコンテナの中でもコマンドを実行できる強さがあるため。足す権限は `nodes/stats` の get だけ(ノードの住所は Pod の情報から分かるので、`nodes` は読まない) |
 | kubelet の証明書 | 既定は、クラスタの CA で確かめる。自己署名のクラスタ(Talos の既定など)では確かめられないので、環境変数 `KUBELET_CA_FILE` で CA を渡すか、`KUBELET_INSECURE_TLS=true` を明示する。確かめない設定では、ノードになりすましたものに watcher のトークンが渡る危険があるので、検証用のクラスタだけにする |
 | 取る間隔 | 5 秒おきに見て、kubelet の時刻が前と変わった Instance だけを書く(環境変数 `USAGE_INTERVAL`。2026-12-25 に利用者の指摘で 30 秒から変更)。kubelet の値が変わるのは、検証用の k3s で測ると 10 〜 20 秒ごとなので、これより細かく見ても増えない。1 秒ごとの値が要るようになったら、`UsageSource` の作りを、各ノードの収集役に替える。リーダーの watcher だけが取る。1 つのノードが応えなくても、ほかのノードの分は書き、応えないノードを待つのは 5 秒まで |
 | CPU の計算 | 累計(`usageCoreNanoSeconds`)の差を、時間の差で割る。瞬間の値だと、間の山を見逃すため。累計が減ったら(作り直し)、その回は書かない |
 | メモリの値 | `workingSetBytes`。上限を超えて落とされるときに比べられる値と同じため |
-| 保存 | 新しい表 `usage_samples`(Workload、Instance、時刻、CPU、メモリ、受信、送信)。書くのは watcher だけ。日ごとのパーティションで、そのままの値は 24 時間(今日と昨日の表)残す。1 分ごとの平均と最大にまとめた `usage_minutes` を 7 日(`USAGE_RETENTION_DAYS`)残す |
-| 使用量の API | `GET /api/v1/workloads/{id}/usage?since=&until=&step=`。`step` ごとの平均と最大を、Instance の合計で返す。上限(Spec の CPU とメモリ)も返し、割合を出せるようにする。点は 1 回 500 個まで |
+| 保存 | 新しい表 `usage_samples`(Workload、Instance、時刻、CPU、メモリ、受信、送信)。書くのは watcher だけ。日ごとのパーティションにはせず(残すのは 1 日分で、Workload と一緒に消すため)、そのままの値は 24 時間残す。1 分ごとの平均と最大にまとめた `usage_minutes` を 7 日(`USAGE_RETENTION_DAYS`)残す |
+| 使用量の API | `GET /api/v1/workloads/{id}/usage?since=&until=&step=`。`step` ごとの平均と最大を、Instance の合計で返す。割り当て(Spec の CPU とメモリ)も返す。CPU は確保した量で上限ではないので、使用量が超えることがある。点は 1 回 500 個まで |
 | アクセスログをどこから取るか | kubelet からは取れない(HTTP の要求を見ていない)。入口の Traefik が JSON で出し、今ある Fluent Bit → logger の道で集める。watcher は関わらない |
 | Traefik での出し方 | 標準のアクセスログを使い、v2 のような自作のプラグインは作らない(2026-12-25 に利用者が決定)。プラグインは全部の通信が通る所で動き、不具合が全サイトに及ぶため。件数や応答時間の集計は、保存した行から作る |
 | 本当の接続元の IP | Cloudflare の後ろでは、つないでくるのは cloudflared なので、Traefik の `forwardedHeaders.trustedIPs` で cloudflared の範囲だけを信用する。信用しない所から来た `X-Forwarded-For` は使わない。利用者が前に足した偽の値を拾わないよう、信用できる最後の値を使う。最初に本物の Traefik で確かめ、だめなら、IP を整える所だけ v2 のプラグイン(`launchs-edge`)を使う。確かめた結果(2026-12-25、Traefik 3.7.17): 信用しない所からの `X-Forwarded-For` は無視され、`ClientHost` は直接つないできた相手になる。信用する所からなら `ClientHost` にヘッダーの並び全体(`6.6.6.6, 203.0.113.9`)が入るので、logger が最後の 1 つを取る。標準の設定で足りるので、プラグインは要らない |
@@ -66,7 +66,7 @@ PaaS の画面で、Workload ごとの CPU とメモリの使用量と、Route �
 | 信用しない所からの `X-Forwarded-For` と、前に足された偽の値を、接続元にしない | 本当の接続元の IP | E2E |
 | 印の無い Pod と、実行基盤の Pod を数えない | 使用量の抽象化 | 単体 |
 | `step` の平均と最大、点の上限、範囲の誤りは 400、無い Workload は 404 | 使用量の API | 単体、DB |
-| 期間より古い日の表を消す。今日と明日の表は消さない。1 分ごとのまとめが、途中で止まってやり直しても、二重にならない | 保存 | DB |
+| 期間より古いものだけを消す。1 分ごとのまとめが、途中で止まってやり直しても、二重にならない | 保存 | DB |
 | クエリ文字列を捨てる、無い Route を捨てる、1 分の上限、大きすぎるパスを切る、壊れた行 | アクセスログ | 単体、DB |
 | 番号、パス、期間での絞り込みと、続きの読み込み | アクセスログの API | 単体、DB |
 | Workload の鍵では 403 | Workload の鍵 | 単体(すべてのパスを回す) |

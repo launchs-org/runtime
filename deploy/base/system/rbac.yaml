@@ -98,6 +98,10 @@ rules:
   - apiGroups: [""]
     resources: ["namespaces", "resourcequotas", "pods", "persistentvolumeclaims", "events"]
     verbs: ["get", "list", "watch"]
+  # kubelet の /stats/summary(使用量)だけ。nodes/proxy は、どのコンテナの中でもコマンドを実行できるので付けない
+  - apiGroups: [""]
+    resources: ["nodes/stats"]
+    verbs: ["get"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get", "list", "watch"]

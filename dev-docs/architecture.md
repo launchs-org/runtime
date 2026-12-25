@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-25 01:55 JST
+最終更新: 2026-12-25 16:33 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -211,6 +211,15 @@ runner は、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に分�
 - この記録だけは、リーダーでない台も行う。リーダーが止まってから次が決まるまでに消えた Pod も残すため。同じ終了は DB で1行になる(終了コードの分からないものは、時刻が台ごとにずれるので、起動の時刻で見分ける)。起動したときに今ある Pod が全部届くので、全台が止まっている間に再起動したものも拾う。その間に消えた Pod は残らない。
 - 基盤の都合で消されたもの(ノードの不調、ノードの入れ替え、優先度の高い Pod への明け渡し。Pod の条件 `DisruptionTarget`)は、`stopped` ではなく `evicted` にする。
 - Step `history_cleanup` が、10 分ごとに古い履歴を消す。
+
+## 使用量(段階 13a)
+
+- リーダーの watcher が `USAGE_INTERVAL`(既定 5 秒)ごとに読み、測り直された Instance の分だけを `usage_samples` に書く。状態の書き戻しとは別の `Loop` で動かし、遅いノードが状態の反映を待たせないようにする。
+- 読む所は `usage/service` の interface `UsageSource`(「すべての Instance の、累計の CPU、今のメモリ、累計の通信量」)だけ。Kubernetes 以外で動かすときは、これを満たすものを作り、`wire.go` の `wireUsage` で替える。計算、保存、API はそのまま使える。
+- Kubernetes では `usage/cluster` の `Kubelet` が、各ノードの kubelet の `/stats/summary` を直接読む。ノードの住所は Pod の `hostIP` から分かるので、ノードの一覧は読まない。Pod とは UID で結ぶ。
+- CPU は、累計の差を時間で割って出す。瞬間の値だと、読む間の山を見逃すため。前の値はメモリに持つだけなので、リーダーが替わると、最初の 1 回は書かない。
+- kubelet の証明書は、API サーバーと同じ CA で確かめる。違う CA なら `KUBELET_CA_FILE`、検証用のクラスタで確かめられないときだけ `KUBELET_INSECURE_TLS=true`。
+- API(`GET /workloads/{id}/usage`)は、24 時間以内なら `usage_samples`、それより前からなら `usage_minutes` を読む。30 秒(まとめからは 1 分)の枠ごとに Instance の値を足してから、点の間隔でまとめる。先に長い間隔でまとめると、入れ替わった Instance まで足されるため。値のそろわない直前の枠は返さない。
 
 ## Route(段階 6)
 

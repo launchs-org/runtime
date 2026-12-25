@@ -29,6 +29,9 @@ import (
 	tenantcluster "github.com/launchs-org/watcher/tenant/cluster"
 	tenantrepository "github.com/launchs-org/watcher/tenant/repository"
 	tenantservice "github.com/launchs-org/watcher/tenant/service"
+	usagecluster "github.com/launchs-org/watcher/usage/cluster"
+	usagerepository "github.com/launchs-org/watcher/usage/repository"
+	usageservice "github.com/launchs-org/watcher/usage/service"
 	volumecluster "github.com/launchs-org/watcher/volume/cluster"
 	volumerepository "github.com/launchs-org/watcher/volume/repository"
 	volumeservice "github.com/launchs-org/watcher/volume/service"
@@ -40,6 +43,9 @@ import (
 // verifyTimeout は、起動時の、クラスタの ID の取得と DB との照合に待つ上限。
 const verifyTimeout = 10 * time.Second
 
+// kubeletTimeout は、1 つのノードの使用量を待つ上限。応えないノードが、ほかのノードの分を遅らせないようにする。
+const kubeletTimeout = 5 * time.Second
+
 // application は、組み立てた部品一式。
 type application struct {
 	sqlDB     *sql.DB              // 閉じるために持つ
@@ -47,6 +53,7 @@ type application struct {
 	leader    *database.Leader     // リーダーの選出
 	loop      *service.Loop        // リーダーの間の仕事の繰り返し
 	exitLoop  *service.Loop        // 終わった Instance を書く仕事の繰り返し(リーダーでなくても動かす)
+	usageLoop *service.Loop        // 使用量を集める仕事の繰り返し(遅いノードが状態の書き戻しを待たせないよう、分ける)
 	cluster   *cluster.Client      // 写しを受け取るために持つ
 }
 
@@ -129,7 +136,28 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 	loop := service.NewLoop(serviceName, clusterClient, clusterRepository, steps, cfg.Interval).Watch(changes).Instrument(monitoring.TracerProvider())
 	exitSteps := []service.Step{historyservice.NewInstanceExitStep(historyRepository, exits)}
 	exitLoop := service.NewLoop(serviceName, clusterClient, clusterRepository, exitSteps, cfg.Interval).Watch(exitChanges).Instrument(monitoring.TracerProvider())
-	return &application{telemetry: monitoring, leader: leader, loop: loop, exitLoop: exitLoop, cluster: clusterClient}, nil
+	usageSteps, err := wireUsage(cfg.Usage, db, clusterClient, now)
+	if err != nil {
+		return nil, err
+	}
+	usageLoop := service.NewLoop(serviceName, clusterClient, clusterRepository, usageSteps, cfg.Usage.Interval).Instrument(monitoring.TracerProvider())
+	return &application{telemetry: monitoring, leader: leader, loop: loop, exitLoop: exitLoop, usageLoop: usageLoop, cluster: clusterClient}, nil
+}
+
+// wireUsage は、使用量の機能を組み立てる。Kubernetes 以外で動かすときは、ここで渡す UsageSource を替える。
+func wireUsage(cfg config.Usage, db *gorm.DB, clusterClient *cluster.Client, now func() time.Time) ([]service.Step, error) {
+	if cfg.KubeletInsecureTLS {
+		slog.Warn("kubelet の証明書を確かめません。検証用のクラスタだけで使ってください")
+	}
+	nodes, err := clusterClient.NewNodeReader(kube.NodeTLS{CAFile: cfg.KubeletCAFile, Insecure: cfg.KubeletInsecureTLS}, kubeletTimeout)
+	if err != nil {
+		return nil, err
+	}
+	repository := usagerepository.NewUsageRepository(db)
+	return []service.Step{
+		usageservice.NewCollectStep(usagecluster.NewKubelet(clusterClient.Client, nodes), repository, now),
+		usageservice.NewCompactStep(repository, cfg.Retention, now),
+	}, nil
 }
 
 // verifyCluster は、DB に記録したクラスタと、今つないでいるクラスタが同じかを確かめる。
@@ -151,7 +179,7 @@ func verifyCluster(ctx context.Context, identifier service.ClusterIdentifier, ve
 //
 // 写しの受け取りと、終わった Instance の記録は、リーダーでない台も行う。リーダーが止まってから次が決まるまでの間に
 // 消えた Instance は、後からは読めないため。代わりに、watch のつなぎは台数分になる。
-// 状態の書き戻しは、リーダーだけが行う。
+// 状態の書き戻しと、使用量の収集は、リーダーだけが行う。
 func (app *application) run(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -162,9 +190,29 @@ func (app *application) run(ctx context.Context) error {
 		defer cancel() // 失敗したら、リーダーの仕事も止めて、プロセスごと作り直してもらう
 		exitsDone <- app.exitLoop.Run(runCtx)
 	}()
-	err := app.leader.Run(runCtx, app.loop.Run)
+	err := app.leader.Run(runCtx, app.lead)
 	cancel()
 	return errors.Join(err, <-exitsDone)
+}
+
+// lead は、リーダーの間の仕事を並べて動かす。どちらかが失敗したら、もう片方も止めて、先に失敗した方のエラーを返す。
+//
+// 止めた方のエラー(context.Canceled)を混ぜない。混ぜると、リーダーでなくなっただけと扱われて、
+// クラスタの取り違えなどの本当の失敗でも、プロセスが止まらなくなるため。
+func (app *application) lead(leaderCtx context.Context) error {
+	workCtx, cancel := context.WithCancel(leaderCtx)
+	defer cancel()
+	results := make(chan error, 2)
+	for _, loop := range []*service.Loop{app.loop, app.usageLoop} {
+		go func() { results <- loop.Run(workCtx) }()
+	}
+	first := <-results
+	cancel()
+	second := <-results
+	if first != nil {
+		return first
+	}
+	return second
 }
 
 // close は、組み立てた部品が持つ接続を閉じる。

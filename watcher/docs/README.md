@@ -15,3 +15,5 @@ Kubernetes の状態を読んで DB に書き戻すサービス(Kubernetes → D
 | `KUBECONFIG` | kubeconfig のパス。無ければ Pod の ServiceAccount を使う |
 | `KUBE_CONTEXT` | kubeconfig のコンテキスト。空なら current-context。reconciler と同じクラスタを見ること |
 | `WATCH_INTERVAL` | クラスタの状態を読んで DB に書き戻す間隔。既定 `3s` |
+| `USAGE_INTERVAL` / `USAGE_RETENTION_DAYS` | 使用量を見に行く間隔(既定 `5s`)と、残す日数(既定 `7`) |
+| `KUBELET_CA_FILE` / `KUBELET_INSECURE_TLS` | kubelet の証明書の確かめ方。既定は、API サーバーと同じ CA で確かめる |

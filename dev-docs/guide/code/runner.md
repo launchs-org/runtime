@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-24 00:27 JST
+最終更新: 2026-12-25 17:04 JST
 
 [← コードの索引](README.md)
 
@@ -34,6 +34,10 @@
 - [runner/src/tenant/model](#runnersrctenantmodel)
 - [runner/src/tenant/repository](#runnersrctenantrepository)
 - [runner/src/tenant/service](#runnersrctenantservice)
+- [runner/src/usage/controller](#runnersrcusagecontroller)
+- [runner/src/usage/model](#runnersrcusagemodel)
+- [runner/src/usage/repository](#runnersrcusagerepository)
+- [runner/src/usage/service](#runnersrcusageservice)
 - [runner/src/volume/controller](#runnersrcvolumecontroller)
 - [runner/src/volume/model](#runnersrcvolumemodel)
 - [runner/src/volume/repository](#runnersrcvolumerepository)
@@ -77,6 +81,7 @@ runner のエントリーポイント
 | `wireVolumes` | 関数 | Volume の機能を組み立てる |
 | `wireRoutes` | 関数 | Route の機能を組み立てる |
 | `wireHistory` | 関数 | 状態の履歴の機能を組み立てる |
+| `wireUsage` | 関数 | 使用量の機能を組み立てる |
 | `wireLogs` | 関数 | ログの機能を組み立てる |
 | `wireLogFollows` | 関数 | ログの追尾を組み立てる |
 | `isFollow` | 関数 | ログの追尾の呼び出しかを返す |
@@ -877,6 +882,69 @@ Tenant の操作の手順を組み立てる
 | `NewTenantService` | 関数 | TenantService を作る |
 | `TenantService.Create` | メソッド | Tenant を作る |
 | `TenantService.Get` | メソッド | Tenant を返す |
+
+## runner/src/usage/controller
+
+使用量の API の入出力を担当する
+
+### [usage.go](../../../runner/src/usage/controller/usage.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `UsageService` | interface | controller が必要とする使用量の手順(service.UsageService が満たす) |
+| `UsageController` | 構造体 | 使用量の API を担当する |
+| `NewUsageController` | 関数 | UsageController を作る |
+| `UsageController.Routes` | メソッド | 使用量の API の一覧を返す |
+| `usageResponse` | 構造体 | 使用量の応答(runner/docs/openapi.yaml の Usage) |
+| `resourcesResponse` | 構造体 | Instance 1 つに割り当てた量 |
+| `pointResponse` | 構造体 | グラフの 1 つの点 |
+| `UsageController.read` | メソッド | GET /api/v1/workloads/{workload_id}/usage |
+| `queryInputFrom` | 関数 | クエリの since、until、step を読む |
+
+## runner/src/usage/model
+
+使用量の値と、グラフの範囲と間隔の決まりを持つ
+
+### [usage.go](../../../runner/src/usage/model/usage.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Query` | 構造体 | 使用量のグラフの条件 |
+| `QueryInput` | 構造体 | 要求に書かれた条件 |
+| `NewQuery` | 関数 | 要求の条件を確かめ、省かれたものを補う |
+| `Query.aligned` | メソッド | 範囲を枠の境目にそろえ、まだ値のそろわない枠を除いた条件を返す |
+| `fittingStep` | 関数 | 点の数が上限に収まる、切りのよい間隔を選ぶ |
+| `Point` | 構造体 | グラフの 1 つの点 |
+| `Resources` | 構造体 | Instance 1 つに割り当てた量(今の版の Spec の値) |
+| `Usage` | 構造体 | 使用量のグラフ |
+
+## runner/src/usage/repository
+
+watcher が書いた使用量のテーブルを読む
+
+### [usage.go](../../../runner/src/usage/repository/usage.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `UsageRepository` | 構造体 | 使用量を読む |
+| `NewUsageRepository` | 関数 | UsageRepository を作る |
+| `resourcesView` | 構造体 | 今の版の割り当ての行 |
+| `pointView` | 構造体 | 間隔ごとにまとめた行 |
+| `UsageRepository.Resources` | メソッド | 今の版の割り当てを返す |
+| `UsageRepository.Points` | メソッド | 間隔ごとの使用量を古い順に返す |
+
+## runner/src/usage/service
+
+使用量の読み出しの手順を組み立てる
+
+### [usage.go](../../../runner/src/usage/service/usage.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `UsageStore` | interface | 使用量の読み出し(repository が満たす) |
+| `UsageService` | 構造体 | 使用量の読み出しの手順を組み立てる |
+| `NewUsageService` | 関数 | UsageService を作る |
+| `UsageService.Read` | メソッド | Workload の使用量を返す |
 
 ## runner/src/volume/controller
 
