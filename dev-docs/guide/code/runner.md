@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-25 17:30 JST
+最終更新: 2026-12-25 17:39 JST
 
 [← コードの索引](README.md)
 
@@ -150,6 +150,7 @@ logger が書いた access_logs テーブルを読む
 | `NewAccessRepository` | 関数 | AccessRepository を作る |
 | `AccessRepository.CheckRoute` | メソッド | Route があるかを確かめる(削除中でもよい) |
 | `AccessRepository.List` | メソッド | 条件に合うものを、新しい順に、続きがあるかを知るため query.Limit より1件多く返す |
+| `filtered` | 関数 | 条件に合うものを新しい順に読む問い合わせを作る |
 
 ## runner/src/access/service
 

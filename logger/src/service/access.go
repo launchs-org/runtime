@@ -58,11 +58,12 @@ func (svc *AccessService) Ingest(ctx context.Context, raws []model.RawAccess, ma
 		svc.observer.WriteFailed()
 		return model.IngestResult{}, err
 	}
-	accepted := svc.limiter.Trim(accesses)
+	accepted := svc.limiter.Reserve(accesses, now)
 	if over := len(accesses) - len(accepted); over > 0 {
 		reasons[model.DropReason(model.ErrRateLimited)] = over
 	}
 	if err := svc.write(ctx, accepted, now); err != nil {
+		svc.limiter.Release(accepted)
 		return model.IngestResult{}, err
 	}
 	result := model.IngestResult{Accepted: len(accepted)}
@@ -100,7 +101,7 @@ func (svc *AccessService) owned(ctx context.Context, accesses []model.Access, re
 	return kept, nil
 }
 
-// write は書く。日のパーティションが無ければ、保存期間の中の日だけ作って、もう一度書く。書けたら、上限の数に入れる。
+// write は書く。日のパーティションが無ければ、保存期間の中の日だけ作って、もう一度書く。
 func (svc *AccessService) write(ctx context.Context, accesses []model.Access, now time.Time) error {
 	if len(accesses) == 0 {
 		return nil
@@ -120,7 +121,6 @@ func (svc *AccessService) write(ctx context.Context, accesses []model.Access, no
 		svc.observer.WriteFailed()
 		return fmt.Errorf("アクセスログの書き込み: %w", err)
 	}
-	svc.limiter.Commit(accesses, now)
 	svc.observer.Written(svc.now().Sub(started), now.Sub(slices.MinFunc(times, time.Time.Compare)))
 	return nil
 }

@@ -158,7 +158,7 @@ func TestOrphanStep_Run(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			manager := &fakeManager{orphanIDs: testCase.ids, orphans: testCase.orphans}
-			if err := NewOrphanStep(manager, time.Minute).Run(test.Context()); err != nil {
+			if err := NewOrphanStep(time.Minute, manager).Run(test.Context()); err != nil {
 				test.Fatal(err)
 			}
 			if manager.orphanCall != testCase.wantCalls {
@@ -170,7 +170,7 @@ func TestOrphanStep_Run(test *testing.T) {
 		})
 	}
 	errDatabase := errors.New("DB が落ちています")
-	if err := NewOrphanStep(&fakeManager{orphanErr: errDatabase}, time.Minute).Run(test.Context()); !errors.Is(err, errDatabase) {
+	if err := NewOrphanStep(time.Minute, &fakeManager{orphanErr: errDatabase}).Run(test.Context()); !errors.Is(err, errDatabase) {
 		test.Errorf("DB のエラーが返るはずが %v でした", err)
 	}
 }
@@ -187,7 +187,7 @@ func repeat(value int64, count int) []int64 {
 // TestOrphanStep_Budget は、時間の上限になったら、エラーにせず止まり、次の回に回すことを確かめる。
 func TestOrphanStep_Budget(test *testing.T) {
 	manager := &fakeManager{orphanIDs: []string{"a", "b"}, blockOn: make(chan struct{})}
-	if err := NewOrphanStep(manager, 20*time.Millisecond).Run(test.Context()); err != nil {
+	if err := NewOrphanStep(20*time.Millisecond, manager).Run(test.Context()); err != nil {
 		test.Fatalf("時間の上限はエラーにしないはずが %v でした", err)
 	}
 	if len(manager.deletedFor) != 1 {
@@ -229,7 +229,7 @@ func TestExpireStep_ClockSkew(test *testing.T) {
 
 // TestSteps_Names は、仕事の名前が、トレースとログで区別できる決まった名前であることを確かめる。
 func TestSteps_Names(test *testing.T) {
-	if NewPartitionStep(nil, nil).Name() != "partitions" || NewExpireStep(nil, model.Retention{}, nil).Name() != "expire" || NewOrphanStep(nil, 0).Name() != "orphans" {
+	if NewPartitionStep(nil, nil).Name() != "partitions" || NewExpireStep(nil, model.Retention{}, nil).Name() != "expire" || NewOrphanStep(0).Name() != "orphans" {
 		test.Error("仕事の名前が違います")
 	}
 }

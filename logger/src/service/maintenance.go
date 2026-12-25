@@ -112,37 +112,51 @@ func (step *ExpireStep) Run(ctx context.Context) error {
 
 // OrphanStep は、消えた Tenant のログを、Tenant ごとに小さく分けて消す(リーダーだけが行う)。
 type OrphanStep struct {
-	store  PartitionManager
+	stores []PartitionManager
 	budget time.Duration // 1回の仕事の時間の上限(次の回までの間隔より短くする)
 }
 
-// NewOrphanStep は OrphanStep を作る。budget は、1回の仕事で消し続ける時間の上限。
-func NewOrphanStep(store PartitionManager, budget time.Duration) *OrphanStep {
-	return &OrphanStep{store: store, budget: budget}
+// NewOrphanStep は OrphanStep を作る。budget は、1回の仕事で消し続ける時間の上限で、stores の全部で分け合う
+// (表ごとに分けると、消すものが無い表の分の時間が余るため)。先に渡したものから消す。
+func NewOrphanStep(budget time.Duration, stores ...PartitionManager) *OrphanStep {
+	return &OrphanStep{stores: stores, budget: budget}
 }
 
 // Name は仕事の名前を返す。
 func (step *OrphanStep) Name() string { return "orphans" }
 
 // Run は、tenants に無い Tenant のログを、消し終わるか、時間の上限になるまで消す。
-// 消す Tenant は索引の飛ばし読みで集め、1 時間以内に消し終える決まりを守るため、残っている間は次の回を待たずに続ける。
-// 時間の上限に達したら、残りは次の回に回す。
+// 1 時間以内に消し終える決まりを守るため、残っている間は次の回を待たずに続ける。時間の上限に達したら、残りは次の回に回す。
 func (step *OrphanStep) Run(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, step.budget)
 	defer cancel()
-	tenants, err := step.store.OrphanedTenants(ctx)
+	for index, store := range step.stores {
+		if err := cleanOrphans(ctx, store); err != nil {
+			// 前の表で時間を使い切っていたら、残りは次の回に回す
+			if index > 0 && ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// cleanOrphans は、1つの表から、消えた Tenant のログを消す。消す Tenant は、索引の飛ばし読みで集める。
+func cleanOrphans(ctx context.Context, store PartitionManager) error {
+	tenants, err := store.OrphanedTenants(ctx)
 	if err != nil {
 		return err
 	}
 	var total int64
 	defer func() {
 		if total > 0 {
-			slog.InfoContext(context.WithoutCancel(ctx), "消した Tenant のログを消しました", "table", step.store.TableName(), "rows", total)
+			slog.InfoContext(context.WithoutCancel(ctx), "消した Tenant のログを消しました", "table", store.TableName(), "rows", total)
 		}
 	}()
 	for _, tenantID := range tenants {
 		for {
-			deleted, err := step.store.DeleteTenantLogs(ctx, tenantID, orphanBatchSize)
+			deleted, err := store.DeleteTenantLogs(ctx, tenantID, orphanBatchSize)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil // 時間の上限か停止。残りは次の回に回す

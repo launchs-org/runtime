@@ -232,9 +232,12 @@ func wireUsage(db *gorm.DB, input settings) controller.Feature {
 	return usagecontroller.NewUsageController(usageservice.NewUsageService(usagerepository.NewUsageRepository(db), input.now))
 }
 
+// accessTimeout は、アクセスログの一覧を探す時間の上限。応答の書き込みの上限(30 秒)より十分に短くする。
+const accessTimeout = 10 * time.Second
+
 // wireAccesses は、アクセスログの機能を組み立てる。
 func wireAccesses(db *gorm.DB) controller.Feature {
-	return accesscontroller.NewAccessController(accessservice.NewAccessService(accessrepository.NewAccessRepository(db)))
+	return accesscontroller.NewAccessController(accessservice.NewAccessService(accessrepository.NewAccessRepository(db, accessTimeout)))
 }
 
 // newServer は、タイムアウトを設定した HTTP サーバーを作る。遅いクライアントに接続を占有されないようにするため。

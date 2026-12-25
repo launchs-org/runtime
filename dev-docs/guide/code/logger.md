@@ -2,7 +2,7 @@
 
 # logger のコード
 
-最終更新: 2026-12-25 17:33 JST
+最終更新: 2026-12-25 17:39 JST
 
 [← コードの索引](README.md)
 
@@ -247,10 +247,9 @@ logger の手順を組み立てる
 |---|---|---|
 | `AccessLimiter` | 構造体 | 1 つの Route が 1 分に残せるアクセスログの数を抑える |
 | `minuteCount` | 構造体 | ある 1 分の、Route ごとの数 |
-| `accessSlot` | 構造体 | 数える単位(Route と 1 分) |
 | `NewAccessLimiter` | 関数 | AccessLimiter を作る |
-| `AccessLimiter.Trim` | メソッド | 上限に収まるものだけを、順番のまま返す |
-| `AccessLimiter.Commit` | メソッド | 書けたものを数に入れ、しばらく書き込みの無い 1 分を忘れる |
+| `AccessLimiter.Reserve` | メソッド | 上限に収まるものだけを、順番のまま返し、数に入れる |
+| `AccessLimiter.Release` | メソッド | 書けなかったものを数から戻す(送り直されたとき、二重に数えないため) |
 
 ### [auth.go](../../../logger/src/service/auth.go)
 
@@ -291,6 +290,7 @@ logger の手順を組み立てる
 | `NewOrphanStep` | 関数 | OrphanStep を作る |
 | `OrphanStep.Name` | メソッド | 仕事の名前を返す |
 | `OrphanStep.Run` | メソッド | tenants に無い Tenant のログを、消し終わるか、時間の上限になるまで消す |
+| `cleanOrphans` | 関数 | 1つの表から、消えた Tenant のログを消す |
 
 ### [metrics.go](../../../logger/src/service/metrics.go)
 

@@ -28,42 +28,22 @@ type minuteCount struct {
 	routes  map[sharedmodel.RouteID]int
 }
 
-// accessSlot は、数える単位(Route と 1 分)。
-type accessSlot struct {
-	minute time.Time
-	route  sharedmodel.RouteID
-}
-
 // NewAccessLimiter は AccessLimiter を作る。
 func NewAccessLimiter(limit int) *AccessLimiter {
 	return &AccessLimiter{limit: limit, minutes: map[time.Time]*minuteCount{}}
 }
 
-// Trim は、上限に収まるものだけを、順番のまま返す。まだ数には入れない(書けずに送り直されたとき、二重に数えないため)。
-func (limiter *AccessLimiter) Trim(accesses []model.Access) []model.Access {
+// Reserve は、上限に収まるものだけを、順番のまま返し、数に入れる。
+// 書く前に入れるのは、同時に届いた本文が、どれも古い数を見て、上限の何倍も通るのを防ぐため。書けなければ Release で戻す。
+func (limiter *AccessLimiter) Reserve(accesses []model.Access, now time.Time) []model.Access {
 	limiter.mutex.Lock()
 	defer limiter.mutex.Unlock()
-	pending := map[accessSlot]int{}
-	kept := make([]model.Access, 0, len(accesses))
-	for _, access := range accesses {
-		slot := accessSlot{minute: access.Time.Truncate(time.Minute), route: access.RouteID}
-		written := 0
-		if count := limiter.minutes[slot.minute]; count != nil {
-			written = count.routes[slot.route]
+	for minute, count := range limiter.minutes {
+		if now.Sub(count.touched) > limiterIdle {
+			delete(limiter.minutes, minute)
 		}
-		if written+pending[slot] >= limiter.limit {
-			continue
-		}
-		pending[slot]++
-		kept = append(kept, access)
 	}
-	return kept
-}
-
-// Commit は、書けたものを数に入れ、しばらく書き込みの無い 1 分を忘れる。
-func (limiter *AccessLimiter) Commit(accesses []model.Access, now time.Time) {
-	limiter.mutex.Lock()
-	defer limiter.mutex.Unlock()
+	kept := make([]model.Access, 0, len(accesses))
 	for _, access := range accesses {
 		minute := access.Time.Truncate(time.Minute)
 		count := limiter.minutes[minute]
@@ -72,11 +52,22 @@ func (limiter *AccessLimiter) Commit(accesses []model.Access, now time.Time) {
 			limiter.minutes[minute] = count
 		}
 		count.touched = now
+		if count.routes[access.RouteID] >= limiter.limit {
+			continue
+		}
 		count.routes[access.RouteID]++
+		kept = append(kept, access)
 	}
-	for minute, count := range limiter.minutes {
-		if now.Sub(count.touched) > limiterIdle {
-			delete(limiter.minutes, minute)
+	return kept
+}
+
+// Release は、書けなかったものを数から戻す(送り直されたとき、二重に数えないため)。
+func (limiter *AccessLimiter) Release(accesses []model.Access) {
+	limiter.mutex.Lock()
+	defer limiter.mutex.Unlock()
+	for _, access := range accesses {
+		if count := limiter.minutes[access.Time.Truncate(time.Minute)]; count != nil && count.routes[access.RouteID] > 0 {
+			count.routes[access.RouteID]--
 		}
 	}
 }

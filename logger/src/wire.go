@@ -144,10 +144,9 @@ func wireWithDatabase(cfg config.Config, input settings, db *gorm.DB) (*applicat
 	steps := []service.Step{
 		loggerservice.NewPartitionStep(logRepository, input.now),
 		loggerservice.NewExpireStep(logRepository, input.retention, input.now),
-		loggerservice.NewOrphanStep(logRepository, cfg.MaintenanceInterval*2/5),
 		loggerservice.NewPartitionStep(accessRepository, input.now),
 		loggerservice.NewExpireStep(accessRepository, input.accessRetention, input.now),
-		loggerservice.NewOrphanStep(accessRepository, cfg.MaintenanceInterval*2/5),
+		loggerservice.NewOrphanStep(cfg.MaintenanceInterval*4/5, logRepository, accessRepository),
 	}
 	// Kubernetes を使わないので、クラスタの確認は無い(nil)
 	loop := service.NewLoop(serviceName, nil, nil, steps, cfg.MaintenanceInterval).Instrument(monitoring.TracerProvider())

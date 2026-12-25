@@ -110,8 +110,8 @@ func TestAccessService_Limit(test *testing.T) {
 // TestAccessLimiter_Forget は、しばらく書き込みの無い 1 分を忘れることを確かめる(メモリが増え続けないように)。
 func TestAccessLimiter_Forget(test *testing.T) {
 	limiter := NewAccessLimiter(1)
-	limiter.Commit([]model.Access{{RouteID: testRoute, Time: testNow()}}, testNow())
-	limiter.Commit([]model.Access{{RouteID: testRoute, Time: testNow().Add(time.Hour)}}, testNow().Add(time.Hour))
+	limiter.Reserve([]model.Access{{RouteID: testRoute, Time: testNow()}}, testNow())
+	limiter.Reserve([]model.Access{{RouteID: testRoute, Time: testNow().Add(time.Hour)}}, testNow().Add(time.Hour))
 	if len(limiter.minutes) != 1 {
 		test.Errorf("古い 1 分を忘れるはずが %d 個残っています", len(limiter.minutes))
 	}
@@ -135,5 +135,19 @@ func TestAccessService_Write(test *testing.T) {
 	empty, err := newAccessService(test, failing, observer, 9).Ingest(test.Context(), nil, 0)
 	if err != nil || empty != (model.IngestResult{}) {
 		test.Errorf("空なら、DB を使わないはずが %+v %v でした", empty, err)
+	}
+}
+
+// TestAccessLimiter_Concurrent は、書き終わる前に次が届いても、合わせて上限までしか通さず、戻した分はまた通すことを確かめる。
+func TestAccessLimiter_Concurrent(test *testing.T) {
+	limiter := NewAccessLimiter(3)
+	batch := []model.Access{{RouteID: testRoute, Time: testNow()}, {RouteID: testRoute, Time: testNow()}}
+	first, second := limiter.Reserve(batch, testNow()), limiter.Reserve(batch, testNow())
+	if len(first) != 2 || len(second) != 1 {
+		test.Fatalf("2 件と 1 件のはずが %d 件と %d 件でした", len(first), len(second))
+	}
+	limiter.Release(first)
+	if again := limiter.Reserve(batch, testNow()); len(again) != 2 {
+		test.Errorf("戻した 2 件分は通るはずが %d 件でした", len(again))
 	}
 }

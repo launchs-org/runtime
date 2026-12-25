@@ -6,9 +6,11 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/launchs-org/migration/testdb"
 	"github.com/launchs-org/runner/access/model"
+	"github.com/launchs-org/runner/base/rule"
 	"github.com/launchs-org/shared/database"
 	sharedmodel "github.com/launchs-org/shared/model"
 )
@@ -42,7 +44,7 @@ func newRepository(test *testing.T) *AccessRepository {
 			test.Fatal(err)
 		}
 	}
-	return NewAccessRepository(db)
+	return NewAccessRepository(db, time.Minute)
 }
 
 // TestAccessRepository_List は、新しい順と、それぞれの絞り込みと、ほかの Route が混ざらないことを確かめる。host で、どの行かを見分ける。
@@ -116,5 +118,22 @@ func TestAccessRepository_Pages(test *testing.T) {
 func TestAccessRepository_CheckRoute(test *testing.T) {
 	if err := newRepository(test).CheckRoute(test.Context(), otherRoute); !errors.Is(err, model.ErrRouteNotFound) {
 		test.Errorf("ErrRouteNotFound のはずが %v でした", err)
+	}
+}
+
+// TestAccessRepository_Timeout は、時間内に探せなければ、中の失敗ではなく、期間を狭めるよう伝えることを確かめる。
+func TestAccessRepository_Timeout(test *testing.T) {
+	repo := newRepository(test)
+	repo.timeout = 50 * time.Millisecond
+	// 表をふさいで、読み出しを待たせる(statement_timeout は、ロックを待つ時間も数える)
+	holder := repo.db.Begin()
+	defer holder.Rollback()
+	if err := holder.Exec("LOCK TABLE access_logs IN ACCESS EXCLUSIVE MODE").Error; err != nil {
+		test.Fatal(err)
+	}
+	_, err := repo.List(test.Context(), model.Query{RouteID: ownRoute, Limit: 1})
+	var inputError *rule.InputError
+	if !errors.As(err, &inputError) {
+		test.Errorf("期間を狭めるよう伝えるはずが %v でした", err)
 	}
 }
