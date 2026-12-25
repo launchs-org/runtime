@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
+	accesscontroller "github.com/launchs-org/runner/access/controller"
+	accessrepository "github.com/launchs-org/runner/access/repository"
+	accessservice "github.com/launchs-org/runner/access/service"
 	apikeymodel "github.com/launchs-org/runner/api_key/model"
 	apikeyrepository "github.com/launchs-org/runner/api_key/repository"
 	apikeyservice "github.com/launchs-org/runner/api_key/service"
@@ -21,9 +23,6 @@ import (
 	historycontroller "github.com/launchs-org/runner/history/controller"
 	historyrepository "github.com/launchs-org/runner/history/repository"
 	historyservice "github.com/launchs-org/runner/history/service"
-	logcontroller "github.com/launchs-org/runner/log/controller"
-	logrepository "github.com/launchs-org/runner/log/repository"
-	logservice "github.com/launchs-org/runner/log/service"
 	"github.com/launchs-org/runner/registry"
 	routecontroller "github.com/launchs-org/runner/route/controller"
 	routemodel "github.com/launchs-org/runner/route/model"
@@ -184,7 +183,7 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 			Authenticator: authService, Authorizer: authService,
 			Limiter: apikeyservice.NewKeyLimiter(cfg.WorkloadKeyRate, cfg.WorkloadKeyBurst, input.now),
 		},
-		append(wireWorkloads(db, input, clusterClient), wireTenants(db, input), wireVolumes(db, input), wireRoutes(db, input), wireHistory(db), wireUsage(db, input), logs),
+		append(wireWorkloads(db, input, clusterClient), wireTenants(db, input), wireVolumes(db, input), wireRoutes(db, input), wireHistory(db), wireUsage(db, input), wireAccesses(db), logs),
 	)
 	server := newServer(cfg.Addr, router)
 	// Shutdown は処理中の要求が終わるのを待つだけなので、追尾はこちらから閉じる
@@ -233,43 +232,12 @@ func wireUsage(db *gorm.DB, input settings) controller.Feature {
 	return usagecontroller.NewUsageController(usageservice.NewUsageService(usagerepository.NewUsageRepository(db), input.now))
 }
 
-// wireLogs は、ログの機能を組み立てる。追尾は、止めるときに閉じられるよう、別にも返す。
-func wireLogs(db *gorm.DB, input settings) (controller.Feature, *logservice.LogFollowService, *sql.DB, error) {
-	logs := logrepository.NewLogRepository(db)
-	follows, followDB, err := wireLogFollows(input, logs)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return logcontroller.NewLogController(logservice.NewLogService(logs, logs, logs), follows, input.now), follows, followDB, nil
-}
+// accessTimeout は、アクセスログの一覧を探す時間の上限。応答の書き込みの上限(30 秒)より十分に短くする。
+const accessTimeout = 10 * time.Second
 
-// wireLogFollows は、ログの追尾を組み立てる。接続は専用にし、毎秒の読み込みをトレースの区間にしないよう、
-// DB の計測を付けない。
-func wireLogFollows(input settings, workloads logservice.LogWorkloadReader) (*logservice.LogFollowService, *sql.DB, error) {
-	metrics, err := logservice.NewFollowMetrics(input.monitoring.MeterProvider().Meter("launchs.runner.api"))
-	if err != nil {
-		return nil, nil, err
-	}
-	db, err := database.Open(input.cfg.DatabaseURL, database.WithMaxOpenConns(followConns))
-	if err != nil {
-		return nil, nil, fmt.Errorf("ログの追尾のデータベース接続: %w", err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		return nil, nil, fmt.Errorf("コネクションプールの取得: %w", err)
-	}
-	follows := logservice.NewLogFollowService(logservice.LogFollowSettings{
-		Tail: logrepository.NewLogTailRepository(db), Workloads: workloads, Metrics: metrics,
-		Timing: logservice.FollowTiming{Poll: followPoll, Keepalive: followKeepalive, Linger: followLinger},
-		Max:    input.cfg.MaxLogFollows, Now: input.now,
-	})
-	return follows, sqlDB, nil
-}
-
-// isFollow は、ログの追尾の呼び出しかを返す。長くつなぎ続けるので、計測の扱いを分けるために使う。
-func isFollow(request *http.Request) bool {
-	return request.Method == http.MethodGet && strings.HasPrefix(request.URL.Path, "/api/v1/workloads/") &&
-		strings.HasSuffix(request.URL.Path, "/logs") && request.URL.Query().Get("follow") == "true"
+// wireAccesses は、アクセスログの機能を組み立てる。
+func wireAccesses(db *gorm.DB) controller.Feature {
+	return accesscontroller.NewAccessController(accessservice.NewAccessService(accessrepository.NewAccessRepository(db, accessTimeout)))
 }
 
 // newServer は、タイムアウトを設定した HTTP サーバーを作る。遅いクライアントに接続を占有されないようにするため。

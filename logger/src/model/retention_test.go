@@ -67,3 +67,17 @@ func TestRetention_Keeps(test *testing.T) {
 		})
 	}
 }
+
+// TestRetention_MissingDays は、作る日が、保存期間の中の日だけで、重複が無いことを確かめる。
+// 期間を過ぎた日を作ると、捨てたはずのパーティションが戻ってしまうため(検証は通った行でも、書くまでの間に期間が過ぎる場合に備える)。
+func TestRetention_MissingDays(test *testing.T) {
+	retention, err := NewRetention(7)
+	if err != nil {
+		test.Fatal(err)
+	}
+	today := NewDay(testNow()).Start()
+	days := retention.MissingDays([]time.Time{today.Add(time.Hour), today.Add(23 * time.Hour), today.AddDate(0, 0, -12), today.AddDate(0, 0, 3)}, testNow())
+	if len(days) != 1 || days[0] != NewDay(testNow()) {
+		test.Errorf("今日だけを 1 回作るはずが %v でした", days)
+	}
+}

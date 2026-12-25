@@ -43,7 +43,7 @@ func startAppAt(test *testing.T, databaseURL string, now func() time.Time) (*app
 	test.Helper()
 	cfg := config.Config{
 		Telemetry: telemetry.Config{}, DatabaseURL: databaseURL, IngestKey: testKey,
-		MaxLineBytes: 100, RetentionDays: 7, MaintenanceInterval: time.Hour,
+		MaxLineBytes: 100, RetentionDays: 7, Access: config.Access{RetentionDays: 7, LimitPerMin: 1000}, MaintenanceInterval: time.Hour,
 	}
 	app, err := wire(test.Context(), cfg, now)
 	if err != nil {

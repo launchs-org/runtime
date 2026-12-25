@@ -21,6 +21,8 @@ services:
       # 実行基盤の manifest を、kubectl で適用するために読む(task k3s:apply)。互いの相対パスが、リポジトリと同じになるように置く
       - ./deploy:/platform/deploy:ro
       - ./fluent-bit:/platform/fluent-bit:ro
+      # k3s 付属の Traefik の設定の上書き(アクセスログを出す)。k3s は、起動のときにこの場所のものを適用する
+      - ./deploy/k3s/traefik-config.yaml:/var/lib/rancher/k3s/server/manifests/launchs-traefik-config.yaml:ro
     ports:
       # E2E テストがホストから接続するため(ホストからのみ)
       - "127.0.0.1:${K3S_API_PORT:-16443}:6443"

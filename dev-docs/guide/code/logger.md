@@ -2,7 +2,7 @@
 
 # logger のコード
 
-最終更新: 2026-12-23 03:28 JST
+最終更新: 2026-12-25 17:39 JST
 
 [← コードの索引](README.md)
 
@@ -53,7 +53,9 @@ logger のエントリーポイント
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Config` | 構造体 | logger の設定値をまとめた構造体 |
+| `Access` | 構造体 | アクセスログの設定 |
 | `Load` | 関数 | 環境変数を読み込んで Config を返す |
+| `loadAccess` | 関数 | アクセスログの設定を読む |
 | `positiveInt` | 関数 | 1 以上の整数の環境変数を読む |
 | `getEnv` | 関数 | 環境変数の値を返す |
 
@@ -84,10 +86,12 @@ logger の HTTP の入出力を担当する
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Authenticator` | interface | 送られた鍵を確かめる(service.AuthService) |
-| `Ingester` | interface | 受け取った行を検証して書く(service.IngestService) |
-| `IngestController` | 構造体 | POST /ingest を担当する |
+| `Ingester` | interface | 受け取った Raw の並びを検証して書く(service.IngestService と service.AccessService) |
+| `IngestGate` | 構造体 | 同時に処理する本文の数を抑える |
+| `NewIngestGate` | 関数 | IngestGate を作る |
+| `IngestController` | 構造体 | 受け取り(POST /ingest と POST /ingest/access)を担当する |
 | `NewIngestController` | 関数 | IngestController を作る |
-| `IngestController.acquire` | メソッド | 本文を処理する枠を取る |
+| `IngestGate.acquire` | メソッド | 本文を処理する枠を取る |
 | `IngestController.handle` | メソッド | 本文を読んで書く |
 | `classifyBodyError` | 関数 | 本文を読めなかった理由を、応答の番号と code に分ける |
 | `decodeEntries` | 関数 | 本文の JSON の配列を1件ずつ読む |
@@ -111,19 +115,35 @@ logger の HTTP の入出力を担当する
 
 logger だけが使うモデルを持つ
 
+### [access.go](../../../logger/src/model/access.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `RawAccess` | 構造体 | 入口のアクセスログの1件 |
+| `RouteOwner` | 構造体 | Route の持ち主と、向け先 |
+| `Access` | 構造体 | 検証を通った1件のアクセス |
+| `AccessPolicy` | 構造体 | 受け取った1件を Access にする決まり |
+| `NewAccessPolicy` | 関数 | AccessPolicy を作る |
+| `AccessPolicy.Retention` | メソッド | 保存期間を返す |
+| `AccessPolicy.Build` | メソッド | 受け取った1件を検証して Access にする |
+| `idFromName` | 関数 | 実行基盤が付けた名前(先頭の印と UUID)から ID を読む |
+| `AccessPolicy.clientIP` | メソッド | 接続元の並びを後ろから見て、自分たちの中継でない、最初の1つを返す |
+| `AccessPolicy.isProxy` | メソッド | 自分たちの中継の範囲かを返す |
+| `clip` | 関数 | DB に入らない値を除き、limit バイトを超えたら、文字の途中で切らずに切る |
+
 ### [day.go](../../../logger/src/model/day.go)
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Day` | 構造体 | 日ごと(UTC)のパーティションの1日分 |
 | `NewDay` | 関数 | ある時刻が属する日(UTC)を返す |
-| `ParsePartitionName` | 関数 | 子の表の名前から日を読む |
-| `Day.Name` | メソッド | 子の表の名前(logs_YYYYMMDD)を返す |
+| `ParsePartitionName` | 関数 | table の子の表の名前から日を読む |
+| `Day.PartitionName` | メソッド | table の、この日の子の表の名前(logs_YYYYMMDD など)を返す |
 | `Day.Start` | メソッド | その日の始まり(含む)を返す |
 | `Day.End` | メソッド | その日の終わり(含まない。次の日の始まり)を返す |
 | `Day.AddDays` | メソッド | 日数だけ進めた(負なら戻した)日を返す |
 | `Day.RangeSQL` | メソッド | 子の表を作る文の範囲(FROM と TO の値)を返す |
-| `Day.String` | メソッド | 子の表の名前を返す(ログ用) |
+| `Day.String` | メソッド | 日付(YYYYMMDD)を返す |
 
 ### [entry.go](../../../logger/src/model/entry.go)
 
@@ -152,26 +172,32 @@ logger だけが使うモデルを持つ
 | `Retention.Cutoff` | メソッド | これより古いログは保存しない、という時刻を返す |
 | `Retention.Expired` | メソッド | その日の全部が保存期間より古いか(パーティションを丸ごと捨ててよいか)を返す |
 | `Retention.Keeps` | メソッド | その日のパーティションを、いま作ってよい(保存期間の中で、受け付ける時刻より先ではない)かを返す |
+| `Retention.MissingDays` | メソッド | 書く行の時刻の日のうち、いま作ってよい日(保存期間の中)を、重複なしで返す |
 
 ## logger/src/repository
 
 logger が使う DB の操作を持つ
 
+### [access.go](../../../logger/src/repository/access.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `AccessRepository` | 構造体 | アクセスログの書き込みと、Route の持ち主の読み込みを持つ |
+| `NewAccessRepository` | 関数 | AccessRepository を作る |
+| `accessColumns` | 構造体 | logger が書く access_logs の列を、列ごとの配列(文字列表現)にしたもの(id は DB が決める) |
+| `accessColumns.TableName` | メソッド | 書くテーブルの名前を返す(列を書くサービスの確認が、この型を logger の書く表として読む) |
+| `accessColumns.add` | メソッド | 1行を各列に足す |
+| `AccessRepository.InsertAccesses` | メソッド | まとめて書く |
+| `routeOwnerView` | 構造体 | routes から読む、Route の持ち主 |
+| `AccessRepository.RouteOwners` | メソッド | ids のうち、ある Route の持ち主を返す |
+
 ### [log.go](../../../logger/src/repository/log.go)
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
-| `LogRepository` | 構造体 | ログの書き込みと、パーティションと古い行の片付けを持つ |
+| `LogRepository` | 構造体 | ログの書き込みを持つ |
 | `NewLogRepository` | 関数 | LogRepository を作る |
 | `LogRepository.Insert` | メソッド | まとめて書く |
-| `isMissingPartition` | 関数 | エラーが「行の日のパーティションが無い」ことかを返す |
-| `LogRepository.EnsurePartitions` | メソッド | 日ごとの子の表を、無いものだけ作る |
-| `LogRepository.limitLockWait` | メソッド | このトランザクションの、ロックを待つ上限を決める |
-| `LogRepository.ListPartitions` | メソッド | logs の子の表のうち、名前が日の形(logs_YYYYMMDD)のものの日を返す |
-| `LogRepository.DropPartition` | メソッド | 日の子の表を丸ごと捨てる |
-| `LogRepository.OrphanedTenants` | メソッド | logs にあって tenants に無い Tenant の ID を返す |
-| `LogRepository.DeleteTenantLogs` | メソッド | Tenant のログを limit 行まで消し、消した行の数を返す |
-| `LogRepository.DatabaseTime` | メソッド | DB の今の時刻を返す |
 
 ### [log_row.go](../../../logger/src/repository/log_row.go)
 
@@ -184,9 +210,46 @@ logger が使う DB の操作を持つ
 | `logColumns.TableName` | メソッド | 書くテーブルの名前を返す(列を書くサービスの確認が、この型を logger の書く表として読む) |
 | `literal` | 関数 | 値の並びを PostgreSQL の配列の文字列表現にする |
 
+### [partitioned_table.go](../../../logger/src/repository/partitioned_table.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `PartitionedTable` | 構造体 | 日ごと(UTC)のパーティションに分けた表の、子の表と古い行の片付けを持つ |
+| `NewPartitionedTable` | 関数 | PartitionedTable を作る |
+| `PartitionedTable.TableName` | メソッド | 親の表の名前を返す |
+| `PartitionedTable.isMissingPartition` | メソッド | エラーが「行の日のパーティションが無い」ことかを返す |
+| `PartitionedTable.EnsurePartitions` | メソッド | 日ごとの子の表を、無いものだけ作る |
+| `PartitionedTable.limitLockWait` | メソッド | このトランザクションの、ロックを待つ上限を決める |
+| `PartitionedTable.ListPartitions` | メソッド | 子の表のうち、名前が日の形(&lt;表&gt;_YYYYMMDD)のものの日を返す |
+| `PartitionedTable.DropPartition` | メソッド | 日の子の表を丸ごと捨てる |
+| `PartitionedTable.OrphanedTenants` | メソッド | この表にあって tenants に無い Tenant の ID を返す |
+| `PartitionedTable.DeleteTenantLogs` | メソッド | Tenant のログを limit 行まで消し、消した行の数を返す |
+| `PartitionedTable.DatabaseTime` | メソッド | DB の今の時刻を返す |
+
 ## logger/src/service
 
 logger の手順を組み立てる
+
+### [access.go](../../../logger/src/service/access.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `AccessWriter` | interface | アクセスログをまとめて書き、Route の持ち主を読む(repository.AccessRepository) |
+| `AccessService` | 構造体 | 入口から届いたアクセスログを検証して書く |
+| `NewAccessService` | 関数 | AccessService を作る |
+| `AccessService.Ingest` | メソッド | 受け取ったものを検証し、通ったものを1回で書く |
+| `AccessService.owned` | メソッド | DB にある Route のものだけを、持ち主を入れて返す |
+| `AccessService.write` | メソッド | 書く |
+
+### [access_limiter.go](../../../logger/src/service/access_limiter.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `AccessLimiter` | 構造体 | 1 つの Route が 1 分に残せるアクセスログの数を抑える |
+| `minuteCount` | 構造体 | ある 1 分の、Route ごとの数 |
+| `NewAccessLimiter` | 関数 | AccessLimiter を作る |
+| `AccessLimiter.Reserve` | メソッド | 上限に収まるものだけを、順番のまま返し、数に入れる |
+| `AccessLimiter.Release` | メソッド | 書けなかったものを数から戻す(送り直されたとき、二重に数えないため) |
 
 ### [auth.go](../../../logger/src/service/auth.go)
 
@@ -207,8 +270,8 @@ logger の手順を組み立てる
 | `IngestService.Ingest` | メソッド | 受け取った行を検証し、通ったものを1回で書く |
 | `IngestService.build` | メソッド | 1件ずつ検証する |
 | `IngestService.write` | メソッド | 書く |
-| `IngestService.missingDays` | メソッド | 書く行の日のうち、いま作ってよい日(保存期間の中)を、重複なしで返す |
 | `oldest` | 関数 | 行のうち、いちばん古い時刻を返す |
+| `times` | 関数 | 行の時刻を並べて返す |
 
 ### [maintenance.go](../../../logger/src/service/maintenance.go)
 
@@ -227,6 +290,7 @@ logger の手順を組み立てる
 | `NewOrphanStep` | 関数 | OrphanStep を作る |
 | `OrphanStep.Name` | メソッド | 仕事の名前を返す |
 | `OrphanStep.Run` | メソッド | tenants に無い Tenant のログを、消し終わるか、時間の上限になるまで消す |
+| `cleanOrphans` | 関数 | 1つの表から、消えた Tenant のログを消す |
 
 ### [metrics.go](../../../logger/src/service/metrics.go)
 

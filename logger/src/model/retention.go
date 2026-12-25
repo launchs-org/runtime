@@ -45,3 +45,19 @@ func (retention Retention) Expired(day Day, now time.Time) bool {
 func (retention Retention) Keeps(day Day, now time.Time) bool {
 	return !retention.Expired(day, now) && !day.Start().After(now.Add(maxFutureSkew))
 }
+
+// MissingDays は、書く行の時刻の日のうち、いま作ってよい日(保存期間の中)を、重複なしで返す。
+// 期間を過ぎた日を作ると、捨てたはずのパーティションが戻ってしまうため、ここで除く。
+func (retention Retention) MissingDays(moments []time.Time, now time.Time) []Day {
+	seen := map[Day]bool{}
+	var days []Day
+	for _, moment := range moments {
+		day := NewDay(moment)
+		if seen[day] || !retention.Keeps(day, now) {
+			continue
+		}
+		seen[day] = true
+		days = append(days, day)
+	}
+	return days
+}

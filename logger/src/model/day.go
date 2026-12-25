@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// partitionPrefix は、日ごとの子の表の名前の先頭。
-const partitionPrefix = "logs_"
-
 // dayLayout は、子の表の名前に入れる日付の書き方。
 const dayLayout = "20060102"
 
@@ -26,10 +23,10 @@ func NewDay(moment time.Time) Day {
 	return Day{start: time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)}
 }
 
-// ParsePartitionName は、子の表の名前から日を読む。`logs_YYYYMMDD` の形だけを受け付け、
+// ParsePartitionName は、table の子の表の名前から日を読む。`<table>_YYYYMMDD` の形だけを受け付け、
 // それ以外の表(手で作ったものなど)を、期限切れとして捨てないようにする。
-func ParsePartitionName(name string) (Day, bool) {
-	suffix, found := strings.CutPrefix(name, partitionPrefix)
+func ParsePartitionName(table, name string) (Day, bool) {
+	suffix, found := strings.CutPrefix(name, table+"_")
 	if !found {
 		return Day{}, false
 	}
@@ -41,9 +38,9 @@ func ParsePartitionName(name string) (Day, bool) {
 	return NewDay(parsed), true
 }
 
-// Name は、子の表の名前(logs_YYYYMMDD)を返す。
-func (day Day) Name() string {
-	return partitionPrefix + day.start.Format(dayLayout)
+// PartitionName は、table の、この日の子の表の名前(logs_YYYYMMDD など)を返す。
+func (day Day) PartitionName(table string) string {
+	return table + "_" + day.String()
 }
 
 // Start はその日の始まり(含む)を返す。
@@ -68,9 +65,9 @@ func (day Day) RangeSQL() (from, to string) {
 	return day.start.Format(layout), day.End().Format(layout)
 }
 
-// String は子の表の名前を返す(ログ用)。
+// String は、日付(YYYYMMDD)を返す。
 func (day Day) String() string {
-	return day.Name()
+	return day.start.Format(dayLayout)
 }
 
 // ErrPartitionMissing は、行の日のパーティション(子の表)がまだ無いことを表す。

@@ -1,6 +1,6 @@
 # 運用
 
-最終更新: 2026-12-25 16:33 JST
+最終更新: 2026-12-25 17:27 JST
 
 実行基盤を動かす人のための手順。2026-12-21 時点の設計で、まだ実装していないものを含む。
 
@@ -74,6 +74,8 @@ Longhorn の namespace も外すとよい。共有の Volume のために Longho
 - logger と Fluent Bit の間の鍵(`LOGGER_INGEST_KEY`)は、両方に同じ値を渡す。**食い違うと、logger は 401 を返し、Fluent Bit は 4xx を送り直さずに捨てるので、ログが黙って失われる**(logger には、断った数の警告が 1 分に 1 回出る)。
 - 鍵を入れ替える順番は、**Fluent Bit を止める → logger を新しい鍵で起動する → Fluent Bit を新しい鍵で起動する**。止めている間のログは、ノードのファイルに残り、起動後に読む(logger を先に入れ替えると、古い鍵の Fluent Bit が送る間、ログが捨てられる)。入れ替えた後に、`launchs.logger.lines.received` が増えていることを確かめる。
 - logger に書けない間(5xx、通信の失敗)は、Fluent Bit が各ノードのディスクに溜めて(上限 256MB)送り直す。上限を超えると古いものから捨てる。上限(256MB)は、ノードの全コンテナの合計で、ラベルなども一緒に溜めるので、元のログの量では 70〜80MB ほど。ログを大量に出す Workload が 1 つあると、同じノードの他の Tenant の分も押し出される。
+- アクセスログは、Ingress コントローラーが Traefik のときだけ集まる。Traefik に `--accesslog=true`、`--accesslog.format=json`、`--accesslog.fields.queryparameters.defaultmode=drop`、`--accesslog.fields.headers.defaultmode=drop` を付け(例: `deploy/talos/infra/traefik.yaml`)、そのログのファイルの場所を、Fluent Bit の環境変数 `ACCESS_LOG_PATH` で渡す。Traefik 3.7 で確かめた。
+- 接続元の IP は、Traefik に直接つないできた相手になる。前に中継(cloudflared など)を置くときは、Traefik の `--entryPoints.web.forwardedHeaders.trustedIPs` と、logger の `ACCESS_LOG_PROXY_CIDRS` の両方に、**中継の範囲だけ**を入れる。利用者のコンテナが Traefik に直接届く範囲を入れると、接続元を偽れる。
 - ログの量に Tenant ごとの上限は無い。ログの多い Workload があると、DB とディスクを使い切り、実行基盤の全体に影響する。**DB の大きさと `logs` のパーティションの大きさを見張る**。足りなくなりそうなら、`LOG_RETENTION_DAYS` を減らす(次の片付けで古い日が捨てられる)。
 - `pg_dump` は、実行している間、`logs` の親の表にロックを持つので、その間はパーティションの作成と削除ができない(logger は短い待ちで諦め、次の回に回す。受け取りは、パーティションがある日の分なら止まらない)。`pg_dump` が長く続くと、追尾も遅れる(下)。
 - 各ノードで、inotify の `max_user_instances` が小さい(既定 128)と、多数の Pod が動くノードで Fluent Bit がファイルを監視できず、ログを集められなくなる。足りなければ `fs.inotify.max_user_instances` を増やす(例: 512)。

@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-25 16:33 JST
+最終更新: 2026-12-25 17:27 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -220,6 +220,17 @@ runner は、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に分�
 - CPU は、累計の差を時間で割って出す。瞬間の値だと、読む間の山を見逃すため。前の値はメモリに持つだけなので、リーダーが替わると、最初の 1 回は書かない。
 - kubelet の証明書は、API サーバーと同じ CA で確かめる。違う CA なら `KUBELET_CA_FILE`、検証用のクラスタで確かめられないときだけ `KUBELET_INSECURE_TLS=true`。
 - API(`GET /workloads/{id}/usage`)は、24 時間以内なら `usage_samples`、それより前からなら `usage_minutes` を読む。30 秒(まとめからは 1 分)の枠ごとに Instance の値を足してから、点の間隔でまとめる。先に長い間隔でまとめると、入れ替わった Instance まで足されるため。値のそろわない直前の枠は返さない。
+
+## アクセスログ(段階 13b)
+
+- 流れは、Traefik の標準のアクセスログ(JSON)→ Fluent Bit → logger の `POST /ingest/access` → `access_logs` → runner の `GET /routes/{id}/access-logs`。自作のプラグインは使わない(全部の通信が通る所なので、不具合が全サイトに及ぶため)。
+- `POST /ingest/access` は、入口の種類によらない形(`route_name`、`tenant_name`、`time`、`method`、`host`、`path`、`status`、`duration_nanos`、`sent_bytes`、`client`)で受ける。Traefik の項目名を知っているのは `fluent-bit/fluent-bit.yaml` だけなので、入口を替えるときは、そこだけを直す。
+- どの Route のものかは、Ingress の名前(`r-<ID>`)で決める。DB に無い Route と、Tenant の合わないものは捨てる。
+- 秘密の値を残さないよう、クエリとヘッダーは Traefik が出さず、logger も `?` から後ろを切る。
+- 1 つの Route が 1 分(アクセスの時刻)に残せる数は `ACCESS_LOG_LIMIT_PER_MINUTE`(既定 6000)。超えた分は捨て、捨てた数は、メトリクス `launchs.logger.access.lines.dropped` の `rate_limited` に出る。数は logger ごとに持つので、2 台なら全体では 2 倍まで通る。
+- 同時に処理する本文の数(`IngestGate`)は、コンテナのログと共用する。DB の接続とメモリは全体で1つのため。
+- 日ごとの表の作成と片付けは、`repository.PartitionedTable` を、`logs` と `access_logs` が共用する。
+- 1 行が 16KiB を超えるもの(とても長い URL)は、コンテナランタイムが行を分けるので読めず、残らない。
 
 ## Route(段階 6)
 

@@ -37,6 +37,9 @@ parsers:
     regex: '^(?<time>[^ ]+) (?<stream>stdout|stderr) (?<logtag>[^ ]*) (?<log>.*)$'
     time_key: time
     time_format: '%Y-%m-%dT%H:%M:%S.%L%z'
+  # Traefik のアクセスログ(1 行の JSON)。時刻は、中の StartUTC をそのまま使うので、ここでは読まない
+  - name: access_json
+    format: json
 
 pipeline:
   inputs:
@@ -58,8 +61,61 @@ pipeline:
       # 溜める先はノードのディスク。メモリが一杯になっても、読むのを止めずにディスクに溜める
       storage.type: filesystem
       mem_buf_limit: 32MB
+    # Route の入口(Traefik)のアクセスログ。場所は環境で違うので、DaemonSet の環境変数で渡す。
+    # Tenant の Pod のファイル(名前に _t-<ID>_ が入る)には当たらないので、利用者が偽の行を混ぜることはできない
+    - name: tail
+      path: ${ACCESS_LOG_PATH}
+      tag: access.*
+      parser: cri_line
+      db: /var/lib/fluent-bit/tail-access.db
+      db.sync: normal
+      read_from_head: true
+      buffer_max_size: 256k
+      refresh_interval: 5
+      storage.type: filesystem
+      mem_buf_limit: 16MB
 
   filters:
+    # アクセスログを、logger の共通の形(POST /ingest/access)にする。Traefik の項目の名前を知っているのは、ここだけ。
+    # 入口を別のものに替えるときは、ここだけを直す。
+    # A1. 本文の JSON を取り出す。Traefik 自身のログ(JSON でない行)と、長すぎて分かれた行は、読めずにそのまま残り、A2 で捨てる
+    - name: parser
+      match: access.*
+      key_name: log
+      parser: access_json
+      reserve_data: false
+    # A2. 実行基盤の Route(名前が r- で始まる Ingress)に当たったものだけを残す
+    - name: grep
+      match: access.*
+      regex: KubernetesIngressName ^r-
+    # A3. 共通の形の名前にする。Traefik の行にも time があるので、上書きする(hard_rename)
+    - name: modify
+      match: access.*
+      hard_rename:
+        - StartUTC time
+        - KubernetesIngressName route_name
+        - KubernetesIngressNamespace tenant_name
+        - RequestMethod method
+        - RequestHost host
+        - RequestPath path
+        - DownstreamStatus status
+        - Duration duration_nanos
+        - DownstreamContentSize sent_bytes
+        - ClientHost client
+    # A4. 共通の形の項目だけを残す(ヘッダーなどは、もし出ていても送らない)
+    - name: record_modifier
+      match: access.*
+      allowlist_key:
+        - time
+        - route_name
+        - tenant_name
+        - method
+        - host
+        - path
+        - status
+        - duration_nanos
+        - sent_bytes
+        - client
     # Pod のラベルを付ける。利用者のログの中身や注釈で、集め方を変えられないよう、
     # merge_log、k8s-logging.parser、k8s-logging.exclude は使わない(いずれも既定は off。ここで明示する)
     - name: kubernetes
@@ -137,3 +193,14 @@ pipeline:
       # logger に届くまで、再送をやめない(溜める上限は下の storage.total_limit_size)
       retry_limit: no_limits
       storage.total_limit_size: 256M
+    # アクセスログ。時刻は項目の time に入っているので、Fluent Bit の時刻は付けない
+    - name: http
+      match: access.*
+      host: ${LOGGER_HOST}
+      port: ${LOGGER_PORT}
+      uri: /ingest/access
+      format: json
+      json_date_key: false
+      header: Authorization Bearer ${LOGGER_INGEST_KEY}
+      retry_limit: no_limits
+      storage.total_limit_size: 128M

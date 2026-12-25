@@ -62,7 +62,8 @@ func send(handler http.Handler, method, path, token, body string) *httptest.Resp
 
 // newTestRouter は、偽物をつないだルーターを作る。
 func newTestRouter(ingester *fakeIngester, pinger fakePinger) http.Handler {
-	return NewRouter(NewHealthController(pinger), NewIngestController(fakeAuthenticator{}, ingester, NewRefusalWarner(time.Now)))
+	return NewRouter(NewHealthController(pinger), NewIngestController[model.RawEntry](fakeAuthenticator{}, ingester, NewIngestGate(), NewRefusalWarner(time.Now)),
+		NewIngestController[model.RawAccess](fakeAuthenticator{}, &fakeAccessIngester{}, NewIngestGate(), NewRefusalWarner(time.Now)))
 }
 
 // TestIngestController_Auth は、鍵が無いか違えば 401 で、本文を読まず、書きもしないことを確かめる。
@@ -151,17 +152,17 @@ func TestIngestController_BodyReadFailure(test *testing.T) {
 // TestIngestController_Busy は、同時に処理する本文が上限に達していて、待っても空かなければ、本文を読まずに 503 を返し、終われば受け付けることを確かめる。
 func TestIngestController_Busy(test *testing.T) {
 	ingester := &fakeIngester{}
-	ctrl := NewIngestController(fakeAuthenticator{}, ingester, NewRefusalWarner(time.Now))
-	ctrl.wait = 10 * time.Millisecond
+	ctrl := NewIngestController[model.RawEntry](fakeAuthenticator{}, ingester, NewIngestGate(), NewRefusalWarner(time.Now))
+	ctrl.gate.wait = 10 * time.Millisecond
 	for range maxConcurrentIngests {
-		ctrl.slots <- struct{}{}
+		ctrl.gate.slots <- struct{}{}
 	}
-	handler := NewRouter(NewHealthController(fakePinger{}), ctrl)
+	handler := NewRouter(NewHealthController(fakePinger{}), ctrl, nil)
 	recorder := send(handler, http.MethodPost, "/ingest", testKey, `[{"message":"a"}]`)
 	if recorder.Code != http.StatusServiceUnavailable || ingester.calls != 0 || recorder.Header().Get("Retry-After") == "" {
 		test.Fatalf("503 と Retry-After で、書かないはずが %d、%d 回でした", recorder.Code, ingester.calls)
 	}
-	<-ctrl.slots
+	<-ctrl.gate.slots
 	if recorder := send(handler, http.MethodPost, "/ingest", testKey, `[{"message":"a"}]`); recorder.Code != http.StatusOK {
 		test.Errorf("空きができたら 200 のはずが %d でした", recorder.Code)
 	}
@@ -172,26 +173,26 @@ func TestIngestController_Busy(test *testing.T) {
 func TestIngestController_Waits(test *testing.T) {
 	synctest.Test(test, func(test *testing.T) {
 		ingester := &fakeIngester{}
-		ctrl := NewIngestController(fakeAuthenticator{}, ingester, NewRefusalWarner(time.Now))
+		ctrl := NewIngestController[model.RawEntry](fakeAuthenticator{}, ingester, NewIngestGate(), NewRefusalWarner(time.Now))
 		for range maxConcurrentIngests {
-			ctrl.slots <- struct{}{}
+			ctrl.gate.slots <- struct{}{}
 		}
-		handler := NewRouter(NewHealthController(fakePinger{}), ctrl)
+		handler := NewRouter(NewHealthController(fakePinger{}), ctrl, nil)
 		codes := make(chan int, 1)
 		go func() { codes <- send(handler, http.MethodPost, "/ingest", testKey, `[{"message":"a"}]`).Code }()
 		time.Sleep(ingestWait - time.Second)
 		synctest.Wait()
-		if ingester.calls != 0 || len(ctrl.waiting) != 1 {
-			test.Fatalf("枠が空くまで待つはずが、%d 回書き、%d 個が待っていました", ingester.calls, len(ctrl.waiting))
+		if ingester.calls != 0 || len(ctrl.gate.waiting) != 1 {
+			test.Fatalf("枠が空くまで待つはずが、%d 回書き、%d 個が待っていました", ingester.calls, len(ctrl.gate.waiting))
 		}
-		<-ctrl.slots
-		if code := <-codes; code != http.StatusOK || ingester.calls != 1 || len(ctrl.waiting) != 0 || len(ctrl.slots) != maxConcurrentIngests-1 {
-			test.Errorf("空いたら 200 で、枠を返すはずが %d、%d 回、待ち %d、使用中 %d でした", code, ingester.calls, len(ctrl.waiting), len(ctrl.slots))
+		<-ctrl.gate.slots
+		if code := <-codes; code != http.StatusOK || ingester.calls != 1 || len(ctrl.gate.waiting) != 0 || len(ctrl.gate.slots) != maxConcurrentIngests-1 {
+			test.Errorf("空いたら 200 で、枠を返すはずが %d、%d 回、待ち %d、使用中 %d でした", code, ingester.calls, len(ctrl.gate.waiting), len(ctrl.gate.slots))
 		}
 
-		ctrl.slots <- struct{}{}
+		ctrl.gate.slots <- struct{}{}
 		for range maxWaitingIngests {
-			ctrl.waiting <- struct{}{}
+			ctrl.gate.waiting <- struct{}{}
 		}
 		started := time.Now()
 		if code := send(handler, http.MethodPost, "/ingest", testKey, `[]`).Code; code != http.StatusServiceUnavailable || time.Since(started) != 0 {
@@ -207,7 +208,7 @@ func TestDecodeEntries_NoUpfrontAllocation(test *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	raws, malformed, err := decodeEntries(strings.NewReader(body))
+	raws, malformed, err := decodeEntries[model.RawEntry](strings.NewReader(body))
 	runtime.GC()
 	runtime.ReadMemStats(&after)
 	if err != nil || malformed != 2_000_001 || len(raws) != 0 {

@@ -23,12 +23,12 @@ PaaS の画面で、Workload ごとの CPU とメモリの使用量と、Route �
 | 使用量の API | `GET /api/v1/workloads/{id}/usage?since=&until=&step=`。`step` ごとの平均と最大を、Instance の合計で返す。割り当て(Spec の CPU とメモリ)も返す。CPU は確保した量で上限ではないので、使用量が超えることがある。点は 1 回 500 個まで |
 | アクセスログをどこから取るか | kubelet からは取れない(HTTP の要求を見ていない)。入口の Traefik が JSON で出し、今ある Fluent Bit → logger の道で集める。watcher は関わらない |
 | Traefik での出し方 | 標準のアクセスログを使い、v2 のような自作のプラグインは作らない(2026-12-25 に利用者が決定)。プラグインは全部の通信が通る所で動き、不具合が全サイトに及ぶため。件数や応答時間の集計は、保存した行から作る |
-| 本当の接続元の IP | Cloudflare の後ろでは、つないでくるのは cloudflared なので、Traefik の `forwardedHeaders.trustedIPs` で cloudflared の範囲だけを信用する。信用しない所から来た `X-Forwarded-For` は使わない。利用者が前に足した偽の値を拾わないよう、信用できる最後の値を使う。最初に本物の Traefik で確かめ、だめなら、IP を整える所だけ v2 のプラグイン(`launchs-edge`)を使う |
+| 本当の接続元の IP | Cloudflare の後ろでは、つないでくるのは cloudflared なので、Traefik の `forwardedHeaders.trustedIPs` で cloudflared の範囲だけを信用する。信用しない所から来た `X-Forwarded-For` は使わない。利用者が前に足した偽の値を拾わないよう、信用できる最後の値を使う。最初に本物の Traefik で確かめ、だめなら、IP を整える所だけ v2 のプラグイン(`launchs-edge`)を使う。確かめた結果(2026-12-25、Traefik 3.7.17): 信用しない所からの `X-Forwarded-For` は無視され、`ClientHost` は直接つないできた相手になる。信用する所からなら `ClientHost` にヘッダーの並び全体(`6.6.6.6, 203.0.113.9`)が入るので、logger が、後ろから見て、自分たちの中継(`ACCESS_LOG_PROXY_CIDRS`)でない最初の 1 つを取る。標準の設定で足りるので、プラグインは要らない |
 | アクセスログの抽象化 | logger の受け口 `POST /ingest/access` は、共通の形(Route の ID、時刻、メソッド、パス、番号、応答時間、大きさ、接続元)だけを受ける。Traefik の項目名から直すのは Fluent Bit の設定の中だけ。入口を別のものに替えても、logger から後ろは変えない |
-| どの Route のものか | Traefik の `RouterName` に入る Ingress の名前(Route の ID から作っている)から決める。logger は、DB に無い Route の行を捨てる |
-| 残さないもの | クエリ文字列(`?` の後ろ)、ヘッダー、Cookie。URL にトークンやパスワードが入ることがあるため。v2 はクエリも残していた |
+| どの Route のものか | JSON の `KubernetesIngressName`(`r-<Route の ID>`)と `KubernetesIngressNamespace` から決める(Traefik 3.7.17 で確かめた。`RouterName` はホスト名がつながっていて、切り分けにくい)。logger は、DB に無い Route の行と、どの Route にも当たらなかった行を捨てる |
+| 残さないもの | クエリ文字列(`?` の後ろ)、ヘッダー、Cookie。URL にトークンやパスワードが入ることがあるため。v2 はクエリも残していた。Traefik の `accesslog.fields.queryparameters.defaultmode=drop` で、出す前に落とす(確かめた)。logger でも `?` から後ろを切る |
 | 接続元の IP | 残す(v2 と同じ)。環境変数 `ACCESS_LOG_CLIENT_IP=false` で残さなくできる |
-| 保存の期間と量 | 新しい表 `access_logs`(日ごとのパーティション)。書くのは logger だけ。期間は 7 日(`ACCESS_LOG_RETENTION_DAYS`)。1 つの Route が 1 分に 6000 行を超えたら、超えた分は捨て、捨てた数を残す |
+| 保存の期間と量 | 新しい表 `access_logs`(日ごとのパーティション)。書くのは logger だけ。期間は 7 日(`ACCESS_LOG_RETENTION_DAYS`)。1 つの Route が 1 分に 6000 行を超えたら、超えた分は捨て、捨てた数はメトリクスに出す |
 | アクセスログの API | `GET /api/v1/routes/{id}/access-logs`。新しい順。`since`、`until`、`status`(2xx など)、`path`(前方一致)、`limit`、`cursor` |
 | Workload の鍵 | どちらの API も、Workload の鍵では使えない(既定の拒否のまま) |
 

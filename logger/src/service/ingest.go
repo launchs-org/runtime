@@ -96,7 +96,7 @@ func (svc *IngestService) write(ctx context.Context, entries []model.Entry, now 
 	started := svc.now()
 	err := svc.store.Insert(ctx, entries)
 	if errors.Is(err, model.ErrPartitionMissing) {
-		if err = svc.store.EnsurePartitions(ctx, svc.missingDays(entries, now)); err == nil {
+		if err = svc.store.EnsurePartitions(ctx, svc.retain.MissingDays(times(entries), now)); err == nil {
 			err = svc.store.Insert(ctx, entries)
 		}
 	}
@@ -108,22 +108,6 @@ func (svc *IngestService) write(ctx context.Context, entries []model.Entry, now 
 	return nil
 }
 
-// missingDays は、書く行の日のうち、いま作ってよい日(保存期間の中)を、重複なしで返す。
-// 期間を過ぎた日を作ると、捨てたはずのパーティションが戻ってしまうため、ここで除く。
-func (svc *IngestService) missingDays(entries []model.Entry, now time.Time) []model.Day {
-	seen := map[model.Day]bool{}
-	var days []model.Day
-	for _, entry := range entries {
-		day := model.NewDay(entry.Time)
-		if seen[day] || !svc.retain.Keeps(day, now) {
-			continue
-		}
-		seen[day] = true
-		days = append(days, day)
-	}
-	return days
-}
-
 // oldest は、行のうち、いちばん古い時刻を返す。
 func oldest(entries []model.Entry) time.Time {
 	first := entries[0].Time
@@ -133,4 +117,13 @@ func oldest(entries []model.Entry) time.Time {
 		}
 	}
 	return first
+}
+
+// times は、行の時刻を並べて返す。
+func times(entries []model.Entry) []time.Time {
+	moments := make([]time.Time, 0, len(entries))
+	for _, entry := range entries {
+		moments = append(moments, entry.Time)
+	}
+	return moments
 }
