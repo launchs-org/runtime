@@ -123,7 +123,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | `stop_grace_seconds` | 止めるときに、処理中の仕事を終えるまで待つ秒数。既定 30 秒、最大 300 秒 |
 | `image_pull_auth` | 非公開レジストリの認証情報 `{username, password}`。秘密の値と同じく読み出せない。実装は後 |
 | `health_check` | `readiness` と `liveness`。Kubernetes(kubelet)が実行し、watcher が結果を読む |
-| `mounts` | `[{volume, path, read_only}]`。volume は Volume の name で指す |
+| `mounts` | `[{volume, path, read_only}]`。volume は Volume の name で指す。path は重複できないが、mounts どうしは入れ子にできる(`/home/project` の中の `/home/project/data` に別の Volume)。files との重なりは 400 |
 | `api_permissions` | この Workload が実行基盤の API でできること(例: 同じ Tenant の Workload `api` の台数を変える)。「実行基盤の API の認証」の節を参照 |
 | `deploy_timeout_seconds` | `long_running` だけ。反映を待つ時間。過ぎても準備ができなければ失敗とする。既定は 5 分 |
 | `retries` | `job` だけ。失敗したときにやり直す回数。既定は 3 |

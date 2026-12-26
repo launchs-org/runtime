@@ -46,14 +46,13 @@ func (mount Mount) Path() string { return mount.path }
 // ReadOnly は、読み取り専用かを返す。
 func (mount Mount) ReadOnly() bool { return mount.readOnly }
 
-// newMounts は、mounts を確かめて作る。path は files と同じ決まりで、mounts どうしと files との重なりも断る。
+// newMounts は、mounts を確かめて作る。path の決まりは files と同じで、files との重なりは断る。
+// mounts どうしは、同じ path だけを断り、入れ子は許す(/home/project の中の /home/project/data に、別の Volume をつなげる)。
 func newMounts(list *problemList, prefix string, inputs []MountInput, files []File) []Mount {
 	if len(inputs) > maxMounts {
 		list.Add(prefix, fmt.Sprintf("%d 個までにしてください", maxMounts))
 		return nil
 	}
-	// 重なりの確認は files と同じなので、置いた場所を File の並びにして使い回す
-	taken := slices.Clone(files)
 	mounts := make([]Mount, 0, len(inputs))
 	for index, input := range inputs {
 		field := fmt.Sprintf("%s[%d]", prefix, index)
@@ -65,16 +64,25 @@ func newMounts(list *problemList, prefix string, inputs []MountInput, files []Fi
 		if message := filePathProblem(input.Path); message != "" {
 			list.Add(field+".path", message)
 			valid = false
-		} else if conflict := findPathConflict(taken, input.Path); conflict != "" {
+		} else if conflict := findMountConflict(files, mounts, input.Path); conflict != "" {
 			list.Add(field+".path", conflict)
 			valid = false
 		}
 		if valid {
-			taken = append(taken, File{path: input.Path})
 			mounts = append(mounts, Mount{volume: input.Volume, path: input.Path, readOnly: input.ReadOnly})
 		}
 	}
 	return mounts
+}
+
+// findMountConflict は、つなぎ先が、files か、他の mount とぶつかる理由を返す。ぶつからなければ空。
+func findMountConflict(files []File, mounts []Mount, candidate string) string {
+	for _, mount := range mounts {
+		if mount.path == candidate {
+			return "同じ path の指定があります"
+		}
+	}
+	return findPathConflict(files, candidate)
 }
 
 // Mounts は mounts の一覧を返す。

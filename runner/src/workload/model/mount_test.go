@@ -25,7 +25,9 @@ func TestSpec_Mounts(test *testing.T) {
 		{"/ そのもの", SpecInput{Mounts: []MountInput{mount("data", "/")}}, "mounts[0].path"},
 		{"..", SpecInput{Mounts: []MountInput{mount("data", "/a/../b")}}, "mounts[0].path"},
 		{"同じ path", SpecInput{Mounts: []MountInput{mount("data", "/a"), mount("logs", "/a")}}, "mounts[1].path"},
-		{"中に置く", SpecInput{Mounts: []MountInput{mount("data", "/a"), mount("logs", "/a/b")}}, "mounts[1].path"},
+		{"mount の中に mount", SpecInput{Mounts: []MountInput{mount("data", "/a"), mount("logs", "/a/b")}}, ""},
+		{"親を後から指定", SpecInput{Mounts: []MountInput{mount("logs", "/a/b"), mount("data", "/a")}}, ""},
+		{"files の下に mount", SpecInput{Files: []FileInput{{Path: "/a", Content: plain("x")}}, Mounts: []MountInput{mount("data", "/a/b")}}, "mounts[0].path"},
 		{"files と重なる", SpecInput{Files: []FileInput{{Path: "/a/conf", Content: plain("x")}}, Mounts: []MountInput{mount("data", "/a")}}, "mounts[0].path"},
 		{"11 個", SpecInput{Mounts: many}, "mounts"},
 	}
