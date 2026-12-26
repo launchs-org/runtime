@@ -131,7 +131,7 @@ func findPathConflict(files []File, candidate string) string {
 		case file.path == candidate:
 			return "同じ path の指定があります"
 		case strings.HasPrefix(candidate, file.path+"/"):
-			return file.path + " の中には置けません(files と mounts の path は重ねられません)"
+			return file.path + " の中には置けません(ファイルとは重ねられません)"
 		case strings.HasPrefix(file.path, candidate+"/"):
 			return candidate + " は、他の指定の親の場所です"
 		}
