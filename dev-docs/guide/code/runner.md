@@ -2,7 +2,7 @@
 
 # runner のコード
 
-最終更新: 2026-12-25 17:39 JST
+最終更新: 2026-12-27 02:52 JST
 
 [← コードの索引](README.md)
 
@@ -296,6 +296,7 @@ API を呼んだのが誰で、何をしてよいか(呼び出し元と権限)�
 | `ImageRef.String` | メソッド | 文字列を返す |
 | `ImageDigest` | 型 | レジストリに問い合わせて固定した、digest 付きのイメージ(repo@sha256:...) |
 | `ImageDigest.String` | メソッド | 文字列を返す |
+| `RegistryAuth` | 構造体 | 非公開のレジストリからイメージを取る認証情報(Spec の image_pull_auth) |
 
 ### [input.go](../../../runner/src/base/rule/input.go)
 
@@ -697,6 +698,9 @@ logger が書いた logs テーブルを読む
 | `Client` | 構造体 | レジストリに問い合わせて、イメージを digest に固定する |
 | `NewClient` | 関数 | Client を作る |
 | `Client.Resolve` | メソッド | イメージを digest に固定した形(docker.io/library/nginx@sha256:...)にして返す |
+| `Client.authOptions` | メソッド | 認証情報を使う問い合わせの設定を返す |
+| `httpsOnlyAuth` | 構造体 | Authorization の付いた要求を、https でしか送らない通信路 |
+| `httpsOnlyAuth.RoundTrip` | メソッド | 認証の付いた平文の要求を断り、それ以外を inner に渡す |
 | `parseReference` | 関数 | イメージの書き方を、2つの読み方で確かめる |
 | `pinned` | 関数 | レジストリの名前とリポジトリの名前に digest を付けた形にする |
 | `classify` | 関数 | レジストリの失敗を、API で区別するエラーにする |
@@ -1168,6 +1172,30 @@ Workload、Spec、Instance の API の入出力を担当する
 | `instanceResponse` | 構造体 | Instance の応答(runner/docs/openapi.yaml の Instance) |
 | `newInstanceResponse` | 関数 | Instance を応答の形にする |
 
+### [pipeline.go](../../../runner/src/workload/controller/pipeline.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `PipelineService` | interface | controller が必要とするパイプラインの手順(service.PipelineService が満たす) |
+| `PipelineController` | 構造体 | パイプラインの API を担当する |
+| `NewPipelineController` | 関数 | PipelineController を作る |
+| `PipelineController.Routes` | メソッド | パイプラインの API の一覧を返す |
+| `workspaceRequest` | 構造体 | 要求の workspace |
+| `pipelineStepRequest` | 構造体 | 要求の1つの step |
+| `createPipelineRequest` | 構造体 | POST /api/v1/tenants/{tenant_id}/pipelines の本文 |
+| `createPipelineRequest.input` | メソッド | 要求を model の入力にする |
+| `workspaceResponse` | 構造体 | 応答の workspace |
+| `pipelineStepResponse` | 構造体 | 応答の1つの step |
+| `pipelineResponse` | 構造体 | パイプラインの応答(runner/docs/openapi.yaml の Pipeline) |
+| `timeText` | 関数 | 時刻を応答の形にする |
+| `newPipelineResponse` | 関数 | パイプラインを応答の形にする |
+| `pipelineIDFrom` | 関数 | パスの pipeline_id を読む |
+| `PipelineController.create` | メソッド | POST /api/v1/tenants/{tenant_id}/pipelines |
+| `PipelineController.get` | メソッド | GET /api/v1/pipelines/{pipeline_id} |
+| `PipelineController.list` | メソッド | GET /api/v1/tenants/{tenant_id}/pipelines |
+| `PipelineController.remove` | メソッド | DELETE /api/v1/pipelines/{pipeline_id} |
+| `writePipelineError` | 関数 | パイプラインに関わるエラーを HTTP の番号とエラーの形にする |
+
 ### [rollback.go](../../../runner/src/workload/controller/rollback.go)
 
 | 名前 | 種類 | 何をするか |
@@ -1227,6 +1255,8 @@ Workload、Spec、Instance の API の入出力を担当する
 | `healthCheckRequest` | 構造体 | 要求のヘルスチェック |
 | `healthCheckRequest.input` | メソッド | 要求のヘルスチェックを model の入力にする |
 | `probeRequest.input` | メソッド | 要求の確認を model の入力にする |
+| `imagePullAuthRequest` | 構造体 | 要求の image_pull_auth |
+| `imagePullAuthRequest.input` | メソッド | 要求の認証情報を model の入力にする |
 | `specRequest` | 構造体 | 要求の Spec |
 | `permissionBody` | 構造体 | api_permissions の1項目 |
 | `specRequest.input` | メソッド | 要求の Spec を model の入力にする |
@@ -1371,6 +1401,47 @@ Workload(Spec、Instance を含む)の値と規則を持つ
 | `NewName` | 関数 | name を確かめて作る |
 | `Name.String` | メソッド | name の文字列を返す |
 
+### [pipeline.go](../../../runner/src/workload/model/pipeline.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `PipelineStatus` | 型 | API で返すパイプラインの状態 |
+| `NewPipelineID` | 関数 | 新しいパイプラインの ID(UUID v7)を発行する |
+| `ParsePipelineID` | 関数 | 文字列をパイプラインの ID として読む |
+| `PipelineRecord` | 構造体 | DB の1行とパイプラインを行き来するための値 |
+| `Pipeline` | 構造体 | job を順番に実行する 1 回分 |
+| `NewPipeline` | 関数 | 受け付けたパイプラインと、その step の Workload を作る |
+| `RestorePipeline` | 関数 | DB から読んだ行と step を、パイプラインに戻す |
+| `Pipeline.Record` | メソッド | DB に書くための値を返す |
+| `Pipeline.Steps` | メソッド | 実行順の step の Workload を返す |
+| `Pipeline.StepName` | メソッド | step の name(Workload の name から、パイプラインの name を除いたもの)を返す |
+| `Pipeline.Status` | メソッド | API で返す状態を決める |
+| `Pipeline.Cursor` | メソッド | このパイプラインを最後に返した一覧の続きの位置を返す |
+| `Pipeline.RequestDelete` | メソッド | 削除を受け付けた印を付ける |
+| `PipelineCursor` | 構造体 | パイプラインの一覧の続きの位置 |
+| `PipelineCursor.Encode` | メソッド | 中身を見せない文字列にする |
+| `DecodePipelineCursor` | 関数 | Encode した文字列を元に戻す |
+| `PipelinePage` | 構造体 | パイプラインの一覧の1ページ分 |
+
+### [pipeline_request.go](../../../runner/src/workload/model/pipeline_request.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `PipelineInput` | 構造体 | API で受け取ったパイプラインの作成の要求 |
+| `WorkspaceInput` | 構造体 | step の間でファイルを渡す Volume の指定 |
+| `PipelineStepInput` | 構造体 | 1つの step |
+| `Workspace` | 構造体 | 確かめ終えた workspace の指定 |
+| `PipelineRequest` | 構造体 | 確かめ終えたパイプラインの作成の要求 |
+| `WorkspaceVolumeName` | 関数 | パイプラインの workspace の Volume の name を返す |
+| `NewPipelineRequest` | 関数 | 作成の要求を確かめて作る |
+| `newWorkspace` | 関数 | workspace の指定を確かめる |
+| `withWorkspace` | 関数 | workspace があれば、step の mounts に足した Spec の入力を返す |
+| `newStepSpec` | 関数 | step の Spec を、workspace の mounts を足して job の Spec として確かめる |
+| `PipelineRequest.ID` | メソッド | パイプラインの ID を返す |
+| `PipelineRequest.Name` | メソッド | パイプラインの name を返す |
+| `PipelineRequest.Workspace` | メソッド | workspace の指定を返す |
+| `PipelineRequest.Steps` | メソッド | 実行順の step(job の Workload の作成の要求)を返す |
+
 ### [port.go](../../../runner/src/workload/model/port.go)
 
 | 名前 | 種類 | 何をするか |
@@ -1383,6 +1454,16 @@ Workload(Spec、Instance を含む)の値と規則を持つ
 | `Port.Protocol` | メソッド | ポートの protocol を返す |
 | `newPorts` | 関数 | ポートの一覧を確かめて作る |
 | `newPort` | 関数 | 1つのポートを確かめる |
+
+### [pull_auth.go](../../../runner/src/workload/model/pull_auth.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `ImagePullAuthInput` | 構造体 | API で受け取った image_pull_auth |
+| `newPullAuth` | 関数 | image_pull_auth を確かめて作る |
+| `Spec.PullAuth` | メソッド | イメージを取る認証情報を返す |
+| `pullAuthSlot` | 関数 | image_pull_auth の password の暗号文を置く場所 |
+| `samePullAuth` | 関数 | 認証情報が同じかを返す |
 
 ### [resources.go](../../../runner/src/workload/model/resources.go)
 
@@ -1413,7 +1494,6 @@ Workload(Spec、Instance を含む)の値と規則を持つ
 | `checkCommand` | 関数 | command と args と、ヘルスチェックの command の確認に、NUL が無いことと、個数と合計の大きさを確かめる |
 | `secondsRange` | 構造体 | 秒数の既定値と、許す範囲 |
 | `pickSeconds` | 関数 | 秒数(や回数)を確かめる |
-| `checkUnsupported` | 関数 | まだ使えない項目が送られたら断る |
 | `Spec.contentBytes` | メソッド | env の value と files の content の、UTF-8 のバイト数の合計を返す(秘密の値も暗号化する前の大きさで数える) |
 | `Spec.Publish` | メソッド | 版とイメージの digest を決めた Spec を返す |
 | `Spec.Version` | メソッド | 版を返す |
@@ -1453,6 +1533,13 @@ Workload(Spec、Instance を含む)の値と規則を持つ
 | `Spec.Retries` | メソッド | job がやり直す回数を返す |
 | `Spec.TimeoutSeconds` | メソッド | job の実行時間の上限を返す |
 
+### [spec_profile.go](../../../runner/src/workload/model/spec_profile.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `newProfile` | 関数 | profile を確かめる |
+| `Spec.Profile` | メソッド | Pod の権限の組を返す |
+
 ### [spec_record.go](../../../runner/src/workload/model/spec_record.go)
 
 | 名前 | 種類 | 何をするか |
@@ -1481,6 +1568,8 @@ Workload(Spec、Instance を含む)の値と規則を持つ
 |---|---|---|
 | `TenantRoom` | 構造体 | Workload を作れるかの判断に要る、Tenant の様子 |
 | `TenantRoom.Admit` | メソッド | この Tenant の中に Workload をもう1つ作ってよいかを決める |
+| `TenantRoom.AdmitSteps` | メソッド | この Tenant の中に、パイプラインの step を adding 個まとめて作ってよいかを決める |
+| `TenantRoom.AdmitWorkspace` | メソッド | sizeGiB の workspace を作ってよいかを決める |
 
 ### [workload.go](../../../runner/src/workload/model/workload.go)
 
@@ -1505,6 +1594,7 @@ Workload(Spec、Instance を含む)の値と規則を持つ
 | `Workload.Reasons` | メソッド | 状態の理由の一覧を返す |
 | `Workload.ReadyCount` | メソッド | 動いている数を返す |
 | `Workload.ExitCode` | メソッド | job の終了コードを返す |
+| `Workload.Output` | メソッド | job のコンテナが終了メッセージに書いた文字列を返す |
 | `Workload.FinishedAt` | メソッド | job が終わった時刻を返す |
 | `Workload.CreatedAt` | メソッド | 作った時刻を返す |
 | `Workload.awaitingObservation` | メソッド | watcher が status を書いた後で、あるべき状態が変わり、まだ見直していないかを返す |
@@ -1533,6 +1623,7 @@ Workload(Spec、Instance を含む)の値と規則を持つ
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Workload.CheckLongRunning` | メソッド | long_running だけの操作ができるかを確かめる |
+| `Workload.CheckDeletable` | メソッド | 単独で削除してよいかを確かめる |
 | `Workload.CheckAcceptsSpecChange` | メソッド | 台数や版を変えてよいかを確かめる |
 
 ### [workload_request.go](../../../runner/src/workload/model/workload_request.go)
@@ -1568,6 +1659,41 @@ runner が使う DB の操作を持つ
 | `readMounts` | 関数 | Spec の版の mounts を path の順に読む |
 | `lockedVolumes` | 関数 | mounts が指す Volume の行を FOR UPDATE でロックする(同時に2つの Workload が、同じ専有のVolume を使わないようにするため) |
 | `checkMounts` | 関数 | Workload が mounts を持ってよいかを確かめる |
+
+### [pipeline.go](../../../runner/src/workload/repository/pipeline.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `pipelineView` | 構造体 | API で返すために読む行 |
+| `PipelineRepository` | 構造体 | runner が使う pipelines テーブルの操作 |
+| `NewPipelineRepository` | 関数 | PipelineRepository を作る |
+| `pipelineQuery` | 関数 | パイプラインを Tenant の状態つきで読む問い合わせ |
+| `pipelineView.record` | メソッド | 読んだ行を model の値にする |
+| `withSteps` | 関数 | 読んだ行に、step の Workload を実行順に付けて、model の値にする |
+| `PipelineRepository.Get` | メソッド | パイプラインと step を読む |
+| `readPipeline` | 関数 | Get の本体 |
+| `PipelineRepository.List` | メソッド | Tenant の中のパイプラインを、作った順に cursor の続きから最大 limit 件読む |
+
+### [pipeline_create.go](../../../runner/src/workload/repository/pipeline_create.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `pipelineRow` | 構造体 | pipelines の行のうち、runner が書く列(dev-docs/database.md) |
+| `pipelineRow.TableName` | メソッド | GORM に、この構造体が pipelines テーブルの行であることを伝える |
+| `workspaceVolumeRow` | 構造体 | workspace として作る volumes の行 |
+| `workspaceVolumeRow.TableName` | メソッド | GORM に、この構造体が volumes テーブルの行であることを伝える |
+| `PipelineRepository.Create` | メソッド | 1つのトランザクションの中で、Tenant を FOR UPDATE でロックし、上限と name を確かめてから、パイプライン、workspace の Volume、全部の step の Workload と Spec を保存する |
+| `checkPipelineNames` | 関数 | パイプラインの name と、step の Workload の name が空いているかを確かめる |
+| `lockUserVolumes` | 関数 | 全部の step の mounts が指す Volume を、まとめて name の順にロックする(step ごとにロックすると、順番がばらつき、他の要求とデッドロックになるため) |
+| `insertPipeline` | 関数 | pipelines の行を入れる |
+| `insertWorkspace` | 関数 | workspace があれば、容量の上限を確かめて、専有の Volume を作る |
+
+### [pipeline_delete.go](../../../runner/src/workload/repository/pipeline_delete.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `PipelineRepository.Delete` | メソッド | 削除を受け付ける |
+| `saveDeletion` | 関数 | 削除の受け付けを、パイプラインと、まだ受け付けていない Volume と step に書く |
 
 ### [routed_ports.go](../../../runner/src/workload/repository/routed_ports.go)
 
@@ -1606,6 +1732,7 @@ runner が使う DB の操作を持つ
 | `lockTenant` | 関数 | Tenant の行をロックして、Workload を作れるかの判断に要る列だけを読む |
 | `WorkloadRepository.CheckTenant` | メソッド | Tenant が Workload の作成を受け付ける状態かを、ロックせずに確かめる(保存のときに、ロックして確かめ直す) |
 | `WorkloadRepository.Create` | メソッド | 1つのトランザクションの中で、Tenant をロックし、Workload の数を数えて上限を確かめ、Workload と Spec(v1)を保存する |
+| `countWorkloads` | 関数 | Workload の数の上限に数える Workload の数を返す |
 | `translateInsertError` | 関数 | workloads への挿入の失敗を変える |
 | `workloadQuery` | 関数 | Workload を読む問い合わせ |
 | `WorkloadRepository.Get` | メソッド | Workload を読む |
@@ -1668,6 +1795,20 @@ Workload の手順を組み立てる
 | `WorkloadFinder` | interface | Instance を読む前に Workload があるかを確かめる操作(WorkloadStore の一部) |
 | `NewInstanceService` | 関数 | InstanceService を作る |
 | `InstanceService.List` | メソッド | Workload の Instance を返す |
+
+### [pipeline.go](../../../runner/src/workload/service/pipeline.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `PipelineStore` | interface | service が必要とするパイプラインの保存の操作(repository が満たす) |
+| `PipelineService` | 構造体 | パイプラインの作成、取得、一覧、削除の手順を組み立てる |
+| `PipelineDependencies` | 構造体 | PipelineService が使う部品 |
+| `NewPipelineService` | 関数 | PipelineService を作る |
+| `PipelineService.Create` | メソッド | 全部の step を確かめてから、パイプラインを作る |
+| `PipelineService.resolveSteps` | メソッド | 全部の step のイメージを digest に固定する |
+| `PipelineService.Get` | メソッド | パイプラインを返す |
+| `PipelineService.List` | メソッド | Tenant の中のパイプラインを作った順に、1ページ分返す |
+| `PipelineService.Delete` | メソッド | 削除を受け付ける |
 
 ### [rollback.go](../../../runner/src/workload/service/rollback.go)
 

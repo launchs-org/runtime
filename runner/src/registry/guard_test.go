@@ -122,7 +122,7 @@ func TestClient_ResolveBlocked(test *testing.T) {
 	port := fake.host()[strings.LastIndex(fake.host(), ":")+1:]
 	client := NewClient(2*time.Second, NewGuard(nil), remote.WithRetryBackoff(remote.Backoff{Steps: 1}))
 	for _, host := range []string{"127.0.0.1:" + port, "localhost:" + port, "[::1]:" + port} {
-		_, err := client.Resolve(test.Context(), rule.ImageRef(host+"/team/app:1.0"))
+		_, err := client.Resolve(test.Context(), rule.ImageRef(host+"/team/app:1.0"), nil)
 		if !errors.Is(err, rule.ErrRegistryUnavailable) {
 			test.Errorf("%s は ErrRegistryUnavailable のはずが %v でした", host, err)
 		}
@@ -171,7 +171,7 @@ func TestClient_ResolveRedirectBlocked(test *testing.T) {
 		writer.Header().Set("Location", target.URL+request.URL.Path)
 		writer.WriteHeader(http.StatusFound)
 	})
-	_, err := onlyFirstLoopback().Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"))
+	_, err := onlyFirstLoopback().Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"), nil)
 	if !errors.Is(err, rule.ErrRegistryUnavailable) {
 		test.Errorf("ErrRegistryUnavailable のはずが %v でした", err)
 	}
@@ -193,7 +193,7 @@ func TestClient_ResolveTokenRealmBlocked(test *testing.T) {
 		}
 		manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest)(writer, request)
 	})
-	_, err := onlyFirstLoopback().Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"))
+	_, err := onlyFirstLoopback().Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"), nil)
 	if err == nil {
 		test.Error("realm が許していない宛先なら失敗するはずです")
 	}
@@ -206,7 +206,7 @@ func TestClient_ResolveTokenRealmBlocked(test *testing.T) {
 func TestClient_ResolveAllowedRange(test *testing.T) {
 	_, hits := secondLoopbackServer(test, manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest))
 	fake := newFakeRegistry(test, manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest))
-	if _, err := onlyFirstLoopback().Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0")); err != nil {
+	if _, err := onlyFirstLoopback().Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"), nil); err != nil {
 		test.Errorf("許した宛先は通るはずが %v でした", err)
 	}
 	if *hits != 0 {
@@ -238,7 +238,7 @@ func TestClient_ResolveErrorText(test *testing.T) {
 				_, _ = writer.Write([]byte(`{"errors":[{"code":"X","message":"` + body + `"}]}`))
 			})
 			client := newTestClient(2*time.Second, remote.WithRetryBackoff(remote.Backoff{Steps: 1}))
-			_, err := client.Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"))
+			_, err := client.Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"), nil)
 			if !errors.Is(err, testCase.want) {
 				test.Fatalf("%v のはずが %v でした", testCase.want, err)
 			}

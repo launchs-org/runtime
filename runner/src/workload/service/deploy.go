@@ -29,7 +29,7 @@ func (svc *WorkloadService) Deploy(ctx context.Context, id sharedmodel.WorkloadI
 	if err := workload.CheckAcceptsSpecChange(); err != nil {
 		return model.Workload{}, err
 	}
-	digest, err := resolveImage(ctx, svc.images, spec.Image(), "image")
+	digest, err := resolveImage(ctx, svc.images, spec.Image(), spec.PullAuth(), "image")
 	if err != nil {
 		return model.Workload{}, err
 	}

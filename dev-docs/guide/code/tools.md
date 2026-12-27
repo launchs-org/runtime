@@ -2,7 +2,7 @@
 
 # tools のコード
 
-最終更新: 2026-12-23 18:19 JST
+最終更新: 2026-12-27 01:37 JST
 
 [← コードの索引](README.md)
 
@@ -95,6 +95,7 @@ checks は、golangci-lint では確かめられない決まり事(dev-docs/rule
 | `finding` | 構造体 | 決まりに合わなかった1か所 |
 | `main` | 関数 | 引数のコマンド(rules、coverage、codeindex)を動かし、指摘があれば場所と理由を出して 1 で終わる |
 | `run` | 関数 | リポジトリの根から、すべての決まりを確かめる |
+| `checkSingleFiles` | 関数 | 決まったファイルだけを読む確認(毎回読む文書の大きさ、seccomp のプロファイル)をまとめて行う |
 
 ### [names.go](../../../tools/checks/names.go)
 
@@ -108,6 +109,12 @@ checks は、golangci-lint では確かめられない決まり事(dev-docs/rule
 | `nameChecker.visitVariable` | メソッド | 変数を宣言する節(var、:=、range、type switch)の名前を確かめる |
 | `nameChecker.visitSignature` | メソッド | 関数の引数と戻り値の名前を確かめる |
 | `nameChecker.reportIdents` | メソッド | 式の並びのうち、名前のものを確かめる |
+
+### [seccomp.go](../../../tools/checks/seccomp.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `checkSeccomp` | 関数 | ノードに置くプロファイルが OCI の形式で、ビルドに要らない危ないシステムコールを許さないことを確かめる |
 
 ### [services.go](../../../tools/checks/services.go)
 

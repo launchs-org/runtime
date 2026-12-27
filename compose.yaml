@@ -98,6 +98,7 @@ services:
       # 既定値を持たせない。.env に書かないと、reconciler は起動しない(穴が開いたまま動かないようにするため)。
       # 検証用の k3s(task k3s:up)は compose.k3s.yaml が値を渡す
       EGRESS_BLOCKED_CIDRS: ${EGRESS_BLOCKED_CIDRS:-}
+      EGRESS_ALLOWED_DESTINATIONS: ${EGRESS_ALLOWED_DESTINATIONS:-}
       INGRESS_NAMESPACE: ${INGRESS_NAMESPACE:-}
       # api_permissions のある Workload から見た、実行基盤の API の URL と、そのアドレスの範囲。これもクラスタごとに違うので、既定値を持たせない
       LAUNCHS_API_URL: ${LAUNCHS_API_URL:-}

@@ -106,7 +106,7 @@ func (readyTenants) CheckTenant(context.Context, sharedmodel.TenantID) error { r
 type stubImages struct{ err error }
 
 // Resolve は、決めたエラーか、固定した digest を返す。
-func (fake stubImages) Resolve(_ context.Context, image rule.ImageRef) (rule.ImageDigest, error) {
+func (fake stubImages) Resolve(_ context.Context, image rule.ImageRef, _ *rule.RegistryAuth) (rule.ImageDigest, error) {
 	if fake.err != nil {
 		return "", fake.err
 	}
@@ -118,8 +118,8 @@ func (fake stubImages) Resolve(_ context.Context, image rule.ImageRef) (rule.Ima
 type swapImages struct{ inner service.ImageResolver }
 
 // Resolve は、今の問い合わせ先に任せる。
-func (fake *swapImages) Resolve(ctx context.Context, image rule.ImageRef) (rule.ImageDigest, error) {
-	return fake.inner.Resolve(ctx, image)
+func (fake *swapImages) Resolve(ctx context.Context, image rule.ImageRef, auth *rule.RegistryAuth) (rule.ImageDigest, error) {
+	return fake.inner.Resolve(ctx, image, auth)
 }
 
 // failingSealer は、必ず失敗する service.SecretSealer の偽物。

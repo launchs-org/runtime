@@ -30,6 +30,7 @@ type Volume struct {
 	Name            string
 	SizeGiB         int
 	DeleteRequested bool
+	Released        bool // 終わったパイプラインの workspace。reconciler が消すので、消え終わったら行も消す
 	TenantDeleting  bool
 	Status          *string
 	Reason          *string
@@ -46,7 +47,7 @@ func (volume Volume) Action() rule.Action {
 	switch {
 	case volume.TenantDeleting:
 		return rule.ActionSkip
-	case volume.DeleteRequested:
+	case volume.DeleteRequested, volume.Released:
 		return rule.ActionFinishDelete
 	default:
 		return rule.ActionObserve

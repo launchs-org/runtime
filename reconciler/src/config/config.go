@@ -118,6 +118,10 @@ func loadNetworkRules() (rule.NetworkRules, error) {
 	if err != nil {
 		return rule.NetworkRules{}, fmt.Errorf("EGRESS_BLOCKED_CIDRS または INGRESS_NAMESPACE が正しくありません: %w", err)
 	}
+	rules, err = rules.WithAllowed(splitList(os.Getenv("EGRESS_ALLOWED_DESTINATIONS")))
+	if err != nil {
+		return rule.NetworkRules{}, fmt.Errorf("EGRESS_ALLOWED_DESTINATIONS が正しくありません: %w", err)
+	}
 	return rules, nil
 }
 

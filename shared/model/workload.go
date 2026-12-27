@@ -32,6 +32,10 @@ const (
 	WorkloadStatusSucceeded = "succeeded"
 	// WorkloadStatusFailed は、job が失敗して終わった。
 	WorkloadStatusFailed = "failed"
+	// WorkloadStatusPending は、順番を待っているパイプラインの step。API で返すだけで、DB には書かない(status が NULL)。
+	WorkloadStatusPending = "pending"
+	// WorkloadStatusSkipped は、前の step の失敗か、全体の時間切れで、実行しないパイプラインの step。
+	WorkloadStatusSkipped = "skipped"
 )
 
 // OwnedBy は、Kubernetes のものの印(ラベル)が、実行基盤が作った、この Workload のものを示すかを返す。

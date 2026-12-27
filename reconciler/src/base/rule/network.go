@@ -16,6 +16,7 @@ type NetworkRules struct {
 	ingressNamespace string
 	blocked          []netip.Prefix
 	api              APIAccess
+	allowed          []Destination // 追加で通信を許す、クラスタの中の宛先
 }
 
 // NewNetworkRules は、通信の制限の決まりを作る。

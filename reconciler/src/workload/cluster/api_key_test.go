@@ -83,7 +83,7 @@ func TestClient_DeleteConfigAPIKey(test *testing.T) {
 			deleted++
 		}
 	}
-	if deleted != 2 {
-		test.Errorf("Secret を2つ消すはずが %d 個でした", deleted)
+	if deleted != 3 {
+		test.Errorf("Secret を3つ(版、イメージの認証、鍵)消すはずが %d 個でした", deleted)
 	}
 }

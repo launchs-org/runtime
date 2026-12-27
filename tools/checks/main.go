@@ -101,11 +101,11 @@ func run(root string) ([]finding, error) {
 		return nil, err
 	}
 	findings = append(findings, referenceFindings...)
-	sizeFindings, err := checkAlwaysReadSize(root)
+	fileFindings, err := checkSingleFiles(root)
 	if err != nil {
 		return nil, err
 	}
-	findings = append(findings, sizeFindings...)
+	findings = append(findings, fileFindings...)
 	packages := newPackageComments()
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -141,4 +141,17 @@ func run(root string) ([]finding, error) {
 	})
 	findings = append(findings, packages.findings()...)
 	return findings, err
+}
+
+// checkSingleFiles は、決まったファイルだけを読む確認(毎回読む文書の大きさ、seccomp のプロファイル)をまとめて行う。
+func checkSingleFiles(root string) ([]finding, error) {
+	sizeFindings, err := checkAlwaysReadSize(root)
+	if err != nil {
+		return nil, err
+	}
+	seccompFindings, err := checkSeccomp(root)
+	if err != nil {
+		return nil, err
+	}
+	return append(sizeFindings, seccompFindings...), nil
 }

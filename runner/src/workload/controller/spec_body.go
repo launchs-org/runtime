@@ -75,6 +75,7 @@ type specResponse struct {
 	TimeoutSeconds       *int                 `json:"timeout_seconds,omitempty"`        // job だけ
 	Mounts               []mountBody          `json:"mounts"`
 	APIPermissions       []permissionBody     `json:"api_permissions"`
+	Profile              string               `json:"profile,omitempty"` // 指定したときだけ
 	CreatedAt            string               `json:"created_at"`
 }
 
@@ -85,7 +86,7 @@ func newSpecResponse(spec model.Spec) specResponse {
 		Version: spec.Version(), Image: spec.Image().String(), ImageDigest: spec.ImageDigest().String(), Command: spec.Command(), Args: spec.Args(),
 		Env: []envResponse{}, Files: []fileResponse{}, Ports: []portBody{},
 		StopGraceSeconds: spec.StopGraceSeconds(), DeployTimeoutSeconds: spec.DeployTimeoutSeconds(), Retries: spec.Retries(), TimeoutSeconds: spec.TimeoutSeconds(),
-		Mounts: []mountBody{}, APIPermissions: []permissionBody{}, CreatedAt: spec.CreatedAt().UTC().Format(time.RFC3339Nano),
+		Mounts: []mountBody{}, APIPermissions: []permissionBody{}, Profile: string(spec.Profile()), CreatedAt: spec.CreatedAt().UTC().Format(time.RFC3339Nano),
 		Resources: resourcesResponse{
 			CPUMillis: spec.Resources().CPUMillis, MemoryMiB: spec.Resources().MemoryMiB, EphemeralStorageMiB: spec.Resources().EphemeralStorageMiB,
 		},

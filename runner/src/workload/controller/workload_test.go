@@ -239,7 +239,9 @@ func TestWorkloadController_CreateUnsupportedGiven(test *testing.T) {
 		{"api_permissions", `"api_permissions":[{"action":"workload.read","workload":"*"}]`, func(input model.SpecInput) bool {
 			return len(input.APIPermissions) == 1 && input.APIPermissions[0].Workload == "*"
 		}},
-		{"image_pull_auth", `"image_pull_auth":{"username":"u","password":"p"}`, func(input model.SpecInput) bool { return input.ImagePullAuthGiven }},
+		{"image_pull_auth", `"image_pull_auth":{"username":"u","password":"p"}`, func(input model.SpecInput) bool {
+			return input.ImagePullAuth != nil && input.ImagePullAuth.Username == "u" && input.ImagePullAuth.Password.Reveal() == "p"
+		}},
 		{"retries", `"retries":3`, func(input model.SpecInput) bool { return input.Retries != nil }},
 		{"timeout_seconds", `"timeout_seconds":60`, func(input model.SpecInput) bool { return input.TimeoutSeconds != nil }},
 	}

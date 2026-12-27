@@ -42,10 +42,12 @@ type SpecRecord struct {
 	MemoryMiB            int
 	EphemeralStorageMiB  int
 	StopGraceSeconds     int
-	DeployTimeoutSeconds int                            // long_running だけ。job は 0(DB では NULL)
-	Retries              *int                           // job だけ
-	TimeoutSeconds       *int                           // job だけ
-	APIPermissions       []sharedmodel.PermissionRecord // 無ければ nil(DB では NULL)
+	DeployTimeoutSeconds int                              // long_running だけ。job は 0(DB では NULL)
+	Retries              *int                             // job だけ
+	TimeoutSeconds       *int                             // job だけ
+	APIPermissions       []sharedmodel.PermissionRecord   // 無ければ nil(DB では NULL)
+	Profile              string                           // 指定が無ければ空(DB では NULL)
+	ImagePullAuth        *sharedmodel.ImagePullAuthRecord // 指定が無ければ nil(DB では NULL)
 	CreatedAt            time.Time
 }
 
@@ -58,7 +60,8 @@ func (spec Spec) Record(workloadID sharedmodel.WorkloadID, seal Sealer) (SpecRec
 		CPUMillis: spec.resources.CPUMillis, MemoryMiB: spec.resources.MemoryMiB, EphemeralStorageMiB: spec.resources.EphemeralStorageMiB,
 		StopGraceSeconds: spec.stopGraceSeconds, DeployTimeoutSeconds: spec.deployTimeoutSeconds, Retries: spec.retries, TimeoutSeconds: spec.timeoutSeconds,
 		CreatedAt: spec.createdAt, HealthCheck: spec.healthCheck.Record(), Mounts: spec.MountRecords(), APIPermissions: auth.PermissionRecords(spec.permissions),
-		Env: []EnvRecord{}, Files: []FileRecord{}, Ports: []PortRecord{},
+		Profile: string(spec.profile),
+		Env:     []EnvRecord{}, Files: []FileRecord{}, Ports: []PortRecord{},
 	}
 	for _, env := range spec.env {
 		item := EnvRecord{Name: env.name}
@@ -87,6 +90,13 @@ func (spec Spec) Record(workloadID sharedmodel.WorkloadID, seal Sealer) (SpecRec
 			item.Content = &plain
 		}
 		record.Files = append(record.Files, item)
+	}
+	if auth := spec.pullAuth; auth != nil {
+		sealed, err := seal(auth.Password, pullAuthSlot(workloadID.String(), spec.version, auth.Username))
+		if err != nil {
+			return SpecRecord{}, fmt.Errorf("image_pull_auth の暗号化: %w", err)
+		}
+		record.ImagePullAuth = &sharedmodel.ImagePullAuthRecord{Username: auth.Username, Ciphertext: sealed.Ciphertext, KeyID: sealed.KeyID}
 	}
 	for _, port := range spec.ports {
 		record.Ports = append(record.Ports, PortRecord{Name: port.name.String(), Port: port.number, Protocol: string(port.protocol)})
@@ -124,6 +134,14 @@ func RestoreSpecWithSecrets(record SpecRecord, open Opener) (Spec, error) {
 		}
 		spec.files[index].content = value
 	}
+	if item := record.ImagePullAuth; item != nil {
+		value, err := open(secret.Sealed{Ciphertext: item.Ciphertext, KeyID: item.KeyID},
+			pullAuthSlot(record.WorkloadID.String(), record.Version, item.Username))
+		if err != nil {
+			return Spec{}, fmt.Errorf("image_pull_auth の復号: %w", err)
+		}
+		spec.pullAuth.Password = value
+	}
 	return spec, nil
 }
 
@@ -137,6 +155,10 @@ func RestoreSpec(record SpecRecord) Spec {
 		resources:        Resources{CPUMillis: record.CPUMillis, MemoryMiB: record.MemoryMiB, EphemeralStorageMiB: record.EphemeralStorageMiB},
 		stopGraceSeconds: record.StopGraceSeconds, deployTimeoutSeconds: record.DeployTimeoutSeconds, retries: record.Retries, timeoutSeconds: record.TimeoutSeconds,
 		createdAt: record.CreatedAt, healthCheck: restoreHealthCheck(record.HealthCheck), mounts: restoreMounts(record.Mounts), permissions: auth.RestorePermissions(record.APIPermissions),
+		profile: sharedmodel.Profile(record.Profile),
+	}
+	if record.ImagePullAuth != nil {
+		spec.pullAuth = &rule.RegistryAuth{Username: record.ImagePullAuth.Username} // password は復号しない
 	}
 	for _, item := range record.Env {
 		env := EnvVar{name: item.Name, secret: item.Secret}

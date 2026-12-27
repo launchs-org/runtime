@@ -138,6 +138,7 @@ func (fake *fakeTenantChecker) CheckTenant(context.Context, sharedmodel.TenantID
 
 // fakeImageResolver は、受け取ったイメージを記録し、決めた digest を返す ImageResolver の偽物。
 type fakeImageResolver struct {
+	auth   *rule.RegistryAuth // 最後に受け取った認証情報
 	digest rule.ImageDigest
 	err    error
 	images []rule.ImageRef
@@ -146,7 +147,8 @@ type fakeImageResolver struct {
 }
 
 // Resolve は、受け取ったイメージを記録する。
-func (fake *fakeImageResolver) Resolve(_ context.Context, image rule.ImageRef) (rule.ImageDigest, error) {
+func (fake *fakeImageResolver) Resolve(_ context.Context, image rule.ImageRef, auth *rule.RegistryAuth) (rule.ImageDigest, error) {
+	fake.auth = auth
 	fake.images = append(fake.images, image)
 	if fake.onResolve != nil {
 		fake.onResolve()
@@ -481,5 +483,18 @@ func TestWorkloadService_Get(test *testing.T) {
 	}
 	if _, err := fixture.svc.Get(test.Context(), "0190a1b2-0000-7000-8000-ffffffffffff"); !errors.Is(err, rule.ErrWorkloadNotFound) {
 		test.Errorf("無ければ ErrWorkloadNotFound のはずが %v でした", err)
+	}
+}
+
+// TestWorkloadService_CreatePullAuth は、image_pull_auth が、digest への固定に渡り、暗号化して保存されることを確かめる。
+func TestWorkloadService_CreatePullAuth(test *testing.T) {
+	fixture := newWorkloadFixture(test)
+	input := validInput()
+	input.Spec.ImagePullAuth = &model.ImagePullAuthInput{Username: "user", Password: plain("pull-pass")}
+	if _, err := fixture.svc.Create(test.Context(), testTenantID, input); err != nil {
+		test.Fatal(err)
+	}
+	if auth := fixture.images.auth; auth == nil || auth.Username != "user" || auth.Password.Reveal() != "pull-pass" {
+		test.Errorf("認証情報を渡すはずが %+v でした", auth)
 	}
 }

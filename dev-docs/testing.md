@@ -1,6 +1,6 @@
 # テストの方針とテストケース
 
-最終更新: 2026-12-23 17:53 JST
+最終更新: 2026-12-27 01:37 JST
 
 各層で何をどう確かめるか。E2E テスト(検証用の k3s で確かめること)は `dev-docs/plan.md` の各段階にある。2026-12-19 時点の設計。
 
@@ -200,6 +200,7 @@ job:
 - 認証のトークンを要求するレジストリ(Docker Hub の形)で、トークンを取ってから問い合わせる。
 - 時間切れや 5xx は `registry_unavailable`。
 - `docker.io` の省略形(`nginx`、`library/nginx`)を正しく補う。
+- `image_pull_auth`: 認証して問い合わせられる。認証の誤りは `image_not_found`。認証情報を平文で送らない(名前から http と判断される localhost と内部のアドレスのレジストリは除く。`REGISTRY_ALLOWED_CIDRS` で許した宛先だけにつながる)。
 
 ### 監視(OTel)
 

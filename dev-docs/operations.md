@@ -16,7 +16,21 @@ NetworkPolicy だけでは、利用者のコンテナを閉じ込めきれない
 | ノードから内部のアドレスとメタデータへの通信を、必要なものだけにする | digest で指定されたイメージの取得で、ノードが、利用者の決めたアドレスに要求を送る | ノードのファイアウォールの設定を見る |
 | RuntimeClass(gVisor など)で隔離する | カーネルの脆弱性で、コンテナからホストに抜けられる | `RUNTIME_CLASS_NAME` を設定し、起動時の警告が出ないこと |
 | 終わった Pod の片付けの基準(kube-controller-manager の `terminated-pod-gc-threshold`、既定 12500)を下げる(例: 500) | 追い出しを繰り返す Workload の、終わった Pod の記録が溜まり、クラスタ全体の読み書きが重くなる | kube-controller-manager の引数を見る |
+| 非公開のイメージ(`image_pull_auth`)を使うなら、Kubernetes 1.35 以降にする(`KubeletEnsureSecretPulledImages` を切らない) | ノードに残った他の Tenant の非公開イメージを、名前と digest を知っていれば鍵なしで使える | クラスタの版と kubelet の設定を見る |
 | kubelet の `podPidsLimit` を設定する | 1つのコンテナが、ノードのプロセスの数を使い切る | kubelet の設定を見る |
+
+## rootless_build を使うためのノードの準備
+
+`deploy/base/node-setup` の DaemonSet を入れる(`kubectl apply -k deploy/base/node-setup`)。特権の Pod が各ノードで次の 2 つをする。
+
+- `/var/lib/kubelet/seccomp/launchs/rootless-build.json` を置く。
+- `user.max_user_namespaces` が 11255 より小さければ、11255 にする(Talos の既定は 0)。
+
+特権の DaemonSet を置きたくない場合は、同じ 2 つをノードの設定で行う。準備が無いと、`rootless_build` の job だけが動かない。コンテナが作られないまま(`CreateContainerError`、`cannot load seccomp profile`)、`timeout_seconds` を超えてから `failed` になる。
+DaemonSet を消しても、ノードのファイルと値は残る。
+
+Ubuntu 23.10 以降のノードは、AppArmor が user namespace を制限するので、DaemonSet だけでは `rootless_build` の job が失敗する(`unshare` が断られる)。
+ノードの設定で `kernel.apparmor_restrict_unprivileged_userns=0` にする。ノード全体の制限を外すことになるので、DaemonSet では自動で変えない。
 
 ## 使用量が出ないとき
 

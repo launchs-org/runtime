@@ -186,6 +186,8 @@ func writeSpecError(ctx context.Context, writer http.ResponseWriter, err error, 
 		return
 	}
 	switch {
+	case errors.Is(err, model.ErrPipelineStep):
+		web.WriteError(writer, http.StatusConflict, web.CodePipelineStep, "パイプラインの step は、単独では削除できません。パイプラインを削除してください")
 	case errors.Is(err, model.ErrSpecNotFound):
 		web.WriteError(writer, http.StatusNotFound, web.CodeNotFound, "Spec の版が見つかりません")
 	case errors.Is(err, model.ErrNotSupportedForJob):

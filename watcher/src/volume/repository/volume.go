@@ -28,6 +28,12 @@ type volumeView struct {
 	Reason            *string    `gorm:"column:reason"`
 	ObservedSizeGiB   *int       `gorm:"column:observed_size_gib"`
 	TenantDeleting    bool       `gorm:"column:tenant_deleting"`
+	Released          bool       `gorm:"column:released"`
+}
+
+// releasedSQL は、Volume が、終わったパイプラインの workspace か。引数は、volumes の行を指す名前。
+func releasedSQL(volumes string) string {
+	return "EXISTS (SELECT 1 FROM pipelines p WHERE p.id = " + volumes + ".pipeline_id AND p.finished_at IS NOT NULL)"
 }
 
 // VolumeRepository は、Volume の状態の読み書き。
@@ -46,7 +52,7 @@ func (repo *VolumeRepository) List(ctx context.Context, only ...sharedmodel.Volu
 	var views []volumeView
 	err := repo.db.WithContext(ctx).Table(volumesTable + " AS v").
 		Select("v.id, v.tenant_id, v.name, v.size_gib, v.delete_requested_at, v.status, v.reason, v.observed_size_gib, " +
-			"(t.delete_requested_at IS NOT NULL) AS tenant_deleting").
+			"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, " + releasedSQL("v") + " AS released").
 		Joins("JOIN tenants t ON t.id = v.tenant_id").Scopes(table.OnlyIDs("v.id", only)).Order("v.created_at, v.id").Find(&views).Error
 	if err != nil {
 		return nil, fmt.Errorf("volumes の読み込み: %w", err)
@@ -55,7 +61,7 @@ func (repo *VolumeRepository) List(ctx context.Context, only ...sharedmodel.Volu
 	for _, view := range views {
 		volumes = append(volumes, model.Volume{
 			ID: sharedmodel.VolumeID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name, SizeGiB: view.SizeGiB,
-			DeleteRequested: view.DeleteRequestedAt != nil, TenantDeleting: view.TenantDeleting,
+			DeleteRequested: view.DeleteRequestedAt != nil, TenantDeleting: view.TenantDeleting, Released: view.Released,
 			Status: view.Status, Reason: view.Reason, ObservedSizeGiB: view.ObservedSizeGiB,
 		})
 	}
@@ -73,9 +79,9 @@ func (repo *VolumeRepository) UpdateState(ctx context.Context, id sharedmodel.Vo
 	return nil
 }
 
-// Delete は、消え終わった Volume の行を消す。削除を受け付けた行だけを消す。
+// Delete は、消え終わった Volume の行を消す。削除を受け付けた行と、終わったパイプラインの workspace の行だけを消す。
 func (repo *VolumeRepository) Delete(ctx context.Context, id sharedmodel.VolumeID) error {
-	err := repo.db.WithContext(ctx).Table(volumesTable).Where("id = ? AND delete_requested_at IS NOT NULL", id.String()).Delete(&volumeView{}).Error
+	err := repo.db.WithContext(ctx).Table(volumesTable).Where("id = ? AND (delete_requested_at IS NOT NULL OR "+releasedSQL(volumesTable)+")", id.String()).Delete(&volumeView{}).Error
 	if err != nil {
 		return fmt.Errorf("volumes の行の削除: %w", err)
 	}

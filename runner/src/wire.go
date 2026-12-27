@@ -194,14 +194,20 @@ func wireWithDatabase(ctx context.Context, input settings, db *gorm.DB) (*applic
 // wireWorkloads は、Workload(Spec を含む)と Instance の機能を組み立てる。
 func wireWorkloads(db *gorm.DB, input settings, clusterClient *cluster.Client) []controller.Feature {
 	workloads := workloadrepository.NewWorkloadRepository(db)
+	images := registry.NewClient(registryTimeout, registry.NewGuard(input.cfg.RegistryAllowedCIDRs))
+	pipelineService := workloadservice.NewPipelineService(workloadservice.PipelineDependencies{
+		Store: workloadrepository.NewPipelineRepository(db), Tenants: workloads, Images: images, Sealer: input.cipher,
+		NewPipelineID: workloadmodel.NewPipelineID, NewWorkloadID: workloadmodel.NewWorkloadID, Now: input.now, Limits: input.cfg.Limits,
+	})
 	workloadService := workloadservice.NewWorkloadService(workloadservice.WorkloadDependencies{
-		Store: workloads, Tenants: workloads, Images: registry.NewClient(registryTimeout, registry.NewGuard(input.cfg.RegistryAllowedCIDRs)),
+		Store: workloads, Tenants: workloads, Images: images,
 		Sealer: input.cipher, Opener: input.cipher, NewID: workloadmodel.NewWorkloadID, Now: input.now, Limits: input.cfg.Limits,
 	})
 	instanceService := workloadservice.NewInstanceService(workloads, workloadcluster.NewInstanceCluster(clusterClient.Client), instanceTimeout)
 	return []controller.Feature{
 		workloadcontroller.NewWorkloadController(workloadService, input.cfg.ClusterDomain),
 		workloadcontroller.NewInstanceController(instanceService),
+		workloadcontroller.NewPipelineController(pipelineService),
 	}
 }
 

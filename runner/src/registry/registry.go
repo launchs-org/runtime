@@ -24,16 +24,18 @@ const dockerHubHost = "index.docker.io"
 
 // Client はレジストリに問い合わせて、イメージを digest に固定する。
 type Client struct {
-	timeout time.Duration
-	options []remote.Option
+	timeout   time.Duration
+	transport http.RoundTripper // guard の通信路
+	options   []remote.Option
 }
 
 // NewClient は Client を作る。timeout は、1回の問い合わせの上限時間。
-// 通信路は guard が作る(宛先の確認つき)。認証は使わない。
+// 通信路は guard が作る(宛先の確認つき)。認証は、Resolve に渡されたときだけ使う。
 // options は、問い合わせの設定を足すためのもの(テストで再試行の間隔を縮める)。通信路は上書きさせない。
 func NewClient(timeout time.Duration, guard *Guard, options ...remote.Option) *Client {
-	base := []remote.Option{remote.WithTransport(guard.Transport()), remote.WithAuth(authn.Anonymous)}
-	return &Client{timeout: timeout, options: append(base, options...)}
+	transport := guard.Transport()
+	base := []remote.Option{remote.WithTransport(transport), remote.WithAuth(authn.Anonymous)}
+	return &Client{timeout: timeout, transport: transport, options: append(base, options...)}
 }
 
 // Resolve は、イメージを digest に固定した形(docker.io/library/nginx@sha256:...)にして返す。
@@ -41,9 +43,10 @@ func NewClient(timeout time.Duration, guard *Guard, options ...remote.Option) *C
 //   - digest で指定されていれば(タグと digest の両方でも)、問い合わせずに、その digest を使う。
 //   - タグで指定されていれば、レジストリに問い合わせる。マルチアーキテクチャのイメージは、まとめた方(index)の digest になる
 //     (各ノードが自分のアーキテクチャのものを取れるようにするため)。
+//   - auth があれば、その認証で問い合わせる。認証の誤り(401、403)は ErrImageNotFound。
 //   - 書き方が不正なら ErrInvalidImage(項目の場所は呼ぶ側が付ける)。無ければ ErrImageNotFound、問い合わせの失敗は ErrRegistryUnavailable。
 //     エラーの文には、レジストリの応答の本文を入れない(HTTP の番号と種類だけ)。応答は他人が書けるので、ログに入れないため。
-func (client *Client) Resolve(ctx context.Context, image rule.ImageRef) (rule.ImageDigest, error) {
+func (client *Client) Resolve(ctx context.Context, image rule.ImageRef, auth *rule.RegistryAuth) (rule.ImageDigest, error) {
 	reference, err := parseReference(image.String())
 	if err != nil {
 		return "", err
@@ -55,12 +58,42 @@ func (client *Client) Resolve(ctx context.Context, image rule.ImageRef) (rule.Im
 	queryCtx, cancel := context.WithTimeout(ctx, client.timeout)
 	defer cancel()
 	options := append([]remote.Option{remote.WithContext(queryCtx)}, client.options...)
+	if auth != nil {
+		options = append(options, client.authOptions(reference, *auth)...)
+	}
 	descriptor, err := remote.Head(reference, options...)
 	if err != nil {
 		return "", classify(err)
 	}
 	return pinned(reference, descriptor.Digest.String()), nil
 }
+
+// authOptions は、認証情報を使う問い合わせの設定を返す。後の設定が勝つので、匿名の認証と通信路を置き換える。
+//
+// go-containerregistry は、認証情報を、イメージのレジストリと、レジストリが 401 で示した token の取得先(realm)にだけ送る
+// (realm は別のホストのことがある。Docker Hub がそう)。接続先の確認(Guard)は、どちらにも効く。
+// https のレジストリ(名前から決まる)では、http への転送などで認証情報が平文で流れないように、https 以外の送信を止める。
+func (client *Client) authOptions(reference name.Reference, auth rule.RegistryAuth) []remote.Option {
+	options := []remote.Option{remote.WithAuth(&authn.Basic{Username: auth.Username, Password: auth.Password.Reveal()})}
+	if reference.Context().Scheme() == "https" {
+		options = append(options, remote.WithTransport(httpsOnlyAuth{inner: client.transport}))
+	}
+	return options
+}
+
+// httpsOnlyAuth は、Authorization の付いた要求を、https でしか送らない通信路。
+type httpsOnlyAuth struct{ inner http.RoundTripper }
+
+// RoundTrip は、認証の付いた平文の要求を断り、それ以外を inner に渡す。
+func (transport httpsOnlyAuth) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.URL.Scheme != "https" && request.Header.Get("Authorization") != "" {
+		return nil, errPlainAuth
+	}
+	return transport.inner.RoundTrip(request)
+}
+
+// errPlainAuth は、認証情報を平文で送ろうとしたことを表す。
+var errPlainAuth = errors.New("認証情報は https でだけ送ります")
 
 // parseReference は、イメージの書き方を、2つの読み方で確かめる。
 // go-containerregistry は、`foo//bar` のような崩れた名前を通すことがあるので、

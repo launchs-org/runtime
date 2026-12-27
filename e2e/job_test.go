@@ -139,3 +139,16 @@ func TestJob_TimeoutAndDelete(test *testing.T) {
 	})
 	waitJobCleaned(test, tenantRow.ID, running)
 }
+
+// TestJob_Output は、job が終了メッセージに書いた文字列が、結果の output に入ることを確かめる。
+func TestJob_Output(test *testing.T) {
+	test.Parallel()
+	tenantRow := createReadyTenant(test, "e2e-job-output", map[string]any{"workloads": 1})
+	marker := "sha256:" + randomHex(test, 16)
+	created := createJob(test, tenantRow.ID, "report", "printf '%s' "+marker+" > /dev/termination-log", nil)
+
+	finished := waitJob(test, created.ID, "succeeded")
+	if finished.Output == nil || *finished.Output != marker {
+		test.Errorf("output が %s のはずが %v でした", marker, finished.Output)
+	}
+}

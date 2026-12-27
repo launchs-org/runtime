@@ -228,6 +228,11 @@ jobs:
       - name: br_netfilter を読み込む
         if: steps.shard.outputs.tests != ''
         run: sudo modprobe br_netfilter
+      # Ubuntu 24.04 は、AppArmor で、特権の無いプロセスが user namespace を作るのを断る。
+      # rootless_build の E2E に要るので、使い捨てのこのマシンだけ制限を外す(本番のノードの扱いは dev-docs/operations.md)
+      - name: user namespace の制限を外す
+        if: steps.shard.outputs.tests != ''
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: task e2e
         if: steps.shard.outputs.tests != ''
         env:

@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: 2026-12-25 17:27 JST
+最終更新: 2026-12-27 01:37 JST
 
 目指す形と用語は `dev-docs/concepts.md`、DB は `dev-docs/database.md`、Kubernetes の権限は `dev-docs/rbac.md`、実装の順番は `dev-docs/plan.md` にある。このファイルは、今のコードの形を書く。
 
@@ -160,9 +160,11 @@ runner は、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に分�
 - 0 台から台数を増やすときは、増やす前に ConfigMap と Secret を作り(0 台の間は作っていないため)、作れなければ台数を増やさない。すでに動いている台数の変更は、作り直しに失敗しても続ける。ConfigMap と Secret の名前の指紋は、版、作った時刻、env、files(暗号文のまま)だけから作る(ほかの項目を足しても名前が変わらないように)。
 - 反映の差は、注釈のハッシュ(台数を除く中身)、`equality.Semantic.DeepDerivative`(あるべき姿で空の項目は無視される)、空や false や 0 が正しい項目(`replicas`、`automountServiceAccountToken`、`enableServiceLinks`、`revisionHistoryLimit`、`terminationGracePeriodSeconds`、`paused`、ホストの共有、特権、足された env やボリューム)の別の比較で見つける。違えば、selector 以外の spec 全体を置き換える。Service は type、selector、ポート(nodePort は無いこと)、externalIPs、持ち主を比べる。Conflict は上書きせず失敗を返す。ConfigMap と Secret は読まない(作って `AlreadyExists` なら作ってあるとみなす)。台数が `count` にそろうまでは、毎回作ろうとして、消されても戻す。`patch` は使わない。
 - 復号は ConfigMap と Secret を作る直前だけ。復号に失敗しても、中身を作らない回(違いが無い、台数を減らす、0 台にする)は通る。
+- `image_pull_auth` のある版は、`kubernetes.io/dockerconfigjson` の Secret(`<設定の名前>-pull`、`immutable`)を版ごとの Secret と一緒に作り、Pod の `imagePullSecrets` に指定して `imagePullPolicy: Always` にする。鍵の無い Pod は `IfNotPresent` のままなので、ノードに残ったイメージを別の Pod が使えないようにするのは Kubernetes の役目で、1.35 以降(`KubeletEnsureSecretPulledImages` が既定で有効)が要る。1.34 以前では、イメージの名前と digest を知っていれば、同じノードで鍵なしに使える。Docker Hub のキーは `https://index.docker.io/v1/`。指定の無い版の manifest は変えない。版の片付けと job の作り直しでは、指定の有無を見ずに消しに行く(片付けは Spec の中身を読まないため)。
+- runner は、タグを digest に固定する問い合わせにも `image_pull_auth` を使う(`runner/src/registry`)。認証情報は、イメージのレジストリと、レジストリが示した token の取得先(realm。別のホストのことがある)に送る。https のレジストリでは、平文(http)では送らない。接続先の確認(Guard)はどちらにも効く。
 - 持ち主の判定は `shared/model` の `WorkloadID.OwnedBy`(managed-by と workload-id の両方)の1つで、reconciler、watcher、runner(Instance の一覧)が使う。持ち主の違う同じ名前のものは、reconciler は触らず、watcher は行を消さずに失敗にする。
 - 削除は Foreground で、UID を条件に付ける。
-- Pod: イメージは `image_digest`、トークンを渡さない、`enableServiceLinks: false`、seccomp RuntimeDefault、`capabilities.drop: [NET_RAW]`、RuntimeClass(環境変数 `RUNTIME_CLASS_NAME`。空なら付けず、起動時に警告)。メモリと一時的なディスクは requests と limits が同じ、CPU は requests だけ。env の値は ConfigMap か Secret の参照にし、直接書かない。command と args の `$` は `$$` にする。files は subPath で読み取り専用。Tenant の ResourceQuota には `pods`(環境変数 `MAX_PODS_PER_TENANT`、既定 50)が入る。
+- Pod: イメージは `image_digest`、トークンを渡さない、`enableServiceLinks: false`、seccomp RuntimeDefault(`job` の `profile: rootless_build` だけは `Localhost` の `launchs/rootless-build.json`。ファイルは `deploy/base/node-setup` の DaemonSet がノードに置く)、`capabilities.drop: [NET_RAW]`、RuntimeClass(環境変数 `RUNTIME_CLASS_NAME`。空なら付けず、起動時に警告)。メモリと一時的なディスクは requests と limits が同じ、CPU は requests だけ。env の値は ConfigMap か Secret の参照にし、直接書かない。command と args の `$` は `$$` にする。files は subPath で読み取り専用。Tenant の ResourceQuota には `pods`(環境変数 `MAX_PODS_PER_TENANT`、既定 50)が入る。
 - watcher の Step `workload` は Deployment と Pod だけを読む。`status`、`reasons`(空の配列)、`ready_count`、`observed_spec_version`、`observed_generation` を1回の更新で書き、`observed_generation` が新しい行は古い判断で上書きしない。`observed_generation` は、判断に使った行を読んだときの `generation`。`running` は、Deployment の世代、Pod のひな形の版、replicas、更新済みと使える数が、すべて今のものと count のとき。`stopped` は count が 0 で、動いている Instance(失敗と成功の Pod を除く。消えている途中は含む)が無く、Deployment があれば replicas も 0 で、controller が世代に追いついているとき。削除を受け付けた行は、Deployment も動いている Instance も無いことを確かめてから消す(読めなければ残す)。
 - reconciler は秘密の値を `SECRET_ENCRYPTION_KEY` で復号し、Secret を作るときだけ平文にする(`secret.Value` で包み、ログとエラーに出さない)。
 - `shared/kube` は、Kubernetes への呼び出しの QPS を 100、バーストを 200 にする(変化は watch で受け取る。下の「読み方(段階 9c)」)。
@@ -193,6 +195,13 @@ runner は、機能ごとのパッケージ(`runner/src/<機能>/<層>`)に分�
 - runner は `type: job` を DB に書くだけ。台数、再起動、ポート、ヘルスチェックは持たず、版や台数を変える操作は 409。終わった job は数の上限に数えない。
 - reconciler の Step `job`: Job を `suspend: true` で作る → その UID を持ち主に ConfigMap と Secret を作る → `workloads.job_started_at` を書く → `suspend: false`。Job の Pod のひな形は後から変えられないので、設定の名前は UID ではなく Spec の指紋で決める。`job_started_at` があるのに Job が無ければ作り直さない。`finished_at` から 30 秒たったら Job を消す。
 - watcher の Step `job`: Job の条件 `Complete` と `Failed` で結果を記録する。`InvalidImageName` と `CreateContainerConfigError` は条件を待たずに `failed`。始めた後で Job が無ければ `failed`。記録した行は変えない。
+
+## パイプライン(段階 15)
+
+- Workload の機能の中にある(Spec、mounts の確認、行の作成を使うため)。runner は Tenant → Volume の順にロックして、`pipelines`、workspace の `volumes`(`ws-` + ID)、全部の step の `workloads` と `specs` を 1 つのトランザクションで作る。
+- reconciler の Step `job`: 順番が来た step(前が全部 `succeeded`、制限時間の前)だけ Job を作る。始めた記録を書く `UPDATE` でも同じ条件を確かめる。Job の `activeDeadlineSeconds` は、step の `timeout_seconds` と全体の残り時間の短い方(全体の制限時間で Kubernetes が止める)。指紋や Pod のひな形は変えない。
+- watcher の Step `pipeline`(`job` の後。DB だけを読む): 前が成功でなければ後ろを `skipped`、時間切れなら始めていない step を `skipped`。始めた step は Job の結果(JobStep)を優先し、6 分たっても終わらないときだけ `failed`。step が全部終わったのを読んだ回に、パイプラインの `status` を書く。`pending` は DB に書かず、`status` が NULL の step を runner がそう返す。
+- workspace の片付けは、`pipelines.finished_at` から判断する(reconciler が PVC を消し、watcher が行を消す)。削除の受け付けと違い、DB の列を書き足さない。
 
 ## Volume(段階 5)
 

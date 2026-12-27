@@ -14,6 +14,7 @@ type Volume struct {
 	SizeGiB         int
 	Shared          bool // 複数の Instance から読み書きする(ReadWriteMany)
 	DeleteRequested bool
+	Released        bool // 終わったパイプラインの workspace。削除の受け付けが無くても消す
 	TenantReady     bool
 	TenantDeleting  bool
 }
@@ -29,7 +30,7 @@ func (volume Volume) Action() rule.Action {
 	switch {
 	case volume.TenantDeleting:
 		return rule.ActionSkip
-	case volume.DeleteRequested:
+	case volume.DeleteRequested, volume.Released:
 		return rule.ActionDelete
 	case !volume.TenantReady:
 		return rule.ActionSkip

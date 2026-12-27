@@ -75,3 +75,22 @@ func TestManifest_Hash(test *testing.T) {
 		test.Error("範囲の書く順番でハッシュが変わらないはずです")
 	}
 }
+
+// TestTenantManifest_AllowedDestinations は、追加の宛先が、namespace と TCP のポートを絞った出口になることと、
+// 指定が無ければ出口が増えないことを確かめる。
+func TestTenantManifest_AllowedDestinations(test *testing.T) {
+	plain := networkPolicyManifest(testTenant(), testRules(test))
+	rules, err := testRules(test).WithAllowed([]string{"zot:5000"})
+	if err != nil {
+		test.Fatal(err)
+	}
+	allowed := networkPolicyManifest(testTenant(), rules)
+	if len(allowed.Spec.Egress) != len(plain.Spec.Egress)+1 {
+		test.Fatalf("出口が 1 つ増えるはずが %d から %d", len(plain.Spec.Egress), len(allowed.Spec.Egress))
+	}
+	added := allowed.Spec.Egress[len(allowed.Spec.Egress)-1]
+	if len(added.To) != 1 || added.To[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "zot" ||
+		len(added.Ports) != 1 || added.Ports[0].Port.IntValue() != 5000 {
+		test.Errorf("zot の 5000 番だけのはずが %+v", added)
+	}
+}

@@ -2,7 +2,7 @@
 
 # reconciler のコード
 
-最終更新: 2026-12-24 21:59 JST
+最終更新: 2026-12-27 02:45 JST
 
 [← コードの索引](README.md)
 
@@ -133,6 +133,17 @@ reconciler のどの機能でも同じ意味で使う、小さな決まりを持
 | `NetworkRules.IngressNamespace` | メソッド | Ingress コントローラーの namespace を返す |
 | `NetworkRules.BlockedCIDRs` | メソッド | 塞ぐアドレスの範囲(メタデータを含み、重複を除き、並び順が決まったもの)を返す |
 | `NetworkRules.API` | メソッド | 実行基盤の API への行き方を返す |
+
+### [network_allow.go](../../../reconciler/src/base/rule/network_allow.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Destination` | 構造体 | Tenant から追加で通信を許す、クラスタの中の宛先(namespace と TCP のポート) |
+| `Destination.Namespace` | メソッド | 宛先の namespace を返す |
+| `Destination.Port` | メソッド | 宛先の Pod の TCP のポートを返す |
+| `NetworkRules.WithAllowed` | メソッド | 追加の宛先を持つ決まりを返す |
+| `NetworkRules.Allowed` | メソッド | 追加で通信を許す宛先を返す |
+| `isNamespaceName` | 関数 | Kubernetes の namespace の名前の形(英小文字、数字、- で 63 文字以内)かを返す |
 
 ### [tenant_results.go](../../../reconciler/src/base/rule/tenant_results.go)
 
@@ -428,7 +439,7 @@ Volume について reconciler が DB から読む操作を持つ
 | `NewVolumeRepository` | 関数 | VolumeRepository を作る |
 | `VolumeRepository.query` | メソッド | volumes に Tenant を結合した問い合わせ |
 | `VolumeRepository.List` | メソッド | すべての Volume を作った順に返す |
-| `VolumeRepository.Wanted` | メソッド | Volume の行がまだあり、Volume も Tenant も削除を受け付けていないかを返す |
+| `VolumeRepository.Wanted` | メソッド | Volume の行がまだあり、Volume も Tenant も削除を受け付けておらず、終わったパイプラインの workspace でもないかを返す |
 
 ## reconciler/src/volume/service
 
@@ -471,12 +482,29 @@ Workload(job、鍵、古い版の片付けを含む) のための Kubernetes の
 |---|---|---|
 | `jobConfigName` | 関数 | job の ConfigMap と Secret の名前 |
 | `jobManifest` | 関数 | job の Workload の Job を組み立てる |
+| `jobDeadline` | 関数 | Job の実行時間の上限(秒) |
 | `Client.ApplyJob` | メソッド | job を実行させる |
 | `Client.createJob` | メソッド | 行がまだあることを確かめて、Job を止めた状態で作る |
 | `Client.deleteConfig` | メソッド | job の ConfigMap と Secret(API の鍵のものも)を名前で消す |
 | `Client.resumeJob` | メソッド | 止めてある Job を動かす |
 | `checkJobOwner` | 関数 | Job がこの Workload のもので、消している途中でないことを確かめる |
 | `Client.DeleteJob` | メソッド | Job を Foreground で消す |
+
+### [job_profile.go](../../../reconciler/src/workload/cluster/job_profile.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `applyProfile` | 関数 | profile に応じて Pod の権限を緩める |
+
+### [pull_secret.go](../../../reconciler/src/workload/cluster/pull_secret.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `pullSecretName` | 関数 | 版ごとのイメージの認証の Secret の名前 |
+| `registryAuthKey` | 関数 | digest に固定したイメージ(host/repository@digest)のレジストリを、dockerconfigjson のキーにする |
+| `dockerAuthEntry` | 構造体 | dockerconfigjson の、1つのレジストリの認証情報 |
+| `pullSecretManifest` | 関数 | 今の版のイメージの認証の Secret を組み立てる |
+| `addImagePullAuth` | 関数 | image_pull_auth のある版の Pod に、認証の Secret を指定する |
 
 ### [workload.go](../../../reconciler/src/workload/cluster/workload.go)
 
@@ -561,7 +589,7 @@ Workload(job、鍵、古い版の片付けを含む) のための Kubernetes の
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `Client.DeleteOldVersion` | メソッド | 古い版の ConfigMap と Secret か、使えなくなった鍵の Secret を消す |
-| `Client.deleteConfigNamed` | メソッド | 同じ名前の ConfigMap と Secret を消す |
+| `Client.deleteConfigNamed` | メソッド | 版の ConfigMap と Secret(イメージの認証のものも)を消す |
 | `Client.deleteSecret` | メソッド | Secret を消す |
 
 ### [workload_outdated.go](../../../reconciler/src/workload/cluster/workload_outdated.go)
@@ -633,6 +661,9 @@ Workload(job、鍵、古い版の片付けを含む) の、反映するべき値
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `JobRecord` | 構造体 | DB の job の Workload の1行と、今の版の Spec、所属する Tenant の状態 |
+| `JobTurn` | 構造体 | パイプラインの step の、順番と全体の制限時間 |
+| `JobRecord.startable` | メソッド | まだ始めていない job を、始めてよい順番と時刻かを返す |
+| `JobRecord.RunSeconds` | メソッド | この回に Job を作るときの、パイプラインの残り時間の上限(秒)を返す |
 | `JobAction` | 型 | 1つの job に対して、この回に行うこと |
 | `JobRecord.Action` | メソッド | この job にこの回に行うことを決める |
 | `JobGuards` | 構造体 | job を作る前と、始める直前に、まだ続けてよいかを確かめる関数 |
@@ -676,6 +707,7 @@ Workload(job、鍵、古い版の片付けを含む) の、反映するべき値
 | `FileItem` | 構造体 | 反映するファイル |
 | `Port` | 構造体 | 反映するポート |
 | `Spec` | 構造体 | 反映する Spec(秘密の値は復号済み) |
+| `PullAuth` | 構造体 | イメージを取る認証情報 |
 | `Workload` | 構造体 | Kubernetes に反映するべき Workload の姿(秘密の値は復号済み) |
 | `Workload.UsesDedicatedVolume` | メソッド | 専有の Volume をマウントしているかを返す |
 | `Workload.Namespace` | メソッド | Workload がある namespace 名を返す |
@@ -702,6 +734,7 @@ Workload(job、鍵、古い版の片付けを含む) について reconciler が
 
 | 名前 | 種類 | 何をするか |
 |---|---|---|
+| `jobView` | 構造体 | job を読む行 |
 | `WorkloadRepository.ListJobs` | メソッド | すべての job の Workload を、作った順に返す |
 | `WorkloadRepository.MarkJobStarted` | メソッド | job の実行を始めることを DB に残す(job_started_at。最初の時刻を残す) |
 | `WorkloadRepository.JobWanted` | メソッド | job の行がまだあり、Workload も Tenant も削除を受け付けておらず、結果が記録されていないかを返す |
@@ -742,6 +775,7 @@ Workload(job、鍵、古い版の片付けを含む) について reconciler が
 | `workloadView.record` | メソッド | 読んだ行を model の値にする |
 | `workloadView.hasTypeColumns` | メソッド | 種類ごとの必須の列があるかを返す |
 | `intValue` | 関数 | NULL を 0 にする |
+| `profileValue` | 関数 | NULL(指定なし)を空の値にする |
 
 ## reconciler/src/workload/service
 

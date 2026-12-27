@@ -10,7 +10,7 @@ import (
 // TestWorkloadRepository_WriteColumns は、保存で書く列が、workloadRow の列のうち、作るときに決まって変わらないもの(id など)を除いたすべてであることを確かめる。
 // 列を足したのに、書く列に足し忘れる(restart_generation のように、変えても保存されない)ことを防ぐ。
 func TestWorkloadRepository_WriteColumns(test *testing.T) {
-	fixed := []string{"id", "tenant_id", "name", "type", "created_at"}
+	fixed := []string{"id", "tenant_id", "name", "type", "created_at", "pipeline_id", "step_index"}
 	written := runnerWriteColumns()
 	rowType := reflect.TypeFor[workloadRow]()
 	for index := range rowType.NumField() {

@@ -78,6 +78,11 @@ type VolumeRecord struct {
 	Reason          *string
 	ObservedSizeGiB *int // 実際に使える容量
 
+	// Workspace は、パイプラインの workspace であること。PaaS は変えられない
+	Workspace bool
+	// Released は、workspace のパイプラインが終わったこと。reconciler が消すので、deleting と返す
+	Released bool
+
 	TenantDeleting bool     // Tenant が削除中か(Tenant の表から補う値)
 	MountedBy      []string // 今の版でマウントしている Workload の ID(終わった job を除く)
 }
@@ -129,7 +134,7 @@ func (volume Volume) Record() VolumeRecord { return volume.record }
 func (volume Volume) Status() VolumeStatus {
 	record := volume.record
 	switch {
-	case record.DeleteRequestedAt != nil || record.TenantDeleting:
+	case record.DeleteRequestedAt != nil || record.TenantDeleting || record.Released:
 		return VolumeDeleting
 	case record.Status == nil || *record.Status == string(VolumeCreating):
 		return VolumeCreating
@@ -176,6 +181,10 @@ func (volume *Volume) Resize(raw *int, budget VolumeBudget, maxGiB int, now time
 	if volume.record.TenantDeleting {
 		return rule.ErrTenantDeleting
 	}
+	// workspace の大きさと寿命は、パイプラインが決める
+	if volume.record.Workspace {
+		return ErrVolumeInUse
+	}
 	switch {
 	case size < volume.record.SizeGiB:
 		return rule.NewInputError("size_gib", fmt.Sprintf("減らせません(今は %d)", volume.record.SizeGiB))
@@ -198,7 +207,11 @@ func (volume *Volume) RequestDelete(now time.Time) error {
 	if volume.record.DeleteRequestedAt != nil {
 		return nil
 	}
-	if len(volume.record.MountedBy) > 0 && !volume.record.TenantDeleting {
+	// 終わったパイプラインの workspace は、もう消える途中
+	if volume.record.Released {
+		return nil
+	}
+	if (len(volume.record.MountedBy) > 0 || volume.record.Workspace) && !volume.record.TenantDeleting {
 		return ErrVolumeInUse
 	}
 	stamp := now.UTC().Truncate(time.Microsecond)

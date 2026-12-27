@@ -1,6 +1,6 @@
 # DB の設計
 
-最終更新: 2026-12-25 17:27 JST
+最終更新: 2026-12-27 12:00 JST
 
 実行基盤の PostgreSQL のテーブル。設計は `dev-docs/concepts.md`、API は `runner/docs/openapi.yaml` にある。2026-12-19 時点の設計で、今のコード(`deployments` テーブル)はまだこの形になっていない。
 
@@ -34,6 +34,8 @@ API で返す `status` は、次の順で決める。
 | Tenant、Volume、Route | `creating` |
 | Workload(`long_running`) | `count` 0 で作ったまま(`generation` が 1)なら `stopped`、それ以外は `progressing`。作った後で 0 に変えたときは、Instance が動いているかもしれないので `stopped` にしない |
 | Workload(`job`) | `running` |
+| Workload(パイプラインの step) | `pending`(順番待ち) |
+| パイプライン | `running`(終わるまで `status` は NULL) |
 
 消え終わったことを確かめて行を消すのは watcher。
 
@@ -84,7 +86,9 @@ DB とクラスタの取り違えを防ぐための、1行だけのテーブル�
 | `generation` | `bigint` | runner | あるべき状態(台数、版、再起動)を変えるたびに 1 増やす。1 から始まる |
 | `superseded_versions` | `jsonb` | runner | 最後に反映が終わった後で、今の版から外れた版の配列。反映の途中で切り替えた版の Instance が、まだ Volume に書いていることがあるので、使用中とみなすために持つ |
 | `delete_requested_at` | `timestamptz` | runner | |
-| `status` | `text` | watcher、reconciler | 「状態と削除の列の分け方」を参照。reconciler は、作り方の移行(`migrate-manifests`)に失敗したときだけ書く(そのとき watcher は動いていない) |
+| `pipeline_id` | `uuid` FK → pipelines(NO ACTION) | runner | パイプラインの step だけ。作ったら変えない |
+| `step_index` | `integer` | runner | step の順番(0 から)。`UNIQUE (pipeline_id, step_index)` |
+| `status` | `text` | watcher、reconciler | 「状態と削除の列の分け方」を参照。step は、実行しなかったら `skipped`。reconciler は、作り方の移行(`migrate-manifests`)に失敗したときだけ書く(そのとき watcher は動いていない) |
 | `reasons` | `jsonb` | watcher、reconciler | `[{code, message}]`。大事な順に並べる。理由が無ければ空の配列 |
 | `observed_generation` | `bigint` | watcher | `status` を判断したときに見た `generation`。`status` と一緒に書く |
 | `observed_spec_version` | `integer` | watcher | 全台への反映が終わった版 |
@@ -93,13 +97,36 @@ DB とクラスタの取り違えを防ぐための、1行だけのテーブル�
 | `unready_since` | `timestamptz` | watcher | 今のあるべき状態になっていない時間の始まり。反映の途中は、`generation` が変わったのを見た時刻(`deploy_timeout_seconds` を測る)。反映の後は、使える数(準備ができて 10 秒続いたもの)が `count` に足りなくなった時刻(60 秒を測る)。`running` で足りているとき、`stopped` のときは NULL。一度入れたら、その状態が続く間は動かさない。Tenant が `ready` になるまでは入れない |
 | `job_started_at` | `timestamptz` | reconciler | `job` だけ。実行を始めた時刻。始めた後で Job が無くなっていたら、作り直さない |
 | `exit_code` | `integer` | watcher | `job` だけ |
+| `output` | `text` | watcher | `job` だけ。コンテナの終了メッセージ(4 KiB まで) |
 | `finished_at` | `timestamptz` | watcher | `job` だけ。NULL でなければ終わっている |
 | `created_at` / `updated_at` | `timestamptz` | runner | |
 
+- `CHECK`: `pipeline_id` と `step_index` は両方 NULL か両方 NOT NULL で、入るのは `job` だけ。
 - `CHECK`: `long_running` なら `count` と `restart_generation` が NOT NULL、`job` なら両方とも NULL。
 - `internal_address` は保存しない。ポートの有無、name、namespace から API で組み立てる。
 - `(id, spec_version)` から `specs (workload_id, version)` へ外部キーを張る。存在しない版を指さないようにするため。`specs` の行は workloads の行の後に作るので、この外部キーは `DEFERRABLE INITIALLY DEFERRED` にする。
 - 終わった job の判断は `type = 'job' AND finished_at IS NOT NULL`。Workload の数の上限と、専有の Volume の「マウント中」から外すのに使う。
+
+### pipelines
+
+job を順番に実行する 1 回分。定義は持たない(PaaS が持つ)。step の中身は `workloads` と `specs`。
+
+| 列 | 型 | 書く | 内容 |
+|---|---|---|---|
+| `id` | `uuid` PK | runner | |
+| `tenant_id` | `uuid` FK → tenants CASCADE | runner | |
+| `name` | `text` | runner | `UNIQUE (tenant_id, name)` |
+| `timeout_seconds` | `integer` | runner | 作成(`created_at`)からの全体の制限時間 |
+| `workspace_size_gib` | `integer` | runner | workspace が無ければ NULL |
+| `workspace_path` | `text` | runner | workspace のマウント先。無ければ NULL |
+| `delete_requested_at` | `timestamptz` | runner | |
+| `status` | `text` | watcher | `succeeded` / `failed`。終わるまで NULL |
+| `reason` | `text` | watcher | `failed` の理由。`step_failed` / `timeout` |
+| `finished_at` | `timestamptz` | watcher | NULL でなければ終わっている |
+| `created_at` / `updated_at` | `timestamptz` | runner | |
+
+- 削除の受け付けは、同じトランザクションで、step の `workloads.delete_requested_at` と、workspace の `volumes.delete_requested_at` にも書く。行は、両方が消えた後で watcher が消す。
+- reconciler が step の Job を作って始めてよいのは、前の step が全部 `succeeded` で、`finished_at` が NULL で、`created_at + timeout_seconds` より前だけ。始めた記録(`job_started_at`)を書く 1 つの `UPDATE` でも確かめる。watcher が `skipped` にする `UPDATE` は `job_started_at` が NULL の行だけなので、どちらか片方だけが通る。
 
 ### specs
 
@@ -117,9 +144,10 @@ DB とクラスタの取り違えを防ぐための、1行だけのテーブル�
 | `ports` | `jsonb` | runner | `[{name, port, protocol}]` |
 | `cpu_millis` / `memory_mib` / `ephemeral_storage_mib` | `integer` | runner | 既定値を入れて保存する |
 | `stop_grace_seconds` | `integer` | runner | |
-| `image_pull_auth` | `jsonb` | runner | `{username, ciphertext, key_id}`。password を暗号化する。実装は後 |
+| `image_pull_auth` | `jsonb` | runner | `{username, ciphertext, key_id}`。password を暗号化する(暗号文は、版と username に結び付ける)。指定が無ければ NULL |
 | `health_check` | `jsonb` | runner | |
 | `api_permissions` | `jsonb` | runner | `[{action, workload}]` |
+| `profile` | `text` | runner | `job` だけ。`rootless_build`。指定が無ければ NULL |
 | `deploy_timeout_seconds` | `integer` | runner | `long_running` だけ |
 | `retries` / `timeout_seconds` | `integer` | runner | `job` だけ |
 | `created_at` | `timestamptz` | runner | |
@@ -141,7 +169,7 @@ Spec の mounts。Volume をどの Workload が使っているかを探すため
 | `read_only` | `boolean` | runner | |
 
 - `PRIMARY KEY (workload_id, version, path)`。インデックス `(volume_name)`。
-- 「Volume をマウントしている Workload」は、同じ Tenant の Workload のうち、今の版(`workloads.spec_version`)の `spec_mounts` にその name があり、終わった job でないもの。今の版への反映が終わるまで(`settled_generation` が `generation` と違う間)は、`superseded_versions` の版も見る。
+- 「Volume をマウントしている Workload」は、同じ Tenant の Workload のうち、今の版(`workloads.spec_version`)の `spec_mounts` にその name があり、終わった job でないもの。今の版への反映が終わるまで(`settled_generation` が `generation` と違う間)は、`superseded_versions` の版も見る。同じパイプラインの step どうしは、順番に 1 つずつ動くので、専有の Volume の取り合いに数えない。
 
 ### volumes
 
@@ -152,11 +180,15 @@ Spec の mounts。Volume をどの Workload が使っているかを探すため
 | `name` | `text` | runner | `UNIQUE (tenant_id, name)`。PVC の名前にそのまま使う |
 | `size_gib` | `integer` | runner | 増やすだけ |
 | `shared` | `boolean` | runner | |
+| `pipeline_id` | `uuid` FK → pipelines(NO ACTION) | runner | パイプラインの workspace だけ。name は `ws-` + パイプラインの ID、専有 |
 | `delete_requested_at` | `timestamptz` | runner | |
 | `status` | `text` | watcher | `creating` / `ready` / `resizing`(PVC の容量が `size_gib` より小さい間) |
 | `reason` | `text` | watcher | |
 | `observed_size_gib` | `integer` | watcher | 実際に使える容量。`size_gib` より小さい間は、API で `resizing` と返す(増やした直後に `ready` と返さないため) |
 | `created_at` / `updated_at` | `timestamptz` | runner | |
+
+- workspace は、パイプラインの `finished_at` が入ったら、削除の受け付けが無くても、reconciler が PVC を消し、watcher が PVC の消えたのを確かめて行を消す(`delete_requested_at` は runner の列なので、reconciler は書かない)。API では `deleting`。
+- workspace は、PaaS が容量の変更と削除をできない(409 `volume_in_use`)。指せるのは、そのパイプラインの step だけ。
 
 ### routes
 
@@ -342,8 +374,10 @@ runner は確認と書き込みを1つのトランザクションで行い、確
 | 専有の Volume をマウントする Spec(作成、デプロイ、巻き戻し) | Volume | 2つの Workload が同時にマウントする |
 | Volume の削除 | Volume | 削除と同時にマウントされる |
 | Workload の台数の変更、デプロイ、再起動、巻き戻し、削除 | Workload | 同じ Workload の変更が混ざる。先に Tenant も `FOR SHARE` でロックし、Tenant の削除の受け付けと重ならないようにする |
+| パイプラインの作成 | Tenant(`FOR UPDATE`)→ step が指す Volume(`FOR UPDATE`、name の順) | 上限と name の超過、専有の Volume の取り合い |
+| パイプラインの削除 | Tenant(`FOR SHARE`)→ pipelines(`FOR UPDATE`)。その後 Volume、Workload の順に書く | 削除の受け付けが重なる |
 | Route の作成、付け替え | 向け先の Workload(`FOR SHARE`)。先に Tenant(`FOR SHARE`)、付け替えは Route も | 向け先の削除やポートの廃止と同時に作られる |
 | Workload の削除、ポートを無くすデプロイ | Workload(`FOR UPDATE`) | 上と同じ |
 
 - Workload の数は DB だけで守る(終わった job を数えないため)。Volume の容量の合計は Kubernetes の ResourceQuota でも守り、runner が DB で先に確かめるのは、Kubernetes に断られて後から失敗になるより、API の 409 で早く知らせるため。CPU とメモリは ResourceQuota だけで守る(ローリング更新で一時的に増える分は前もって数えられないため)。
-- ロックの順番は Tenant → Volume → Route → Workload にそろえる。順番がばらばらだと、2つの要求が互いを待つデッドロックになるため。
+- ロックの順番は Tenant → Pipeline → Volume → Route → Workload にそろえる(パイプラインの行は、Tenant の次)。順番がばらばらだと、2つの要求が互いを待つデッドロックになるため。

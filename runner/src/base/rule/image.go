@@ -1,6 +1,10 @@
 package rule
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/launchs-org/shared/secret"
+)
 
 var (
 	// ErrImageNotFound は、イメージがレジストリに無いことを表す(API では 400 image_not_found)。
@@ -25,3 +29,9 @@ type ImageDigest string
 
 // String は文字列を返す。
 func (digest ImageDigest) String() string { return string(digest) }
+
+// RegistryAuth は、非公開のレジストリからイメージを取る認証情報(Spec の image_pull_auth)。
+type RegistryAuth struct {
+	Username string
+	Password secret.Value
+}

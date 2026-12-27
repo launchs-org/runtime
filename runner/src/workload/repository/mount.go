@@ -75,8 +75,10 @@ func lockedVolumes(tx *gorm.DB, tenantID sharedmodel.TenantID, mounts []sharedmo
 }
 
 // otherUsersSQL は、Volume(v)を使っている、指定した以外の Workload があるか。終わった job は数えない。
+// 同じパイプラインの step も数えない(順番に1つずつ動くので、同時に書かない)。2つ目の引数は、パイプラインの ID(step でなければ空)。
 const otherUsersSQL = `EXISTS (SELECT 1 FROM workloads w JOIN spec_mounts m ON ` + table.MountInUseSQL + `
-	WHERE w.tenant_id = v.tenant_id AND m.volume_name = v.name AND w.id <> ? AND NOT (w.type = 'job' AND w.finished_at IS NOT NULL))`
+	WHERE w.tenant_id = v.tenant_id AND m.volume_name = v.name AND w.id <> ? AND NOT (w.type = 'job' AND w.finished_at IS NOT NULL)
+	AND (w.pipeline_id IS NULL OR w.pipeline_id::text <> ?))`
 
 // checkMounts は、Workload が mounts を持ってよいかを確かめる。Volume の行をロックした後に呼ぶ。
 func checkMounts(tx *gorm.DB, workload model.Workload, mounts []sharedmodel.MountRecord) error {
@@ -87,21 +89,28 @@ func checkMounts(tx *gorm.DB, workload model.Workload, mounts []sharedmodel.Moun
 	for _, mount := range mounts {
 		names = append(names, mount.Volume)
 	}
+	pipelineID := ""
+	if id := workload.Record().PipelineID; id != nil {
+		pipelineID = id.String()
+	}
 	var rows []struct {
 		Name        string `gorm:"column:name"`
 		Shared      bool   `gorm:"column:shared"`
 		Deleting    bool   `gorm:"column:deleting"`
 		UsedByOther bool   `gorm:"column:used_by_other"`
+		PipelineID  string `gorm:"column:pipeline_id"`
 	}
 	err := tx.Table("volumes AS v").
-		Select("v.name, v.shared, (v.delete_requested_at IS NOT NULL) AS deleting, "+otherUsersSQL+" AS used_by_other", workload.ID().String()).
+		Select("v.name, v.shared, (v.delete_requested_at IS NOT NULL) AS deleting, "+otherUsersSQL+" AS used_by_other, COALESCE(v.pipeline_id::text, '') AS pipeline_id",
+			workload.ID().String(), pipelineID).
 		Where("v.tenant_id = ? AND v.name IN ?", workload.TenantID().String(), names).Find(&rows).Error
 	if err != nil {
 		return fmt.Errorf("volumes の確認: %w", err)
 	}
 	volumes := make(map[string]model.MountedVolume, len(rows))
 	for _, row := range rows {
-		volumes[row.Name] = model.MountedVolume{Shared: row.Shared, Deleting: row.Deleting, UsedByOther: row.UsedByOther}
+		volumes[row.Name] = model.MountedVolume{Shared: row.Shared, Deleting: row.Deleting, UsedByOther: row.UsedByOther,
+			OtherWorkspace: row.PipelineID != "" && row.PipelineID != pipelineID}
 	}
 	return model.CheckMounts(mounts, volumes, workload.Count())
 }

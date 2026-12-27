@@ -42,6 +42,7 @@ kubectl --kubeconfig "${KUBECONFIG_PATH:-$HOME/.kube/config}" config current-con
 SECRET_ENCRYPTION_KEY=
 # Pod、Service、ノードの範囲。例: 10.42.0.0/16,10.43.0.0/16
 EGRESS_BLOCKED_CIDRS=
+EGRESS_ALLOWED_DESTINATIONS=
 LAUNCHS_API_URL=
 LAUNCHS_API_CIDRS=
 # openssl rand -hex 32 の結果
@@ -117,6 +118,7 @@ task runner:run      # reconciler:run、watcher:run、migrate:run もある
 | `LAUNCHS_API_URL` | 必須 | Workload から見た、実行基盤の API の URL(`http://名前:番号`) |
 | `LAUNCHS_API_NAMESPACE` / `LAUNCHS_API_CIDRS` | どちらか1つが必須 | API の宛先。実行基盤がクラスタの中にあるなら namespace、外にあるならアドレスの範囲(カンマ区切り)。`api_permissions` のある Workload だけが届く |
 | `EGRESS_BLOCKED_CIDRS` | 必須 | 利用者のコンテナから塞ぐ範囲。カンマ区切り |
+| `EGRESS_ALLOWED_DESTINATIONS` | 空 | 利用者のコンテナから追加で届くようにする、クラスタの中の宛先。`namespace:port`(Pod の側の TCP の番号)のカンマ区切り。すべての Tenant に効くので、認証のある宛先だけにする |
 | `INGRESS_NAMESPACE` | 必須 | Ingress コントローラーの namespace |
 | `RUNTIME_CLASS_NAME` | 空(隔離しない。警告が出る) | 隔離したランタイムの名前 |
 | `STORAGE_CLASS_NAME` | (クラスタの既定) | 専有の Volume のストレージクラス(reconciler) |

@@ -7,6 +7,7 @@
 @baseUrl = http://127.0.0.1:18080
 # compose.k3s.yaml の PaaS の鍵(検証用の環境だけで使う値)
 @paasApiKey = e2e-paas-api-key-00000000000000000000
+@registryPassword = dummy-registry-password
 
 ### 動いているかを確かめる(200。鍵は要らない)
 GET {{baseUrl}}/healthz
@@ -195,7 +196,7 @@ Content-Type: application/json
 
 { "name": "web", "type": "long_running", "count": 1, "spec": { "image": "nginx:1.27-alpine" } }
 
-### 誤りは、項目の場所つきでまとめて 400(invalid_request)。まだ使えない項目も 400
+### 誤りは、項目の場所つきでまとめて 400(invalid_request)
 POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
 Authorization: Bearer {{paasApiKey}}
 Content-Type: application/json
@@ -311,3 +312,60 @@ Content-Type: application/json
     ]
   }
 }
+
+### user namespace を使える job を作る(rootless のイメージのビルド用。job だけ。ノードの準備は dev-docs/operations.md)
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{
+  "name": "build", "type": "job",
+  "spec": {
+    "image": "busybox:1.37",
+    "command": ["sh", "-c", "unshare -U -r true"],
+    "profile": "rootless_build"
+  }
+}
+
+### 非公開のレジストリのイメージで Workload を作る(password は応答に出ない)
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/workloads
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{
+  "name": "private-app", "type": "long_running", "count": 1,
+  "spec": {
+    "image": "registry.example.com/team/app:1.0",
+    "image_pull_auth": { "username": "puller", "password": "{{registryPassword}}" }
+  }
+}
+
+### パイプラインを作る(202。step は順に実行され、workspace でファイルを渡せる)
+# @name createPipeline
+POST {{baseUrl}}/api/v1/tenants/{{tenantId}}/pipelines
+Authorization: Bearer {{paasApiKey}}
+Content-Type: application/json
+
+{
+  "name": "ci", "timeout_seconds": 600,
+  "workspace": { "size_gib": 1, "path": "/work" },
+  "steps": [
+    { "name": "build", "spec": { "image": "busybox:1.37", "command": ["sh", "-c", "echo hello > /work/out"] } },
+    { "name": "report", "spec": { "image": "busybox:1.37", "command": ["sh", "-c", "cat /work/out > /dev/termination-log"] } }
+  ]
+}
+
+# 作ったパイプラインの ID(下の createPipeline を送った後で使える)
+@pipelineId = {{createPipeline.response.body.id}}
+
+### パイプラインを取得する(running → succeeded / failed)
+GET {{baseUrl}}/api/v1/pipelines/{{pipelineId}}
+Authorization: Bearer {{paasApiKey}}
+
+### Tenant の中のパイプラインの一覧
+GET {{baseUrl}}/api/v1/tenants/{{tenantId}}/pipelines
+Authorization: Bearer {{paasApiKey}}
+
+### パイプラインを削除する(202。実行中なら中止する)
+DELETE {{baseUrl}}/api/v1/pipelines/{{pipelineId}}
+Authorization: Bearer {{paasApiKey}}

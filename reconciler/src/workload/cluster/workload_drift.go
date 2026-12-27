@@ -53,10 +53,10 @@ func zeroValueDrifted(existing, desired *appsv1.Deployment) bool {
 }
 
 // podSpecAdded は、あるべき姿に無いのに、今の Pod のひな形にある項目(手で足されたもの)を返す。
-// ホストの名前空間の共有、初期化コンテナ、環境変数、ボリュームなど。あるべき姿が空の項目は DeepDerivative が見ないため。
+// ホストの名前空間の共有、初期化コンテナ、環境変数、ボリューム、imagePullSecrets など。あるべき姿が空の項目は DeepDerivative が見ないため。
 func podSpecAdded(actual, wanted *corev1.PodSpec) bool {
 	if actual.HostNetwork != wanted.HostNetwork || actual.HostPID != wanted.HostPID || actual.HostIPC != wanted.HostIPC ||
-		len(actual.InitContainers) != len(wanted.InitContainers) || len(actual.Volumes) != len(wanted.Volumes) ||
+		len(actual.InitContainers) != len(wanted.InitContainers) || len(actual.ImagePullSecrets) != len(wanted.ImagePullSecrets) || len(actual.Volumes) != len(wanted.Volumes) ||
 		len(actual.Containers) != len(wanted.Containers) {
 		return true
 	}

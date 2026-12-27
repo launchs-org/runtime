@@ -71,7 +71,7 @@ func resourceQuotaManifest(tenant model.Tenant, maxPods int) *corev1.ResourceQuo
 // クラスタ内の範囲を塞ぐのは、塞がないと kube-system や他の Tenant、API サーバーに届いてしまうため。
 func networkPolicyManifest(tenant model.Tenant, rules rule.NetworkRules) *networkingv1.NetworkPolicy {
 	sameNamespace := networkingv1.NetworkPolicyPeer{PodSelector: &metav1.LabelSelector{}}
-	return &networkingv1.NetworkPolicy{
+	policy := &networkingv1.NetworkPolicy{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy"},
 		ObjectMeta: metav1.ObjectMeta{Name: sharedmodel.TenantObjectName, Namespace: tenant.Namespace(), Labels: tenantLabels(tenant)},
 		Spec: networkingv1.NetworkPolicySpec{
@@ -88,6 +88,16 @@ func networkPolicyManifest(tenant model.Tenant, rules rule.NetworkRules) *networ
 			},
 		},
 	}
+	// 運用者が足した宛先。指定が無ければ、今までと同じ manifest になる
+	for _, destination := range rules.Allowed() {
+		port := intstr.FromInt32(int32(destination.Port()))
+		tcp := corev1.ProtocolTCP
+		policy.Spec.Egress = append(policy.Spec.Egress, networkingv1.NetworkPolicyEgressRule{
+			To:    []networkingv1.NetworkPolicyPeer{{NamespaceSelector: namespaceByName(destination.Namespace())}},
+			Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: &port}},
+		})
+	}
+	return policy
 }
 
 // namespaceByName は、名前で namespace を選ぶ条件を返す。

@@ -1,6 +1,6 @@
 # Kubernetes の権限(RBAC)
 
-最終更新: 2026-12-25 16:33 JST
+最終更新: 2026-12-27 01:37 JST
 
 実行基盤の各サービスに許す、Kubernetes の種類と操作。設計は `dev-docs/concepts.md` にある。manifest は `deploy/base/system/rbac.yaml`(Fluent Bit は `fluent-bit/manifest.yaml`)で、ここの表とちょうど同じことを、E2E の `TestRBAC_ExactlyTheTable` が確かめる。
 
@@ -40,7 +40,7 @@
 | persistentvolumeclaims | `""` | get, list, watch, create, update, delete | Volume。容量を増やすのに update を使う |
 | ingresses | `networking.k8s.io` | get, list, watch, create, update, delete | Route |
 | configmaps | `""` | create, delete | 版ごとの設定 |
-| secrets | `""` | create, delete | 版ごとの秘密の値、Workload の鍵 |
+| secrets | `""` | create, delete | 版ごとの秘密の値、イメージの認証(`image_pull_auth`)、Workload の鍵 |
 
 - ConfigMap と Secret には、読む権限(get、list、watch)を与えない。全 namespace の Secret を API で読めないようにするため。
   - 版ごとの ConfigMap と Secret は `immutable: true` で中身が変わらず、名前に持ち主の Deployment の UID が入るので、あるかどうかを読まなくてよい。作って `AlreadyExists` が返れば、作ってあるとみなす。

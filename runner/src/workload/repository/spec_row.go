@@ -10,7 +10,6 @@ import (
 )
 
 // specRow は、specs の行のうち、runner が書く列(dev-docs/database.md)。specs の列は runner だけが書く。
-// image_pull_auth は、まだ使えない項目なので、持たず NULL のままにする。
 // jsonb の列は、JSON の文字列のバイト列で持つ。秘密の値は、暗号化した形(ciphertext と key_id)だけが入る。
 type specRow struct {
 	WorkloadID           string    `gorm:"column:workload_id;primaryKey"`
@@ -24,6 +23,8 @@ type specRow struct {
 	Ports                []byte    `gorm:"column:ports;type:jsonb"`
 	HealthCheck          []byte    `gorm:"column:health_check;type:jsonb"`
 	APIPermissions       []byte    `gorm:"column:api_permissions;type:jsonb"`
+	Profile              *string   `gorm:"column:profile"`                    // 指定が無ければ NULL
+	ImagePullAuth        []byte    `gorm:"column:image_pull_auth;type:jsonb"` // password は暗号文。指定が無ければ NULL
 	CPUMillis            int       `gorm:"column:cpu_millis"`
 	MemoryMiB            int       `gorm:"column:memory_mib"`
 	EphemeralStorageMiB  int       `gorm:"column:ephemeral_storage_mib"`
@@ -55,6 +56,9 @@ func newSpecRow(record model.SpecRecord) (specRow, error) {
 	if record.DeployTimeoutSeconds > 0 {
 		row.DeployTimeoutSeconds = &record.DeployTimeoutSeconds
 	}
+	if record.Profile != "" {
+		row.Profile = &record.Profile
+	}
 	var err error
 	if row.Command, err = marshalOptional(record.Command); err != nil {
 		return specRow{}, fmt.Errorf("command の JSON 化: %w", err)
@@ -78,6 +82,11 @@ func newSpecRow(record model.SpecRecord) (specRow, error) {
 			return specRow{}, fmt.Errorf("api_permissions の JSON 化: %w", err)
 		}
 	}
+	if record.ImagePullAuth != nil {
+		if row.ImagePullAuth, err = json.Marshal(record.ImagePullAuth); err != nil {
+			return specRow{}, fmt.Errorf("image_pull_auth の JSON 化: %w", err)
+		}
+	}
 	// 省かれたヘルスチェックは NULL のまま(空のオブジェクトを保存しない)
 	if record.HealthCheck != nil {
 		if row.HealthCheck, err = json.Marshal(record.HealthCheck); err != nil {
@@ -97,6 +106,9 @@ func (row specRow) record() (model.SpecRecord, error) {
 	if row.DeployTimeoutSeconds != nil {
 		record.DeployTimeoutSeconds = *row.DeployTimeoutSeconds
 	}
+	if row.Profile != nil {
+		record.Profile = *row.Profile
+	}
 	targets := []struct {
 		name   string
 		raw    []byte
@@ -105,6 +117,7 @@ func (row specRow) record() (model.SpecRecord, error) {
 		{"command", row.Command, &record.Command}, {"args", row.Args, &record.Args},
 		{"env", row.Env, &record.Env}, {"files", row.Files, &record.Files}, {"ports", row.Ports, &record.Ports},
 		{"health_check", row.HealthCheck, &record.HealthCheck}, {"api_permissions", row.APIPermissions, &record.APIPermissions},
+		{"image_pull_auth", row.ImagePullAuth, &record.ImagePullAuth},
 	}
 	for _, item := range targets {
 		if len(item.raw) == 0 {

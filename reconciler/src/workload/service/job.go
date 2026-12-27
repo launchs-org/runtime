@@ -101,6 +101,7 @@ func (step *JobStep) reconcile(ctx context.Context, record model.JobRecord) erro
 		if err != nil {
 			return err
 		}
+		workload.MaxRunSeconds = record.RunSeconds(step.now())
 		return step.cluster.ApplyJob(ctx, workload, record.StartedAt != nil, step.secrets.Open, model.JobGuards{
 			Wanted: func(ctx context.Context) (bool, error) { return step.source.JobWanted(ctx, record.ID) },
 			Start: func(ctx context.Context) (bool, error) {

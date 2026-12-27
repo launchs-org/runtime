@@ -34,6 +34,7 @@ const (
 	CodeRouteTargetIsJob     = "route_target_not_long_running"
 	CodeRouteTargetsWorkload = "route_targets_workload"
 	CodePortUsedByRoute      = "port_used_by_route"
+	CodePipelineStep         = "pipeline_step"
 )
 
 // ErrorBody はエラーの応答の形 {error: {code, message, details}}。

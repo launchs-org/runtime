@@ -28,9 +28,9 @@ func (client *Client) createDeployment(ctx context.Context, workload model.Workl
 		return nil, nil
 	}
 	api := client.Clientset().AppsV1().Deployments(workload.Namespace())
-	// 持ち主の UID を得るためだけに作る。env と files と API の鍵は、ConfigMap と Secret の名前(UID から作る)が決まるまで入れない
+	// 持ち主の UID を得るためだけに作る。env と files と API の鍵とイメージの認証は、ConfigMap と Secret の名前(UID から作る)が決まるまで入れない
 	bare := workload
-	bare.Spec.Env, bare.Spec.Files, bare.Spec.APIKey = nil, nil, nil
+	bare.Spec.Env, bare.Spec.Files, bare.Spec.APIKey, bare.Spec.PullAuth = nil, nil, nil, nil
 	created, err := api.Create(ctx, deploymentManifest(bare, client.runtimeClass, 0, ""), metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
 		found, getErr := api.Get(ctx, workload.Name, metav1.GetOptions{})
@@ -65,6 +65,13 @@ func (client *Client) createConfig(ctx context.Context, workload model.Workload,
 		}
 	}
 	if err := client.createSecret(ctx, workload, secretManifest(opened, owner)); err != nil {
+		return err
+	}
+	pullSecret, err := pullSecretManifest(opened, owner)
+	if err != nil {
+		return err
+	}
+	if err := client.createSecret(ctx, workload, pullSecret); err != nil {
 		return err
 	}
 	key := workload.Spec.APIKey

@@ -37,13 +37,14 @@ func lockTenant(tx *gorm.DB, id sharedmodel.TenantID, strength string) (model.Te
 	var view struct {
 		DeleteRequestedAt *time.Time `gorm:"column:delete_requested_at"`
 		QuotaWorkloads    int        `gorm:"column:quota_workloads"`
+		QuotaVolumeGiB    int        `gorm:"column:quota_volume_gib"`
 	}
-	err := tx.Table("tenants").Select("delete_requested_at, quota_workloads").
+	err := tx.Table("tenants").Select("delete_requested_at, quota_workloads, quota_volume_gib").
 		Clauses(clause.Locking{Strength: strength}).Where("id = ?", id.String()).Take(&view).Error
 	if err != nil {
 		return model.TenantRoom{}, table.MissingAs(err, rule.ErrTenantNotFound, "tenants のロック")
 	}
-	return model.TenantRoom{Deleting: view.DeleteRequestedAt != nil, MaxWorkloads: view.QuotaWorkloads}, nil
+	return model.TenantRoom{Deleting: view.DeleteRequestedAt != nil, MaxWorkloads: view.QuotaWorkloads, MaxVolumeGiB: view.QuotaVolumeGiB}, nil
 }
 
 // CheckTenant は、Tenant が Workload の作成を受け付ける状態かを、ロックせずに確かめる(保存のときに、ロックして確かめ直す)。
@@ -70,12 +71,11 @@ func (repo *WorkloadRepository) Create(ctx context.Context, workload model.Workl
 		if err != nil {
 			return err
 		}
-		// 削除中の行も、消え終わるまで数える(Kubernetes ではまだ動いているため)。終わった job は、何も動いていないので数えない
-		var existing int64
-		if err := tx.Table("workloads").Where("tenant_id = ? AND NOT (type = 'job' AND finished_at IS NOT NULL)", row.TenantID).Count(&existing).Error; err != nil {
-			return fmt.Errorf("workloads の数の取得: %w", err)
+		existing, err := countWorkloads(tx, workload.TenantID())
+		if err != nil {
+			return err
 		}
-		if err := tenant.Admit(int(existing)); err != nil {
+		if err := tenant.Admit(existing); err != nil {
 			return err
 		}
 		// 名前の重複を、mounts の確認より先に断る。作成を送り直した PaaS に、volume_in_use ではなく name_taken を返すため
@@ -98,6 +98,18 @@ func (repo *WorkloadRepository) Create(ctx context.Context, workload model.Workl
 		}
 		return insertSpec(tx, spec)
 	})
+}
+
+// countWorkloads は、Workload の数の上限に数える Workload の数を返す。
+// 削除中の行も、消え終わるまで数える(Kubernetes ではまだ動いているため)。終わった job は、何も動いていないので数えない。
+// 順番待ちのパイプラインの step は、終わっていない job なので数える。
+func countWorkloads(tx *gorm.DB, tenantID sharedmodel.TenantID) (int, error) {
+	var existing int64
+	err := tx.Table("workloads").Where("tenant_id = ? AND NOT (type = 'job' AND finished_at IS NOT NULL)", tenantID.String()).Count(&existing).Error
+	if err != nil {
+		return 0, fmt.Errorf("workloads の数の取得: %w", err)
+	}
+	return int(existing), nil
 }
 
 // translateInsertError は、workloads への挿入の失敗を変える。

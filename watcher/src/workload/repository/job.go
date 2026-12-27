@@ -35,8 +35,7 @@ type jobView struct {
 func (repo *WorkloadRepository) ListJobs(ctx context.Context, only ...sharedmodel.WorkloadID) ([]model.Job, error) {
 	var views []jobView
 	err := repo.db.WithContext(ctx).Table(workloadsTable+" AS w").
-		Select("w.id, w.tenant_id, w.name, w.generation, w.delete_requested_at, w.job_started_at, w.finished_at, w.status, w.reasons, "+
-			"w.observed_generation, w.ready_count, (t.delete_requested_at IS NOT NULL) AS tenant_deleting").
+		Select(jobColumns).
 		Joins("JOIN tenants t ON t.id = w.tenant_id").
 		Where("w.type = ?", string(sharedmodel.WorkloadTypeJob)).Scopes(table.OnlyIDs("w.id", only)).Order("w.created_at, w.id").Find(&views).Error
 	if err != nil {
@@ -44,19 +43,27 @@ func (repo *WorkloadRepository) ListJobs(ctx context.Context, only ...sharedmode
 	}
 	jobs := make([]model.Job, 0, len(views))
 	for _, view := range views {
-		var reasons []model.Reason
-		// 読めなければ空として扱う(違えば、次の回で正しい値を書き直す)
-		if err := json.Unmarshal(view.Reasons, &reasons); err != nil {
-			reasons = nil
-		}
-		jobs = append(jobs, model.Job{
-			ID: sharedmodel.WorkloadID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name, Generation: view.Generation,
-			DeleteRequested: view.DeleteRequestedAt != nil, TenantDeleting: view.TenantDeleting, StartedAt: view.JobStartedAt,
-			Finished: view.FinishedAt != nil, Status: view.Status, Reasons: reasons, ObservedGeneration: view.ObservedGeneration,
-			ReadyCount: view.ReadyCount,
-		})
+		jobs = append(jobs, view.job())
 	}
 	return jobs, nil
+}
+
+// jobColumns は、jobView に読む列。workloads(w)と tenants(t)を結合して使う。
+const jobColumns = "w.id, w.tenant_id, w.name, w.generation, w.delete_requested_at, w.job_started_at, w.finished_at, w.status, w.reasons, " +
+	"w.observed_generation, w.ready_count, (t.delete_requested_at IS NOT NULL) AS tenant_deleting"
+
+// job は、読んだ行を model の値にする。reasons が読めなければ空として扱う(違えば、次の回で正しい値を書き直す)。
+func (view jobView) job() model.Job {
+	var reasons []model.Reason
+	if err := json.Unmarshal(view.Reasons, &reasons); err != nil {
+		reasons = nil
+	}
+	return model.Job{
+		ID: sharedmodel.WorkloadID(view.ID), TenantID: sharedmodel.TenantID(view.TenantID), Name: view.Name, Generation: view.Generation,
+		DeleteRequested: view.DeleteRequestedAt != nil, TenantDeleting: view.TenantDeleting, StartedAt: view.JobStartedAt,
+		Finished: view.FinishedAt != nil, FinishedAt: view.FinishedAt, Status: view.Status, Reasons: reasons,
+		ObservedGeneration: view.ObservedGeneration, ReadyCount: view.ReadyCount,
+	}
 }
 
 // UpdateJobState は、job の状態と結果を1回の更新で書く。結果を記録した行は、変えない。
@@ -67,6 +74,6 @@ func (repo *WorkloadRepository) UpdateJobState(ctx context.Context, id sharedmod
 	}
 	return repo.updateWithEvent(ctx, id, event, func(tx *gorm.DB) *gorm.DB { return tx.Where("finished_at IS NULL") }, map[string]any{
 		"status": state.Status, "reasons": gorm.Expr("?::jsonb", string(reasons)), "ready_count": state.ReadyCount,
-		"observed_generation": state.ObservedGeneration, "exit_code": state.ExitCode, "finished_at": state.FinishedAt,
+		"observed_generation": state.ObservedGeneration, "exit_code": state.ExitCode, "output": state.Output, "finished_at": state.FinishedAt,
 	})
 }

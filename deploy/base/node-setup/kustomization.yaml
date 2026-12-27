@@ -1,0 +1,11 @@
+# rootless_build を使うためのノードの準備。入れなければ、rootless_build の job のコンテナは作られない。
+# 特権の DaemonSet なので、置きたくない環境では入れずに、ノードに手で同じ準備をする(dev-docs/operations.md)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: launchs-system
+resources:
+  - daemonset.yaml
+configMapGenerator:
+  - name: launchs-node-setup
+    files:
+      - rootless-build.json

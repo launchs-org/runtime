@@ -51,10 +51,10 @@ type TenantChecker interface {
 
 // ImageResolver は、イメージを digest に固定する操作(registry が満たす)。
 type ImageResolver interface {
-	// Resolve は、イメージを digest つきの形にして返す。
+	// Resolve は、イメージを digest つきの形にして返す。auth は、非公開のレジストリに問い合わせる認証情報(無ければ nil)。
 	// イメージの書き方が正しくなければ rule.ErrInvalidImage、無ければ rule.ErrImageNotFound、
 	// 問い合わせられなければ rule.ErrRegistryUnavailable。
-	Resolve(ctx context.Context, image rule.ImageRef) (rule.ImageDigest, error)
+	Resolve(ctx context.Context, image rule.ImageRef, auth *rule.RegistryAuth) (rule.ImageDigest, error)
 }
 
 // SecretOpener は、暗号化した秘密の値を復号する操作(shared/secret の Cipher が満たす)。
@@ -117,7 +117,7 @@ func (svc *WorkloadService) Create(ctx context.Context, tenantID sharedmodel.Ten
 	if err := svc.tenants.CheckTenant(ctx, tenantID); err != nil {
 		return model.Workload{}, fmt.Errorf("Tenant の確認: %w", err)
 	}
-	digest, err := resolveImage(ctx, svc.images, request.Spec().Image(), "spec.image")
+	digest, err := resolveImage(ctx, svc.images, request.Spec().Image(), request.Spec().PullAuth(), "spec.image")
 	if err != nil {
 		return model.Workload{}, err
 	}

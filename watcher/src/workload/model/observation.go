@@ -20,6 +20,7 @@ type InstanceObservation struct {
 	StartedAt         time.Time // コンテナが動き始めた時刻。動いていなければゼロ値
 	Problems          []InstanceProblem
 	ExitCode          *int      // 終わったコンテナの終了コード。終わっていなければ nil
+	Message           string    // コンテナが終了メッセージに書いた文字列(終わったときだけ)
 	ExitedAt          time.Time // 終わった時刻
 }
 

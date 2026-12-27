@@ -58,6 +58,8 @@ tags:
     description: 動いているかの確認
   - name: tenants
     description: 利用者の区切り(namespace)
+  - name: pipelines
+    description: job を順番に実行する(PaaS の鍵だけ)
   - name: workloads
     description: 動かすものの本体
   - name: specs
@@ -226,6 +228,123 @@ paths:
           $ref: "#/components/responses/Error"
 
   # ---------------------------------------------------------------- Workload
+  /api/v1/tenants/{tenant_id}/pipelines:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      tags: [pipelines]
+      summary: パイプラインを作る
+      description: |
+        渡された順の step を、1つずつ job として実行する。定義は保存しない。step ごとに、name が「パイプラインの name - step の name」の
+        `job` の Workload を作る。前の step が成功したら次を始め、失敗したら後ろは実行しない(`skipped`)。
+        全部の step の確認を通ったときだけ作る(1つでも誤りがあれば、何も作らない)。`timeout_seconds` は作成からの時間で、
+        超えると動いている step を止めて `failed` にする。step ごとの `timeout_seconds` も効く。
+        `workspace` を指定すると、専有の Volume を作って全部の step の `path` にマウントし、終わったら消す。
+        409: 同じ name のパイプラインか Workload がある(`name_taken`)、Workload の数か Volume の容量の上限を超える(`quota_exceeded`)、
+        step が指す Volume が無い(`volume_not_found`)か、他が使っている(`volume_in_use`)。
+      operationId: createPipeline
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePipelineRequest"
+      responses:
+        "202":
+          description: 受け付けた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+    get:
+      tags: [pipelines]
+      summary: パイプラインの一覧
+      operationId: listPipelines
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: 一覧(作った順)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Pipeline"
+                  next_cursor:
+                    $ref: "#/components/schemas/NextCursor"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/pipelines/{pipeline_id}:
+    parameters:
+      - name: pipeline_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [pipelines]
+      summary: パイプラインを取得する
+      operationId: getPipeline
+      responses:
+        "200":
+          description: パイプライン
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [pipelines]
+      summary: パイプラインを削除する(実行中なら中止する)
+      description: step の Workload と workspace を一緒に消す。消え終わると 404。削除中にもう一度呼んでも 202。
+      operationId: deletePipeline
+      responses:
+        "202":
+          description: 受け付けた(`status` は `deleting`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pipeline"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
   /api/v1/tenants/{tenant_id}/workloads:
     parameters:
       - $ref: "#/components/parameters/TenantId"
@@ -240,7 +359,7 @@ paths:
           `retries`(既定 3)回までやり直し、`timeout_seconds`(既定 3600。やり直し全部の合計)を超えたら止める。
           終わると `status` が `succeeded` か `failed` になり、`exit_code` と `finished_at` が入る。30 秒後に Instance を消す(ログは残る)。
 
-        **まだ使えない項目**: `spec.image_pull_auth`。黙って捨てずに、400(`invalid_request`、`details` に項目名)で「まだ使えません」と返す。空の配列は通す。
+        `spec.image_pull_auth` があれば、タグを digest に固定する問い合わせに使う。認証の誤り(401、403)は `image_not_found`。
         `spec.retries` と `spec.timeout_seconds` は、`long_running` では常に 400。
 
         断る主な場合:
@@ -491,6 +610,7 @@ paths:
         同じ中身なら版を作らず、何も書かずに、今の Workload を 202 で返す(`generation` も `updated_at` も変わらず、再起動も起きない)。
         比べるのは、今の版(1つ前の版ではない)と、イメージを digest に固定し、秘密の値を復号した後の中身。
         env、files、ports の並び順は比べない(command と args は順番も比べる)。省いた項目と既定値を明示した項目は同じ。
+        `image_pull_auth` は、有無、username、password を比べる。
         `secret` の印だけが違う中身は、違う中身。タグの書き方だけが違い、digest が同じなら、同じ中身。
         今の版の秘密の値を復号できないとき(暗号化の鍵を失ったときなど)は、違う中身とみなして新しい版を作る(デプロイし直して復旧できるように)。
         タグの最新を取り込みたいときは、同じ Spec を送り直す(digest が変わっていれば新しい版になる)。
@@ -1438,6 +1558,112 @@ components:
         spec:
           $ref: "#/components/schemas/SpecInput"
 
+    CreatePipelineRequest:
+      type: object
+      additionalProperties: false
+      required: [name, steps]
+      properties:
+        name:
+          $ref: "#/components/schemas/Name"
+        timeout_seconds:
+          type: integer
+          minimum: 1
+          description: "作成からの全体の制限時間。既定 3600。上限は環境変数 MAX_JOB_TIMEOUT_SECONDS(既定 86400)"
+        workspace:
+          type: object
+          additionalProperties: false
+          required: [size_gib, path]
+          description: step の間でファイルを渡す Volume。大きさは Tenant の Volume の上限に数える
+          properties:
+            size_gib:
+              type: integer
+              minimum: 1
+            path:
+              type: string
+              description: 全部の step のマウント先
+              example: /workspace
+        steps:
+          type: array
+          description: 実行順
+          minItems: 1
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, spec]
+            properties:
+              name:
+                $ref: "#/components/schemas/Name"
+              spec:
+                $ref: "#/components/schemas/SpecInput"
+
+    Pipeline:
+      type: object
+      required: [id, tenant_id, name, status, reason, timeout_seconds, workspace, steps, created_at, finished_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+          enum: [running, succeeded, failed, deleting]
+        reason:
+          type: string
+          nullable: true
+          enum: [step_failed, timeout]
+          description: "`failed` の理由"
+        timeout_seconds:
+          type: integer
+        workspace:
+          type: object
+          nullable: true
+          properties:
+            size_gib:
+              type: integer
+            path:
+              type: string
+        steps:
+          type: array
+          description: 実行順。詳しい中身とログは、`workload_id` で Workload の API から読む
+          items:
+            type: object
+            required: [name, workload_id, status, reasons]
+            properties:
+              name:
+                type: string
+              workload_id:
+                type: string
+                format: uuid
+              status:
+                type: string
+                enum: [pending, running, succeeded, failed, skipped, deleting]
+              reasons:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Reason"
+              exit_code:
+                type: integer
+                nullable: true
+              output:
+                type: string
+                nullable: true
+              finished_at:
+                type: string
+                format: date-time
+                nullable: true
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+
     ScaleWorkloadRequest:
       type: object
       additionalProperties: false
@@ -1485,6 +1711,11 @@ components:
         type:
           type: string
           enum: [long_running, job]
+        pipeline_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: パイプラインの step なら、そのパイプライン。step は単独で削除できない(409 `pipeline_step`)
         count:
           type: integer
           nullable: true
@@ -1507,8 +1738,8 @@ components:
           type: string
           description: |
             `long_running`: progressing / running / degraded / stopped / deleting
-            `job`: running / succeeded / failed / deleting
-          enum: [progressing, running, degraded, stopped, succeeded, failed, deleting]
+            `job`: running / succeeded / failed / deleting。パイプラインの step は、順番待ちの pending と、実行しない skipped もある
+          enum: [progressing, running, degraded, stopped, pending, skipped, succeeded, failed, deleting]
         reasons:
           type: array
           description: |
@@ -1529,6 +1760,12 @@ components:
           type: integer
           nullable: true
           description: "`job` だけ。終わるまで null"
+        output:
+          type: string
+          nullable: true
+          description: |
+            `job` だけ。コンテナが終わるときに `/dev/termination-log` に書いた文字列(4 KiB まで)。中身は解釈しない。
+            終了コードと同じ、最後に終わった Instance のもの。何も書いていないとき、時間切れのときは null。秘密の値を書かないこと
         finished_at:
           type: string
           format: date-time
@@ -1574,8 +1811,7 @@ components:
         何を動かすか。他のものを参照せず、中身をすべて持つ。env と files は合わせて 1MiB まで。
         `long_running` だけの項目と `job` だけの項目を、違う種類で送ると 400。
 
-        **まだ使えない項目**(送ると 400、`details` に項目名。空の配列は通す): `mounts`(段階 5)、
-        `image_pull_auth`(後)。`retries` と `timeout_seconds` は `job`(段階 4)だけの項目で、`long_running` では常に 400。
+        `retries` と `timeout_seconds` は `job` だけの項目で、`long_running` では常に 400。
 
         NUL 文字は、command、args、env、files、image のどこでも 400。command と args は合わせて 64KiB まで。
         command と args に書いた `$` は、そのままコンテナに渡る(`$(NAME)` が環境変数に置き換わることはない)。
@@ -1619,13 +1855,21 @@ components:
         image_pull_auth:
           type: object
           additionalProperties: false
-          description: 非公開レジストリの認証情報。応答では返さない。**実装は後**(今は送ると 400)
+          description: |
+            非公開レジストリの認証情報。`job` と `long_running` の両方で使える。応答では返さない。
+            名前から http と判断されるレジストリ(localhost、内部のアドレス)には、平文で送る。
+            イメージの digest への固定と、ノードがイメージを取るときに使う。指定した版の Pod は、毎回イメージを取り直す(`imagePullPolicy: Always`)
           required: [username, password]
           properties:
             username:
               type: string
+              description: "`:` と制御文字は使えない"
+              minLength: 1
+              maxLength: 1024
             password:
               type: string
+              description: 16 KiB まで(バイト数)。JWT などのトークンも入る。暗号化して保存する
+              minLength: 1
               writeOnly: true
         health_check:
           $ref: "#/components/schemas/HealthCheck"
@@ -1638,6 +1882,12 @@ components:
           description: この Workload が実行基盤の API でできること。含めて送れるのは PaaS の鍵だけ
           items:
             $ref: "#/components/schemas/ApiPermission"
+        profile:
+          type: string
+          enum: [rootless_build]
+          description: |
+            `job` だけ。Pod の権限の組。`rootless_build` は、rootless のイメージのビルドに要るシステムコール(user namespace と mount)を許す。
+            ノードの準備(dev-docs/operations.md)が無いクラスタでは、コンテナが作られず、`timeout_seconds` を超えて失敗する
         deploy_timeout_seconds:
           type: integer
           minimum: 30
@@ -1939,7 +2189,7 @@ components:
           nullable: true
         status:
           type: string
-          enum: [progressing, running, degraded, stopped, succeeded, failed]
+          enum: [progressing, running, degraded, stopped, skipped, succeeded, failed]
         ready_count:
           type: integer
         count:
@@ -2279,7 +2529,7 @@ components:
                 `name_taken` `deleting` `quota_exceeded` `not_supported_for_job` `image_not_found` `spec_too_large`
                 `registry_unavailable` `volume_not_found` `volume_in_use` `dedicated_volume_count`
                 `route_targets_workload` `port_used_by_route` `route_target_not_long_running` `host_taken` `route_conflict`
-                `resizing` `cluster_unavailable` `database_unavailable` `rate_limited` `volume_resizing` `internal_error`
+                `pipeline_step` `resizing` `cluster_unavailable` `database_unavailable` `rate_limited` `volume_resizing` `internal_error`
               example: name_taken
             message:
               type: string

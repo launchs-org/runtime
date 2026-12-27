@@ -30,6 +30,9 @@ func (svc *WorkloadService) Scale(ctx context.Context, id sharedmodel.WorkloadID
 // Tenant が削除中でも受け付ける。
 func (svc *WorkloadService) Delete(ctx context.Context, id sharedmodel.WorkloadID) (model.Workload, error) {
 	workload, err := svc.store.Update(ctx, id, func(workload *model.Workload) error {
+		if err := workload.CheckDeletable(); err != nil {
+			return err
+		}
 		workload.RequestDelete(svc.now())
 		return nil
 	})

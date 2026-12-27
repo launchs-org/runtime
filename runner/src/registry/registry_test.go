@@ -80,7 +80,7 @@ func TestClient_Resolve(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			fake := newFakeRegistry(test, manifestHandler(testCase.mediaType, testCase.digest))
-			got, err := newTestClient(5*time.Second).Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"))
+			got, err := newTestClient(5*time.Second).Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"), nil)
 			if err != nil {
 				test.Fatal(err)
 			}
@@ -96,7 +96,7 @@ func TestClient_ResolveDigest(test *testing.T) {
 	fake := newFakeRegistry(test, manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest))
 	client := newTestClient(5 * time.Second)
 	for _, image := range []string{fake.host() + "/team/app@" + imageDigest, fake.host() + "/team/app:1.0@" + imageDigest} {
-		got, err := client.Resolve(test.Context(), rule.ImageRef(image))
+		got, err := client.Resolve(test.Context(), rule.ImageRef(image), nil)
 		if err != nil || got.String() != fake.host()+"/team/app@"+imageDigest {
 			test.Errorf("digest のままのはずが %q、%v でした", got, err)
 		}
@@ -131,7 +131,7 @@ func TestClient_ResolveErrors(test *testing.T) {
 			})
 			// 再試行を1回にして、テストを速くする(本番は、上限時間の中で数回やり直す)
 			client := newTestClient(5*time.Second, remote.WithRetryBackoff(remote.Backoff{Steps: 1}))
-			_, err := client.Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"))
+			_, err := client.Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"), nil)
 			if !errors.Is(err, testCase.want) {
 				test.Errorf("%v のはずが %v でした", testCase.want, err)
 			}
@@ -149,7 +149,7 @@ func TestClient_ResolveTimeout(test *testing.T) {
 		}
 	})
 	test.Cleanup(func() { close(release) })
-	_, err := newTestClient(50*time.Millisecond).Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"))
+	_, err := newTestClient(50*time.Millisecond).Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"), nil)
 	if !errors.Is(err, rule.ErrRegistryUnavailable) {
 		test.Errorf("時間切れは ErrRegistryUnavailable のはずが %v でした", err)
 	}
@@ -157,7 +157,7 @@ func TestClient_ResolveTimeout(test *testing.T) {
 	closed := httptest.NewServer(http.NotFoundHandler())
 	host := strings.TrimPrefix(closed.URL, "http://")
 	closed.Close()
-	if _, err := newTestClient(time.Second).Resolve(test.Context(), rule.ImageRef(host+"/team/app:1.0")); !errors.Is(err, rule.ErrRegistryUnavailable) {
+	if _, err := newTestClient(time.Second).Resolve(test.Context(), rule.ImageRef(host+"/team/app:1.0"), nil); !errors.Is(err, rule.ErrRegistryUnavailable) {
 		test.Errorf("接続の失敗は ErrRegistryUnavailable のはずが %v でした", err)
 	}
 }
@@ -178,7 +178,7 @@ func TestClient_ResolveToken(test *testing.T) {
 			manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest)(writer, request)
 		}
 	})
-	got, err := newTestClient(5*time.Second).Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"))
+	got, err := newTestClient(5*time.Second).Resolve(test.Context(), rule.ImageRef(fake.host()+"/team/app:1.0"), nil)
 	if err != nil || got.String() != fake.host()+"/team/app@"+indexDigest {
 		test.Errorf("トークンを取って通るはずが %q、%v でした", got, err)
 	}
@@ -198,7 +198,7 @@ func TestClient_ResolveInvalid(test *testing.T) {
 		"example.com/foo-" + pin, "_x" + pin, fake.host() + "/foo//bar:1",
 	}
 	for _, image := range images {
-		_, err := newTestClient(time.Second).Resolve(test.Context(), rule.ImageRef(image))
+		_, err := newTestClient(time.Second).Resolve(test.Context(), rule.ImageRef(image), nil)
 		if !errors.Is(err, rule.ErrInvalidImage) {
 			test.Errorf("%q は ErrInvalidImage のはずが %v でした", image, err)
 		}
@@ -212,7 +212,7 @@ func TestClient_ResolveInvalid(test *testing.T) {
 func TestClient_ResolveValidNames(test *testing.T) {
 	pin := "@" + imageDigest
 	for _, image := range []string{"nginx" + pin, "library/nginx" + pin, "ghcr.io/org/app" + pin, "localhost:5000/team/app" + pin, "a.b/c-d/e_f.g" + pin} {
-		if _, err := newTestClient(time.Second).Resolve(test.Context(), rule.ImageRef(image)); err != nil {
+		if _, err := newTestClient(time.Second).Resolve(test.Context(), rule.ImageRef(image), nil); err != nil {
 			test.Errorf("%q は通るはずが %v でした", image, err)
 		}
 	}
@@ -249,7 +249,7 @@ func TestClassify_Cancel(test *testing.T) {
 	ctx, cancel := context.WithCancel(test.Context())
 	cancel()
 	fake := newFakeRegistry(test, manifestHandler("application/vnd.oci.image.index.v1+json", indexDigest))
-	if _, err := newTestClient(time.Second).Resolve(ctx, rule.ImageRef(fake.host()+"/team/app:1.0")); !errors.Is(err, rule.ErrRegistryUnavailable) {
+	if _, err := newTestClient(time.Second).Resolve(ctx, rule.ImageRef(fake.host()+"/team/app:1.0"), nil); !errors.Is(err, rule.ErrRegistryUnavailable) {
 		test.Errorf("ErrRegistryUnavailable のはずが %v でした", err)
 	}
 }

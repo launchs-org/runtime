@@ -2,7 +2,7 @@
 
 # watcher のコード
 
-最終更新: 2026-12-25 16:40 JST
+最終更新: 2026-12-27 02:45 JST
 
 [← コードの索引](README.md)
 
@@ -551,6 +551,7 @@ Volume について watcher が読み書きする DB の操作を持つ
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `volumeView` | 構造体 | watcher が読む volumes の列 |
+| `releasedSQL` | 関数 | Volume が、終わったパイプラインの workspace か |
 | `VolumeRepository` | 構造体 | Volume の状態の読み書き |
 | `NewVolumeRepository` | 関数 | VolumeRepository を作る |
 | `VolumeRepository.List` | メソッド | すべての Volume を作った順に返す |
@@ -609,6 +610,7 @@ Workload(job を含む) の機能が使う Kubernetes の操作を持つ
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `podObservation` | 関数 | Pod から、版、再起動の回数、準備の時刻、問題を取り出す |
+| `containerMessage` | 関数 | コンテナが自分で書いた終了メッセージを返す |
 | `containerProblems` | 関数 | コンテナの今の待ち(waiting)と、今と前回の終了(terminated)から、問題を取り出す |
 | `waitingCode` | 関数 | コンテナが待っている理由(Kubernetes の言葉)を、実行基盤の理由の code にする |
 
@@ -640,7 +642,16 @@ Workload(job を含む) の値と、状態の判断を持つ
 | `JobState.finish` | メソッド | 終わった状態にする |
 | `JobObservation.problemCodes` | メソッド | Instance に見つかった理由を集める |
 | `JobObservation.lastExitCode` | メソッド | 最後に終わった Instance の終了コードを返す |
+| `JobObservation.lastOutput` | メソッド | 終了コードが wanted に合う Instance のうち、最後に終わったものの終了メッセージを返す |
+| `anyExitCode` | 関数 | どの終了コードも選ぶ |
+| `JobObservation.lastExited` | メソッド | 終了コードが wanted に合う Instance のうち、最後に終わったものを返す |
 | `Job.Matches` | メソッド | DB にある状態が、判断した状態と同じかを返す |
+
+### [job_output.go](../../../watcher/src/workload/model/job_output.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `jobOutput` | 関数 | コンテナが書いた終了メッセージを、DB に保存できる形にする |
 
 ### [judge.go](../../../watcher/src/workload/model/judge.go)
 
@@ -665,6 +676,21 @@ Workload(job を含む) の値と、状態の判断を持つ
 | `InstanceProblem` | 構造体 | Instance に見つかった問題 |
 | `InstanceObservation` | 構造体 | Kubernetes にある1つの Instance(Pod)の様子 |
 | `WorkloadObservation` | 構造体 | Kubernetes にある Workload のものの様子(Deployment と Instance から読んだもの) |
+
+### [pipeline.go](../../../watcher/src/workload/model/pipeline.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Pipeline` | 構造体 | DB に書かれたパイプラインと、実行順の step のうち、watcher が判断するのに要るもの |
+| `StepClose` | 構造体 | 動かさずに(あるいは途中で)終わらせる step と、書く状態 |
+| `PipelineResult` | 構造体 | 終わったパイプラインの状態 |
+| `PipelineDecision` | 構造体 | この回に書くこと |
+| `Pipeline.Action` | メソッド | このパイプラインにこの回に行うことを決める |
+| `Job.succeeded` | メソッド | step が成功して終わったかを返す |
+| `Pipeline.Judge` | メソッド | パイプラインの状態を判断する |
+| `Job.closeAs` | メソッド | step を status で終わらせる書き込みを作る |
+| `Pipeline.result` | メソッド | 全部の step が終わったパイプラインの状態を返す |
+| `Pipeline.timedOut` | メソッド | 最初に成功しなかった step が、全体の制限時間のせいで終わったかを返す |
 
 ### [reasons.go](../../../watcher/src/workload/model/reasons.go)
 
@@ -723,7 +749,19 @@ Workload(job を含む) について watcher が読み書きする DB の操作�
 |---|---|---|
 | `jobView` | 構造体 | watcher が読む job の列 |
 | `WorkloadRepository.ListJobs` | メソッド | DB にあるすべての job の Workload を、作った順に返す |
+| `jobView.job` | メソッド | 読んだ行を model の値にする |
 | `WorkloadRepository.UpdateJobState` | メソッド | job の状態と結果を1回の更新で書く |
+
+### [pipeline.go](../../../watcher/src/workload/repository/pipeline.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `pipelineView` | 構造体 | watcher が読む pipelines の列と、Tenant が削除中かどうか |
+| `stepView` | 構造体 | step の列と、属するパイプライン |
+| `WorkloadRepository.ListPipelines` | メソッド | 判断の要るパイプライン(終わっていないものと、削除を受け付けたもの)を、step と一緒に返す |
+| `WorkloadRepository.CloseStep` | メソッド | step を終わらせる |
+| `WorkloadRepository.FinishPipeline` | メソッド | 終わったパイプラインの状態を書く |
+| `WorkloadRepository.DeletePipeline` | メソッド | 削除を受け付けたパイプラインの行を、step と workspace の行が全部消えた後で消す |
 
 ### [workload.go](../../../watcher/src/workload/repository/workload.go)
 
@@ -755,6 +793,18 @@ Workload(job を含む) の様子を DB に書き戻す手順を持つ
 | `JobStep.RunFor` | メソッド | 変わった1つだけを確かめて書き戻す |
 | `JobStep.observeAll` | メソッド | only のもの(無ければ全部)を1つずつ確かめる |
 | `JobStep.observe` | メソッド | 1つの job の様子を見て、必要なら DB に書く |
+
+### [pipeline.go](../../../watcher/src/workload/service/pipeline.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `PipelineStore` | interface | パイプラインの読み書き(repository が満たす) |
+| `PipelineStep` | 構造体 | パイプラインの状態と制限時間を判断して DB に書く仕事(shared/service の Step) |
+| `NewPipelineStep` | 関数 | PipelineStep を作る |
+| `PipelineStep.Name` | メソッド | ログと区間に出す、仕事の名前 |
+| `PipelineStep.Run` | メソッド | すべてのパイプラインを確かめる |
+| `PipelineStep.observe` | メソッド | 1つのパイプラインを判断して書く |
+| `PipelineStep.judge` | メソッド | step を終わらせるか、パイプラインを終わらせる |
 
 ### [workload.go](../../../watcher/src/workload/service/workload.go)
 

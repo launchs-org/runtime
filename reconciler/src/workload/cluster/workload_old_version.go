@@ -31,13 +31,17 @@ func (client *Client) DeleteOldVersion(ctx context.Context, old model.OldVersion
 	return client.deleteConfigNamed(ctx, namespace, name)
 }
 
-// deleteConfigNamed は、同じ名前の ConfigMap と Secret を消す。無ければ何もしない。
+// deleteConfigNamed は、版の ConfigMap と Secret(イメージの認証のものも)を消す。無ければ何もしない。
+// 版の片付けは Spec の中身を読まないので、認証の指定があったかに関係なく消しに行く。
 func (client *Client) deleteConfigNamed(ctx context.Context, namespace, name string) error {
 	err := client.Clientset().CoreV1().ConfigMaps(namespace).Delete(ctx, name, metav1.DeleteOptions{})
 	if err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("ConfigMap の削除: %w", err)
 	}
-	return client.deleteSecret(ctx, namespace, name)
+	if err := client.deleteSecret(ctx, namespace, name); err != nil {
+		return err
+	}
+	return client.deleteSecret(ctx, namespace, pullSecretName(name))
 }
 
 // deleteSecret は、Secret を消す。無ければ何もしない。

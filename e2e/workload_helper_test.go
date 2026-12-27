@@ -35,6 +35,7 @@ type workload struct {
 	ReadyCount          int      `json:"ready_count"`
 	InternalAddress     *string  `json:"internal_address"`
 	ExitCode            *int     `json:"exit_code"`
+	Output              *string  `json:"output"`
 	FinishedAt          *string  `json:"finished_at"`
 }
 

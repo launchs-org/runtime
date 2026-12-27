@@ -37,11 +37,13 @@ type workloadView struct {
 	Ports                []byte     `gorm:"column:ports"`
 	HealthCheck          []byte     `gorm:"column:health_check"`
 	HasPermissions       bool       `gorm:"column:has_permissions"`
+	ImagePullAuth        []byte     `gorm:"column:image_pull_auth"`
 	CPUMillis            *int       `gorm:"column:cpu_millis"`
 	MemoryMiB            *int       `gorm:"column:memory_mib"`
 	EphemeralStorageMiB  *int       `gorm:"column:ephemeral_storage_mib"`
 	StopGraceSeconds     *int       `gorm:"column:stop_grace_seconds"`
 	DeployTimeoutSeconds *int       `gorm:"column:deploy_timeout_seconds"`
+	Profile              *string    `gorm:"column:profile"`
 	Retries              *int       `gorm:"column:retries"`
 	TimeoutSeconds       *int       `gorm:"column:timeout_seconds"`
 	JobStartedAt         *time.Time `gorm:"column:job_started_at"`
@@ -59,7 +61,7 @@ const mountsColumn = `(SELECT COALESCE(json_agg(json_build_object('volume', m.vo
 
 // workloadColumns は、workloadView に読む列。
 const workloadColumns = "w.id, w.tenant_id, w.name, w.count, w.spec_version, w.restart_generation, w.generation, COALESCE(w.settled_generation = w.generation, false) AS settled, w.delete_requested_at, t.status AS tenant_status, " +
-	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, s.image_digest, s.command, s.args, s.env, s.files, s.ports, s.health_check, (s.api_permissions IS NOT NULL) AS has_permissions, " +
+	"(t.delete_requested_at IS NOT NULL) AS tenant_deleting, s.image_digest, s.command, s.args, s.env, s.files, s.ports, s.health_check, (s.api_permissions IS NOT NULL) AS has_permissions, s.profile, s.image_pull_auth, " +
 	"s.cpu_millis, s.memory_mib, s.ephemeral_storage_mib, s.stop_grace_seconds, s.deploy_timeout_seconds, s.retries, s.timeout_seconds, w.job_started_at, w.finished_at, s.created_at AS spec_created_at, " + mountsColumn
 
 // WorkloadRepository は、反映するべき Workload を DB から読む。workloads の列で書くのは、job を始めた時刻(job.go の MarkJobStarted)だけ。
@@ -127,6 +129,7 @@ func (view workloadView) record() model.WorkloadRecord {
 		ImageDigest: *view.ImageDigest, CPUMillis: *view.CPUMillis, MemoryMiB: *view.MemoryMiB, EphemeralStorageMiB: *view.EphemeralStorageMiB,
 		StopGraceSeconds: *view.StopGraceSeconds, DeployTimeoutSeconds: intValue(view.DeployTimeoutSeconds),
 		Retries: intValue(view.Retries), TimeoutSeconds: intValue(view.TimeoutSeconds),
+		Profile:   profileValue(view.Profile),
 		CreatedAt: *view.SpecCreatedAt, HasPermissions: view.HasPermissions,
 	}
 	targets := []struct {
@@ -138,6 +141,7 @@ func (view workloadView) record() model.WorkloadRecord {
 		{"env", view.Env, &spec.Env}, {"files", view.Files, &spec.Files}, {"ports", view.Ports, &spec.Ports},
 		{"health_check", view.HealthCheck, &spec.HealthCheck},
 		{"mounts", view.Mounts, &spec.Mounts},
+		{"image_pull_auth", view.ImagePullAuth, &spec.ImagePullAuth},
 	}
 	for _, item := range targets {
 		if len(item.raw) == 0 {
@@ -165,4 +169,12 @@ func intValue(value *int) int {
 		return 0
 	}
 	return *value
+}
+
+// profileValue は、NULL(指定なし)を空の値にする。
+func profileValue(value *string) sharedmodel.Profile {
+	if value == nil {
+		return sharedmodel.ProfileNone
+	}
+	return sharedmodel.Profile(*value)
 }

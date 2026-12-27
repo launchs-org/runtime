@@ -82,7 +82,7 @@ func TestClient_ApplyJob(test *testing.T) {
 		test.Fatal(err)
 	}
 	// 同じ名前の残りを消してから作る
-	want := []string{"create jobs", "delete configmaps", "delete secrets", "create configmaps", "create secrets"}
+	want := []string{"create jobs", "delete configmaps", "delete secrets", "delete secrets", "create configmaps", "create secrets"}
 	if !slices.Equal(order, want) {
 		test.Fatalf("始めた記録の前に %v のはずが %v でした", want, order)
 	}

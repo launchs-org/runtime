@@ -38,10 +38,22 @@ func podObservation(pod *corev1.Pod) model.InstanceObservation {
 		observed.Problems = append(observed.Problems, containerProblems(status, podbase.KilledMeansOOM(pod, status.Name))...)
 		if terminated := status.State.Terminated; terminated != nil {
 			code := int(terminated.ExitCode)
-			observed.ExitCode, observed.ExitedAt = &code, terminated.FinishedAt.Time
+			observed.ExitCode, observed.ExitedAt, observed.Message = &code, terminated.FinishedAt.Time, containerMessage(terminated)
 		}
 	}
 	return observed
+}
+
+// containerMessage は、コンテナが自分で書いた終了メッセージを返す。
+// 起動できなかった(StartError)、様子が分からなくなった(ContainerStatusUnknown)などでは、kubelet やランタイムが
+// 同じ欄に内部のエラーの文を入れるので、プロセスが動いて終わったと分かる理由のときだけ使う。
+func containerMessage(terminated *corev1.ContainerStateTerminated) string {
+	switch terminated.Reason {
+	case "Completed", "Error", "OOMKilled":
+		return terminated.Message
+	default:
+		return ""
+	}
 }
 
 // containerProblems は、コンテナの今の待ち(waiting)と、今と前回の終了(terminated)から、問題を取り出す。

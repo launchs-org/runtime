@@ -236,6 +236,7 @@ func TestSpec_EveryFieldIsCompared(test *testing.T) {
 		"api_permissions": {func(spec *Spec) {
 			spec.permissions = auth.RestorePermissions([]sharedmodel.PermissionRecord{{Action: "workload.read", Workload: "*"}})
 		}, false},
+		"pullAuth":  {func(spec *Spec) { spec.pullAuth = &rule.RegistryAuth{Username: "other"} }, false},
 		"mounts":    {func(spec *Spec) { spec.mounts = []Mount{{volume: "data", path: "/data"}} }, false},
 		"ports":     {func(spec *Spec) { spec.ports = spec.ports[:1] }, false},
 		"resources": {func(spec *Spec) { spec.resources.CPUMillis++ }, false},
@@ -247,6 +248,7 @@ func TestSpec_EveryFieldIsCompared(test *testing.T) {
 		// job だけの項目。job はデプロイできないので、比べることが無い
 		"retries":        {func(spec *Spec) { spec.retries = new(int) }, true},
 		"timeoutSeconds": {func(spec *Spec) { spec.timeoutSeconds = new(int) }, true},
+		"profile":        {func(spec *Spec) { spec.profile = sharedmodel.ProfileRootlessBuild }, true},
 		"createdAt":      {func(spec *Spec) { spec.createdAt = spec.createdAt.Add(time.Hour) }, true},
 	}
 	if fields := reflect.TypeFor[Spec]().NumField(); len(cases) != fields {

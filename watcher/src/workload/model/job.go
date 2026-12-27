@@ -32,6 +32,7 @@ type Job struct {
 	TenantDeleting     bool
 	StartedAt          *time.Time // reconciler が実行を始めた時刻
 	Finished           bool       // 結果を記録済み(finished_at がある)
+	FinishedAt         *time.Time // 結果を記録した時刻。パイプラインの step の判断に使う
 	Status             *string
 	Reasons            []Reason
 	ObservedGeneration *int64
@@ -74,6 +75,7 @@ type JobState struct {
 	ReadyCount         int
 	ObservedGeneration int64
 	ExitCode           *int
+	Output             *string    // コンテナが終了メッセージに書いた文字列。終了コードと同じ Instance のもの
 	FinishedAt         *time.Time // 終わっていなければ nil
 }
 
@@ -95,12 +97,15 @@ func (observation JobObservation) Judge(job Job, now time.Time) (JobState, bool)
 		return state.finish(JobFailed, append(carried, model.ReasonJobFailed), nil, now), true
 	case observation.Complete:
 		succeeded := 0
+		// 成功した回の結果だけを使う。成功した Pod が先に消えて、失敗した回の Pod だけが残っていても、その文字列は返さない
+		state.Output = observation.lastOutput(func(code int) bool { return code == 0 })
 		return state.finish(JobSucceeded, nil, &succeeded, now), true
 	case observation.Failed:
 		if observation.DeadlineExceeded {
 			// 時間切れで止められた回の終了コードは分からないので、前の回の値を返さない
 			return state.finish(JobFailed, append(carried, model.ReasonJobTimeout), nil, now), true
 		}
+		state.Output = observation.lastOutput(anyExitCode)
 		return state.finish(JobFailed, append(carried, model.ReasonJobFailed), observation.lastExitCode(), now), true
 	}
 	return observation.judgeRunning(job, state, codes, now), true
@@ -158,14 +163,31 @@ func (observation JobObservation) problemCodes(now time.Time) []string {
 
 // lastExitCode は、最後に終わった Instance の終了コードを返す。残っていなければ nil。
 func (observation JobObservation) lastExitCode() *int {
-	var code *int
-	var latest time.Time
+	if instance, found := observation.lastExited(anyExitCode); found {
+		return instance.ExitCode
+	}
+	return nil
+}
+
+// lastOutput は、終了コードが wanted に合う Instance のうち、最後に終わったものの終了メッセージを返す。無ければ nil。
+func (observation JobObservation) lastOutput(wanted func(code int) bool) *string {
+	instance, _ := observation.lastExited(wanted)
+	return jobOutput(instance.Message)
+}
+
+// anyExitCode は、どの終了コードも選ぶ。
+func anyExitCode(int) bool { return true }
+
+// lastExited は、終了コードが wanted に合う Instance のうち、最後に終わったものを返す。
+func (observation JobObservation) lastExited(wanted func(code int) bool) (InstanceObservation, bool) {
+	var last InstanceObservation
+	found := false
 	for _, instance := range observation.Instances {
-		if instance.ExitCode != nil && (code == nil || instance.ExitedAt.After(latest)) {
-			code, latest = instance.ExitCode, instance.ExitedAt
+		if instance.ExitCode != nil && wanted(*instance.ExitCode) && (!found || instance.ExitedAt.After(last.ExitedAt)) {
+			last, found = instance, true
 		}
 	}
-	return code
+	return last, found
 }
 
 // Matches は、DB にある状態が、判断した状態と同じかを返す。終わった判断は、必ず書く。

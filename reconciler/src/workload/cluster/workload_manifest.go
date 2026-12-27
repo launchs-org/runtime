@@ -107,6 +107,7 @@ func podSpec(workload model.Workload, runtimeClass, config string) corev1.PodSpe
 	if runtimeClass != "" {
 		pod.RuntimeClassName = &runtimeClass
 	}
+	addImagePullAuth(&pod, workload, config)
 	pod.Volumes, pod.Containers[0].VolumeMounts = fileVolumes(workload, config)
 	claimVolumes, claimMounts := persistentVolumes(workload)
 	if len(claimVolumes) > 0 {

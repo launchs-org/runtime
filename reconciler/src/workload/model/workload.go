@@ -37,11 +37,13 @@ type SpecRecord struct {
 	MemoryMiB            int
 	EphemeralStorageMiB  int
 	StopGraceSeconds     int
-	DeployTimeoutSeconds int       // long_running だけ
-	Retries              int       // job だけ
-	TimeoutSeconds       int       // job だけ
-	HasPermissions       bool      // api_permissions があるか(あれば、API の鍵を渡す)
-	CreatedAt            time.Time // 作った時刻。ConfigMap と Secret の名前の元(Fingerprint)に入れる
+	DeployTimeoutSeconds int  // long_running だけ
+	Retries              int  // job だけ
+	TimeoutSeconds       int  // job だけ
+	HasPermissions       bool // api_permissions があるか(あれば、API の鍵を渡す)
+	Profile              sharedmodel.Profile
+	ImagePullAuth        *sharedmodel.ImagePullAuthRecord // 指定が無ければ nil
+	CreatedAt            time.Time                        // 作った時刻。ConfigMap と Secret の名前の元(Fingerprint)に入れる
 }
 
 // WorkloadRecord は、DB の workloads の1行と、今の版の Spec、所属する Tenant の状態。
@@ -144,6 +146,15 @@ type Spec struct {
 	Retries              int     // job だけ
 	TimeoutSeconds       int     // job だけ
 	APIKey               *APIKey // 実行基盤の API の鍵。api_permissions の無い版は nil
+	Profile              sharedmodel.Profile
+	PullAuth             *PullAuth // 非公開のレジストリの認証情報。指定が無ければ nil
+}
+
+// PullAuth は、イメージを取る認証情報。password は、OpenSecrets で復号するまで空で、暗号文を Sealed に持つ。
+type PullAuth struct {
+	Username string
+	Password secret.Value
+	Sealed   secret.Sealed
 }
 
 // Workload は、Kubernetes に反映するべき Workload の姿(秘密の値は復号済み)。
@@ -155,6 +166,8 @@ type Workload struct {
 	// RestartGeneration は、再起動を指示した回数。Pod のひな形の注釈に書き、変わると、ローリング更新で入れ替わる
 	RestartGeneration int
 	Spec              Spec
+	// MaxRunSeconds は、パイプラインの step の、全体の残り時間。0 なら上限なし。job の Job を作るときだけ使う
+	MaxRunSeconds int
 }
 
 // UsesDedicatedVolume は、専有の Volume をマウントしているかを返す。
@@ -193,6 +206,7 @@ func (record WorkloadRecord) Restore() (Workload, error) {
 		CPUMillis: record.Spec.CPUMillis, MemoryMiB: record.Spec.MemoryMiB, EphemeralStorageMiB: record.Spec.EphemeralStorageMiB,
 		StopGraceSeconds: record.Spec.StopGraceSeconds, DeployTimeoutSeconds: record.Spec.DeployTimeoutSeconds,
 		Retries: record.Spec.Retries, TimeoutSeconds: record.Spec.TimeoutSeconds, Mounts: record.Spec.Mounts,
+		Profile: record.Spec.Profile,
 	}
 	for _, item := range record.Spec.Env {
 		if !item.Secret && item.Value == nil {
@@ -213,6 +227,9 @@ func (record WorkloadRecord) Restore() (Workload, error) {
 			file.Content = secret.NewValue(*item.Content)
 		}
 		spec.Files = append(spec.Files, file)
+	}
+	if item := record.Spec.ImagePullAuth; item != nil {
+		spec.PullAuth = &PullAuth{Username: item.Username, Sealed: secret.Sealed{Ciphertext: item.Ciphertext, KeyID: item.KeyID}}
 	}
 	for _, item := range record.Spec.Ports {
 		spec.Ports = append(spec.Ports, Port{Name: item.Name, Number: item.Port, Protocol: sharedmodel.Protocol(item.Protocol)})
@@ -248,6 +265,15 @@ func (workload Workload) OpenSecrets(open Opener) (Workload, error) {
 			return Workload{}, fmt.Errorf("ファイル %s の復号: %w", item.Path, err)
 		}
 		opened.Spec.Files[index].Content = value
+	}
+	if workload.Spec.PullAuth != nil {
+		auth := *workload.Spec.PullAuth
+		value, err := open(auth.Sealed, secret.Slot{WorkloadID: workload.ID.String(), Version: workload.Spec.Version, Kind: secret.SlotImagePullAuth, Name: auth.Username})
+		if err != nil {
+			return Workload{}, fmt.Errorf("image_pull_auth の復号: %w", err)
+		}
+		auth.Password = value
+		opened.Spec.PullAuth = &auth
 	}
 	return opened, nil
 }

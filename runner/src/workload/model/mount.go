@@ -118,7 +118,9 @@ func sameMounts(left, right []Mount) bool {
 type MountedVolume struct {
 	Shared      bool
 	Deleting    bool
-	UsedByOther bool // 他の Workload(今の版。終わった job を除く)が使っている
+	UsedByOther bool // 他の Workload(今の版。終わった job と、同じパイプラインの step を除く)が使っている
+	// OtherWorkspace は、ほかのパイプラインの workspace であること。共有の有無や使用中かに関わらず、指せない
+	OtherWorkspace bool
 }
 
 // CheckMounts は、mounts を持つ Workload にしてよいかを確かめる。volumes は name ごとの様子で、無い name は含まれない。
@@ -129,6 +131,8 @@ func CheckMounts(mounts []sharedmodel.MountRecord, volumes map[string]MountedVol
 		switch {
 		case !found || volume.Deleting:
 			return fmt.Errorf("%s: %w", mount.Volume, ErrMountVolumeMissing)
+		case volume.OtherWorkspace:
+			return fmt.Errorf("%s: %w", mount.Volume, ErrVolumeInUse)
 		case volume.Shared:
 		case volume.UsedByOther:
 			return fmt.Errorf("%s: %w", mount.Volume, ErrVolumeInUse)

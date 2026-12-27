@@ -381,6 +381,9 @@ tasks:
       - for: { var: PLATFORM_IMAGES }
         cmd: "{{.K3S_COMPOSE}} exec -T k3s ctr -n k8s.io images tag --force launchs.local/{{.ITEM}}:dev-{{.K3S_SLOT_ID}} launchs.local/{{.ITEM}}:dev"
       - "{{.K3S_COMPOSE}} exec -T k3s sh -c 'kubectl kustomize /platform/deploy/k3s/system | sed \"s/172\\.28\\./{{.K3S_NETWORK}}./g\" | kubectl apply -f -'"
+      # rootless_build のためのノードの準備(seccomp のプロファイルと user namespace)
+      - "{{.K3S_COMPOSE}} exec -T k3s kubectl apply -k /platform/deploy/base/node-setup"
+      - "{{.K3S_COMPOSE}} exec -T k3s kubectl rollout status daemonset/node-setup -n launchs-system --timeout=240s"
       # 秘密の値は標準入力で渡す(コマンドの引数に書くと、プロセスの一覧から見える)。
       # PAAS_API_KEY と SECRET_ENCRYPTION_KEY は、検証用の環境だけで使う値(後ろのものは、文字の 0 を 32 個並べて base64 にしただけ)
       - |

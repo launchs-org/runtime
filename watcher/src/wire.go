@@ -129,6 +129,8 @@ func wireWithDatabase(ctx context.Context, cfg config.Config, db *gorm.DB, monit
 		routeservice.NewRouteStep(routerepository.NewRouteRepository(db), routecluster.NewClient(clusterClient.Client)),
 		workloadservice.NewWorkloadStep(workloadrepository.NewWorkloadRepository(db), workloadcluster.NewClient(clusterClient.Client), now),
 		workloadservice.NewJobStep(workloadrepository.NewWorkloadRepository(db), workloadcluster.NewClient(clusterClient.Client), now),
+		// job の結果を書いた後で、後ろの step とパイプラインを判断する
+		workloadservice.NewPipelineStep(workloadrepository.NewWorkloadRepository(db), now),
 		apikeyservice.NewAPIKeyStep(apikeyrepository.NewAPIKeyRepository(db), apikeycluster.NewClient(clusterClient.Client), now),
 		volumeservice.NewVolumeStep(volumerepository.NewVolumeRepository(db), volumecluster.NewClient(clusterClient.Client)),
 		historyservice.NewHistoryCleanupStep(historyRepository, cfg.HistoryRetention, now),

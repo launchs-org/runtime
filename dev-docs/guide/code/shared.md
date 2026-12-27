@@ -2,7 +2,7 @@
 
 # shared のコード
 
-最終更新: 2026-12-25 16:40 JST
+最終更新: 2026-12-27 02:45 JST
 
 [← コードの索引](README.md)
 
@@ -278,6 +278,19 @@ Kubernetes への接続を担当する
 
 型と関数は無い(定数、変数、パッケージの説明だけ)。
 
+### [pipeline.go](../../../shared/model/pipeline.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `PipelineID` | 型 | パイプラインの ID(UUID v7) |
+| `PipelineID.String` | メソッド | ID の文字列を返す |
+
+### [profile.go](../../../shared/model/profile.go)
+
+| 名前 | 種類 | 何をするか |
+|---|---|---|
+| `Profile` | 型 | Spec で選ぶ、Pod の権限の組 |
+
 ### [route.go](../../../shared/model/route.go)
 
 | 名前 | 種類 | 何をするか |
@@ -305,6 +318,7 @@ Kubernetes への接続を担当する
 | `FileRecord` | 構造体 | DB の specs.files(jsonb)の1項目 |
 | `PortRecord` | 構造体 | DB の specs.ports(jsonb)の1項目 |
 | `PermissionRecord` | 構造体 | DB の api_permissions(jsonb)の1項目 |
+| `ImagePullAuthRecord` | 構造体 | DB の specs.image_pull_auth(jsonb) |
 
 ### [tenant.go](../../../shared/model/tenant.go)
 
@@ -360,7 +374,7 @@ Kubernetes への接続を担当する
 | 名前 | 種類 | 何をするか |
 |---|---|---|
 | `SlotKind` | 型 | 暗号文を置く場所の種類 |
-| `Slot` | 構造体 | 暗号文を置く場所(どの Workload の、どの版の、env か file の、どの名前か) |
+| `Slot` | 構造体 | 暗号文を置く場所(どの Workload の、どの版の、env か file か image_pull_auth の、どの名前か) |
 | `Slot.encode` | メソッド | 場所を、区切り文字の衝突が起きない形(各項目の長さを前に付ける)のバイト列にする |
 
 ### [value.go](../../../shared/secret/value.go)

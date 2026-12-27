@@ -52,3 +52,11 @@ type PermissionRecord struct {
 	Action   string `json:"action"`
 	Workload string `json:"workload"`
 }
+
+// ImagePullAuthRecord は、DB の specs.image_pull_auth(jsonb)。非公開のレジストリからイメージを取る認証情報。
+// password は暗号文(ciphertext と key_id)だけを持つ(平文が DB に入らないようにするため)。
+type ImagePullAuthRecord struct {
+	Username   string `json:"username"`
+	Ciphertext string `json:"ciphertext"`
+	KeyID      string `json:"key_id"`
+}

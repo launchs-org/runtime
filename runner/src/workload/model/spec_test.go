@@ -306,7 +306,6 @@ func TestNewSpec_Unsupported(test *testing.T) {
 		apply func(input *SpecInput)
 		field string
 	}{
-		{"image_pull_auth", func(input *SpecInput) { input.ImagePullAuthGiven = true }, "spec.image_pull_auth"},
 		{"retries は long_running では常に断る", func(input *SpecInput) { input.Retries = intPtr(3) }, "spec.retries"},
 		{"retries が 0 でも断る", func(input *SpecInput) { input.Retries = intPtr(0) }, "spec.retries"},
 		{"timeout_seconds は long_running では常に断る", func(input *SpecInput) { input.TimeoutSeconds = intPtr(60) }, "spec.timeout_seconds"},

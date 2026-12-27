@@ -79,6 +79,10 @@ func TestWorkloadRepository_ListHealthCheck(test *testing.T) {
 		"0190a1b2-0000-7000-8000-0000000000b2").Error; err != nil {
 		test.Fatal(err)
 	}
+	if err := db.Exec(`UPDATE specs SET image_pull_auth = '{"username":"u","ciphertext":"c","key_id":"k"}'::jsonb WHERE workload_id = ?`,
+		"0190a1b2-0000-7000-8000-0000000000b2").Error; err != nil {
+		test.Fatal(err)
+	}
 	if err := db.Exec(`UPDATE workloads SET restart_generation = 7 WHERE id = ?`, "0190a1b2-0000-7000-8000-0000000000b2").Error; err != nil {
 		test.Fatal(err)
 	}
@@ -89,6 +93,9 @@ func TestWorkloadRepository_ListHealthCheck(test *testing.T) {
 	byName := map[string]model.WorkloadRecord{records[0].Name: records[0], records[1].Name: records[1]}
 	if byName["plain"].Spec.HealthCheck != nil || byName["plain"].RestartGen != 0 {
 		test.Errorf("省いたヘルスチェックは nil、再起動 0 のはずが %+v でした", byName["plain"])
+	}
+	if auth := byName["checked"].Spec.ImagePullAuth; auth == nil || auth.Username != "u" || auth.Ciphertext != "c" || byName["plain"].Spec.ImagePullAuth != nil {
+		test.Errorf("image_pull_auth は、指定した行だけ読めるはずが %+v でした", auth)
 	}
 	probe := byName["checked"].Spec.HealthCheck
 	if probe == nil || probe.Readiness == nil || probe.Readiness.Path != "/r" || probe.Readiness.FailureThreshold != 4 || probe.Liveness != nil || byName["checked"].RestartGen != 7 {

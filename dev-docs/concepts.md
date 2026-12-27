@@ -1,6 +1,6 @@
 # 概念と用語
 
-最終更新: 2026-12-25 17:27 JST
+最終更新: 2026-12-27 01:37 JST
 
 launchs で目指す形と、そこで使う言葉をまとめる。2026-12-19 時点の設計で、今のコードはまだこの形になっていない(末尾の「今のコードとの差」を参照)。
 
@@ -12,7 +12,7 @@ Kubernetes を隠して、Tenant の中に Workload、Volume、Route を宣言�
 - Workload は、1種類のコンテナを指定した数だけ動かすもの。動かし続ける `long_running` と、1回実行して終わる `job` がある。
 - 外部への公開は Route、永続化するデータは Volume で、どちらも Workload とは別に作る。
 - DB もアプリもワーカーも、それぞれ Workload として動かし、同じ Tenant の中で通信させる。この組み合わせで、たいていのシステムをデプロイできる。
-  - 起動の順番(DB の後にアプリ、など)は実行基盤では管理しない。アプリは、接続先がつながるまでやり直す作りにする。
+  - 起動の順番(DB の後にアプリ、など)は実行基盤では管理しない。アプリは、接続先がつながるまでやり直す作りにする。job だけは、パイプラインで順番に実行できる(「パイプライン」の節)。
 - 状態の監視、ログの収集と保存と削除(ローテーション)も実行基盤が行う。
 
 ## 全体の構成
@@ -78,6 +78,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - 同じ Tenant の中の通信だけを許可する。他の namespace からの通信は NetworkPolicy で塞ぐ。
 - 例外として、Ingress コントローラーの namespace からの通信は許可する。塞ぐと Route が使えなくなるため。この namespace は環境変数で指定する。
 - Tenant から出ていく通信は、インターネット、クラスタの DNS、自分の Tenant だけを許可する。
+  - 運用者は、環境変数 `EGRESS_ALLOWED_DESTINATIONS`(`namespace:port`)で、クラスタ内の宛先を足せる(クラスタ内に置いたレジストリに job から push するためなど)。すべての Tenant に効くので、認証のある宛先だけを足す。宛先の側の NetworkPolicy も、Tenant からの受け取りを許す必要がある。
   - クラスタ内のアドレスの範囲(Pod と Service の CIDR、ノード)とクラウドのメタデータ(`169.254.169.254`)は塞ぐ。塞がないと、kube-system、longhorn-system、実行基盤自身、Kubernetes の API サーバーに届いてしまうため。
   - 塞ぐアドレスの範囲は環境変数 `EGRESS_BLOCKED_CIDRS`(カンマ区切り)で指定し、必須にする(無ければ reconciler は起動しない)。クラスタごとに値が違うので、既定値に頼って穴が開くのを防ぐため。メタデータ(`169.254.169.254/32`)は指定が無くても常に塞ぐ。
   - 検証用の k3s では、Pod の CIDR(`10.42.0.0/16`)、Service の CIDR(`10.43.0.0/16`)、Docker のネットワーク(compose で範囲を固定する)を渡す。
@@ -121,7 +122,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | `ports` | `[{name, port, protocol}]`。protocol は `http` / `tcp` / `udp` |
 | `resources` | CPU、メモリ、一時的なディスク(`cpu_millis`、`memory_mib`、`ephemeral_storage_mib`)。既定は CPU 0.25、メモリ 256Mi、一時的なディスク 1Gi。上限は「指定できる値の上限」の節 |
 | `stop_grace_seconds` | 止めるときに、処理中の仕事を終えるまで待つ秒数。既定 30 秒、最大 300 秒 |
-| `image_pull_auth` | 非公開レジストリの認証情報 `{username, password}`。秘密の値と同じく読み出せない。実装は後 |
+| `image_pull_auth` | 非公開レジストリの認証情報 `{username, password}`。秘密の値と同じく読み出せない。digest への固定と、ノードがイメージを取るときに使う。指定した版の Pod は毎回取り直す(`imagePullPolicy: Always`。取り直しのたびに、鍵が使えることを確かめるため)。鍵の無い Pod は `IfNotPresent` のままなので、ノードに残ったイメージを別の Pod が使えないようにするのは Kubernetes の役目で、1.35 以降(`KubeletEnsureSecretPulledImages` が既定で有効)が要る。1.34 以前では、イメージの名前と digest を知っていれば、同じノードで鍵なしに使える。`username` は 1024 バイトまで(`:` と制御文字は不可)、`password` は 16 KiB まで |
 | `health_check` | `readiness` と `liveness`。Kubernetes(kubelet)が実行し、watcher が結果を読む |
 | `mounts` | `[{volume, path, read_only}]`。volume は Volume の name で指す。path は重複できないが、mounts どうしは入れ子にできる(`/home/project` の中の `/home/project/data` に別の Volume)。files との重なりは 400 |
 | `api_permissions` | この Workload が実行基盤の API でできること(例: 同じ Tenant の Workload `api` の台数を変える)。「実行基盤の API の認証」の節を参照 |
@@ -133,7 +134,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 
 - 中身(イメージ、env、files)を変えるときは、新しい版を作って `spec_version` を切り替える。Kubernetes ではローリング更新になる。
 - 新しい版を作るのは、中身が今の版と違うときだけにする。同じ中身を送られたら、版を作らずに今の版を返す。PaaS が要求を送り直しても、意図しない再起動が起きないようにするため。
-  - 比べるのは、イメージを digest に固定した後の中身。env、files、ports、mounts、api_permissions の並び順は比べない(command と args は比べる)。
+  - 比べるのは、イメージを digest に固定した後の中身(`image_pull_auth` を含む)。env、files、ports、mounts、api_permissions の並び順は比べない(command と args は比べる)。
   - 秘密の値は暗号化すると毎回違う値になるので、今の版を復号して、暗号化する前の値で比べる。
 - 中身を変えずに入れ替えたい(再起動したい)ときは、`POST /workloads/{id}/restart` を使う。版の履歴を、中身の変更だけにしておくため。ローリング更新で順に入れ替える(`kubectl rollout restart` と同じ仕組みで、Pod のひな形の注釈に `restart_generation` を書く)。
 - 台数だけを変えるときは Workload の `count` を変える。Spec は作らない。
@@ -181,11 +182,32 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 - `timeout_seconds` を超えたら止めて `failed` にする。固まったり無限ループになったりした job が、リソースを使い続けないようにするため。
 - `InvalidImageName` など、待っても直らない理由が出たときは、やり直さずに `failed` にする(`long_running` と同じ)。
 - 途中で止めたいときは、Workload を削除する(停止 = 削除)。実行中の Job と Pod を止めて消し、DB の行も消す。
-- 終わったら、watcher が結果(成功か失敗か、終了コード、終わった時刻)を DB に記録する。reconciler は、結果を記録してから 30 秒後に Kubernetes の Job と Pod を消す(すぐ終わる job のログを集められるようにするため)。
+- 終わったら、watcher が結果(成功か失敗か、終了コード、終わった時刻、コンテナが `/dev/termination-log` に書いた文字列 `output`)を DB に記録する。reconciler は、結果を記録してから 30 秒後に Kubernetes の Job と Pod を消す(すぐ終わる job のログを集められるようにするため)。
 - 同じ job を2回実行しない。始めた後で Job が無くなっていたら(手で消されたなど)、作り直さずに `failed` にする。Workload と結果は、PaaS が削除するまで残る。
   - Kubernetes の自動削除(`ttlSecondsAfterFinished`)は使わない。結果を記録する前に消えることがあるため。
   - Pod を消してもログが残るように、ログは実行基盤が集めて別に保存する(「ログ」の節)。
 - 終わった `job`(`succeeded` と `failed`)は、専有の Volume の「マウント中」にも、Tenant の上限の Workload の数にも数えない。実際にはもう何も動いていないため。job で Volume にデータを入れてから、別の Workload でその Volume を使える。
+
+### パイプライン
+
+job を順番に実行する 1 回分。定義は PaaS が持ち、実行基盤は渡された step を実行するだけで、定義を保存しない。
+
+| 項目 | 内容 |
+|---|---|
+| `name` | Tenant の中で一意。step の Workload の name は「パイプラインの name - step の name」(63 文字まで) |
+| `steps` | 実行順の `{name, spec}`。spec は job の Spec。20 個まで |
+| `timeout_seconds` | 作成からの全体の制限時間。既定 1 時間 |
+| `workspace` | `{size_gib, path}`。省ける。専有の Volume を作り、全部の step にマウントして、終わったら消す |
+| `status` | `running` / `succeeded` / `failed` / `deleting`。`failed` の `reason` は `step_failed` か `timeout` |
+
+- step は `job` の Workload で、作成時に全部作る。並列と依存の指定は無く、一覧の順に 1 つずつ実行する。順番待ちは `pending`、前の失敗か全体の時間切れで実行しないものは `skipped`。
+- 順番待ちの step には、Job が無い。60 秒の `create_failed` も job の `timeout_seconds` も、始めてから数える。
+- 全体の制限時間を超えると、動いている step は `failed`(`job_timeout`)、残りは `skipped`。
+- 秘密の値は step の Spec の中だけに持つ。パイプライン全体に渡す値は無い。
+- step は単独で削除できない(409 `pipeline_step`)。パイプラインを削除すると、実行中なら中止して、step と workspace を消す。終わったパイプラインは、PaaS が削除するまで残る。
+- パイプラインの API は PaaS の鍵だけ。step も Workload の数の上限に数える(終わったものは数えない)。workspace は Volume の容量の上限に数える。
+- 専有の Volume は、同じパイプラインの step どうしなら、まとめて指せる(同時には動かないため)。workspace は、ほかの Workload から指せない。
+- 次の step は、前の step の成功を記録したら始める(終わった Pod が消えるのは待たない)。終わった Pod の Volume は Kubernetes が外すが、次の Pod が別のノードに置かれると、付け替えの間だけ起動を待つことがある。
 
 ### Instance
 
@@ -340,6 +362,12 @@ PaaS が指定できる値の上限。環境変数で変えられ、超えた値
 - メモリは確保量と上限を同じにする。CPU は確保量だけを決めて上限は設けず、ノードが空いていれば使わせる。
 - 一時的なディスク(コンテナ内に書いたファイルやログ)にも上限を付ける。超えた Instance は Kubernetes が追い出す。上限が無いと、1つのコンテナがノードのディスクを使い切り、同じノードの他の Tenant も止まるため。残したいデータは Volume に置く。
 - 利用者のコンテナには ServiceAccount のトークンを渡さない(今と同じ)。
+- `job` は、Spec の `profile: rootless_build` で、rootless のイメージのビルドに要るシステムコール(user namespace と mount)だけを追加で許せる。
+  - namespace の `baseline` は緩めず、その Pod にだけ、ノードに置いた seccomp のプロファイル(`Localhost`)を指定する。
+  - 自由な `securityContext` は受け付けない。何が緩むかを、実行基盤が決めておくため。
+  - 指定できるのは PaaS の鍵だけ(Spec を送る API が PaaS の鍵だけのため)。何を動かすかは制限しないので、PaaS が決める。
+  - `long_running` では使えない。外から通信を受けるアプリが乗っ取られたときに、カーネルへの攻撃の面が広がるため。
+  - AppArmor を使うノードには、まだ対応していない。
 
 ## 状態の合わせ方(reconcile)
 

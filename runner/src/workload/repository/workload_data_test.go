@@ -183,6 +183,7 @@ func TestWorkloadRepository_SpecRoundTrip(test *testing.T) {
 		Ports:            []model.PortInput{{Name: "web", Port: 8080, Protocol: "http"}, {Name: "dns", Port: 5353, Protocol: "udp"}},
 		Resources:        model.ResourcesInput{CPUMillis: &cpu, MemoryMiB: &memory, EphemeralStorageMiB: &disk},
 		StopGraceSeconds: &grace, DeployTimeoutSeconds: &timeout,
+		ImagePullAuth: &model.ImagePullAuthInput{Username: "puller", Password: plain("pull-secret")},
 		HealthCheck: &model.HealthCheckInput{
 			Readiness: &model.ProbeInput{Type: "http", Port: "web", Path: "/ready", InitialDelaySeconds: &grace, PeriodSeconds: &cpu, TimeoutSeconds: &grace, FailureThreshold: &count},
 			Liveness:  &model.ProbeInput{Type: "command", Command: []string{"/bin/app", "ping"}},

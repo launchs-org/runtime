@@ -61,6 +61,9 @@ done
 
 echo "== 実行基盤"
 $KUBECTL apply -k deploy/talos/system
+# rootless_build のためのノードの準備(Talos は user namespace が無効なので、ここで有効になる)
+$KUBECTL apply -k deploy/base/node-setup
+$KUBECTL -n launchs-system rollout status daemonset/node-setup --timeout=240s
 # パイプにすると、読めなかったときに空のまま進むので、分けて確かめる
 encoded=$($KUBECTL -n launchs-infra get secret postgres -o jsonpath='{.data.password}')
 password=$(printf '%s' "$encoded" | base64 -d)
