@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/launchs-org/runner/base/rule"
 	sharedmodel "github.com/launchs-org/shared/model"
@@ -64,7 +65,7 @@ func newMounts(list *problemList, prefix string, inputs []MountInput, files []Fi
 		if message := filePathProblem(input.Path); message != "" {
 			list.Add(field+".path", message)
 			valid = false
-		} else if conflict := findMountConflict(files, mounts, input.Path); conflict != "" {
+		} else if conflict := findMountConflict(files, mounts, input); conflict != "" {
 			list.Add(field+".path", conflict)
 			valid = false
 		}
@@ -76,13 +77,19 @@ func newMounts(list *problemList, prefix string, inputs []MountInput, files []Fi
 }
 
 // findMountConflict は、つなぎ先が、files か、他の mount とぶつかる理由を返す。ぶつからなければ空。
-func findMountConflict(files []File, mounts []Mount, candidate string) string {
+// 読み取り専用のつなぎ先の中には置けない(中にディレクトリが無いと作れず、コンテナが起動できないため)。
+func findMountConflict(files []File, mounts []Mount, candidate MountInput) string {
 	for _, mount := range mounts {
-		if mount.path == candidate {
+		switch {
+		case mount.path == candidate.Path:
 			return "同じ path の指定があります"
+		case mount.readOnly && strings.HasPrefix(candidate.Path, mount.path+"/"):
+			return mount.path + " は読み取り専用なので、中には置けません"
+		case candidate.ReadOnly && strings.HasPrefix(mount.path, candidate.Path+"/"):
+			return "読み取り専用にすると、中の " + mount.path + " をつなげられません"
 		}
 	}
-	return findPathConflict(files, candidate)
+	return findPathConflict(files, candidate.Path)
 }
 
 // Mounts は mounts の一覧を返す。

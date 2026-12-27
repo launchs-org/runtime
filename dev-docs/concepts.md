@@ -1,6 +1,6 @@
 # 概念と用語
 
-最終更新: 2026-12-27 01:37 JST
+最終更新: 2026-12-27 15:31 JST
 
 launchs で目指す形と、そこで使う言葉をまとめる。2026-12-19 時点の設計で、今のコードはまだこの形になっていない(末尾の「今のコードとの差」を参照)。
 
@@ -124,7 +124,7 @@ Tenant 以外のリソースは、どれか1つの Tenant に属する。Tenant 
 | `stop_grace_seconds` | 止めるときに、処理中の仕事を終えるまで待つ秒数。既定 30 秒、最大 300 秒 |
 | `image_pull_auth` | 非公開レジストリの認証情報 `{username, password}`。秘密の値と同じく読み出せない。digest への固定と、ノードがイメージを取るときに使う。指定した版の Pod は毎回取り直す(`imagePullPolicy: Always`。取り直しのたびに、鍵が使えることを確かめるため)。鍵の無い Pod は `IfNotPresent` のままなので、ノードに残ったイメージを別の Pod が使えないようにするのは Kubernetes の役目で、1.35 以降(`KubeletEnsureSecretPulledImages` が既定で有効)が要る。1.34 以前では、イメージの名前と digest を知っていれば、同じノードで鍵なしに使える。`username` は 1024 バイトまで(`:` と制御文字は不可)、`password` は 16 KiB まで |
 | `health_check` | `readiness` と `liveness`。Kubernetes(kubelet)が実行し、watcher が結果を読む |
-| `mounts` | `[{volume, path, read_only}]`。volume は Volume の name で指す。path は重複できないが、mounts どうしは入れ子にできる(`/home/project` の中の `/home/project/data` に別の Volume)。files との重なりは 400 |
+| `mounts` | `[{volume, path, read_only}]`。volume は Volume の name で指す。path は重複できないが、mounts どうしは入れ子にできる(`/home/project` の中の `/home/project/data` に別の Volume)。files との重なりと、読み取り専用のつなぎ先の中に置くことは 400(起動できないため) |
 | `api_permissions` | この Workload が実行基盤の API でできること(例: 同じ Tenant の Workload `api` の台数を変える)。「実行基盤の API の認証」の節を参照 |
 | `deploy_timeout_seconds` | `long_running` だけ。反映を待つ時間。過ぎても準備ができなければ失敗とする。既定は 5 分 |
 | `retries` | `job` だけ。失敗したときにやり直す回数。既定は 3 |
